@@ -1,0 +1,162 @@
+#[path = "support/asset_checks.rs"]
+mod asset_checks;
+#[path = "support/write_file.rs"]
+mod write_file;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::panic::AssertUnwindSafe;
+use std::path::PathBuf;
+
+use rig::harness::default_home;
+
+const EXPECTED: &[&str] = &[
+    "architecture.md",
+    "debugging.md",
+    "design.md",
+    "docs.md",
+    "loop.md",
+    "observations.md",
+    "parallel.md",
+    "performance.md",
+    "product.md",
+    "prune.md",
+    "review.md",
+    "reviewing.md",
+    "security.md",
+    "testing.md",
+    "ui.md",
+    "workflow.md",
+    "workspaces.md",
+    "writing.md",
+];
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rig-assets-playbooks-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    dir
+}
+
+fn playbooks_dir() -> PathBuf {
+    default_home().join("playbooks")
+}
+
+#[test]
+fn playbooks_directory_holds_exactly_the_expected_eighteen_files() {
+    let dir = playbooks_dir();
+    assert!(dir.is_dir(), "missing playbooks directory {}", dir.display());
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|error| panic!("read {}: {error}", dir.display()))
+        .map(|entry| {
+            entry
+                .expect("directory entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    let expected: Vec<String> = EXPECTED.iter().map(|name| (*name).to_string()).collect();
+    assert_eq!(
+        names, expected,
+        "playbooks directory must hold exactly the expected 18 files, with no missing or extra entry"
+    );
+}
+
+#[test]
+fn every_playbook_passes_asset_check_and_has_a_unique_non_empty_body() {
+    let dir = playbooks_dir();
+    let mut texts = BTreeMap::new();
+    let mut bodies = BTreeSet::new();
+    for name in EXPECTED {
+        let path = dir.join(name);
+        let text = asset_checks::assert_asset_markdown(&path, &["{{RIG_HOME}}"]);
+        let (fields, body) = rig::harness::parse_front_matter(&text)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        assert_eq!(
+            fields.get("version").map(String::as_str),
+            Some("1"),
+            "{}: parsed front matter must carry version 1",
+            path.display()
+        );
+        assert!(
+            !body.trim().is_empty(),
+            "{}: body beyond the front matter must not be empty",
+            path.display()
+        );
+        assert!(
+            bodies.insert(body),
+            "{}: body duplicates another playbook",
+            path.display()
+        );
+        texts.insert(*name, text);
+    }
+    assert_eq!(bodies.len(), EXPECTED.len(), "each of the 18 playbooks needs unique body content");
+
+    let workflow = texts.get("workflow.md").expect("workflow.md checked");
+    assert!(workflow.contains("rig mark"), "workflow.md must use the native rig mark command");
+    assert!(workflow.contains("rig role"), "workflow.md must use the native rig role command");
+
+    let observations = texts.get("observations.md").expect("observations.md checked");
+    assert!(observations.contains("rig observe"), "observations.md must use the native rig observe command");
+    assert!(observations.contains("version = 1"), "observations.md must state the observation header version");
+    assert!(observations.contains("observations/local"), "observations.md must name the local store");
+    assert!(observations.contains("observations/archive/"), "observations.md must name the tracked archive");
+    assert!(
+        observations.contains("observations/local/archive/"),
+        "observations.md must name the local archive"
+    );
+
+    let review = texts.get("review.md").expect("review.md checked");
+    assert!(review.contains("rig role"), "review.md must launch reviewers with rig role");
+
+    let workspaces = texts.get("workspaces.md").expect("workspaces.md checked");
+    assert!(workspaces.contains("git worktree"), "workspaces.md must describe plain git worktrees");
+
+    let prune = texts.get("prune.md").expect("prune.md checked");
+    assert!(!prune.contains("state.py"), "prune.md must not reference the pi-only state tool");
+}
+
+#[test]
+fn asset_markdown_check_catches_missing_version_and_forbidden_tokens() {
+    let dir = temp_dir("failures");
+    let missing_version = dir.join("missing-version.md");
+    write_file::write_file(&missing_version, "---\ntitle: no version\n---\n\n# Heading\n\nBody.\n");
+    let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        asset_checks::assert_asset_markdown(&missing_version, &["{{RIG_HOME}}"])
+    }));
+    assert!(result.is_err(), "a playbook missing version: 1 must panic the shared check");
+
+    let forbidden = dir.join("forbidden-token.md");
+    write_file::write_file(
+        &forbidden,
+        "---\nversion: 1\n---\n\n# Heading\n\nUses {{AGENT_STATE}}/pi/AGENTS.md.\n",
+    );
+    let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        asset_checks::assert_asset_markdown(&forbidden, &["{{RIG_HOME}}"])
+    }));
+    assert!(result.is_err(), "a playbook containing a pi-only token must panic the shared check");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn adapted_playbooks_carry_native_command_shapes() {
+    let dir = playbooks_dir();
+    for (name, needle) in [
+        ("parallel.md", "rig role"),
+        ("debugging.md", "rig role"),
+        ("loop.md", ".rig/loops/"),
+        ("observations.md", "rig observe"),
+        ("workflow.md", "rig mark"),
+        ("workflow.md", "rig check-plan"),
+    ] {
+        let path = dir.join(name);
+        let text = asset_checks::assert_asset_markdown(&path, &["{{RIG_HOME}}"]);
+        assert!(
+            text.contains(needle),
+            "{}: must name the native command shape {needle:?}",
+            path.display()
+        );
+    }
+}

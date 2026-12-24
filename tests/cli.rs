@@ -1,0 +1,793 @@
+#[path = "support/http.rs"]
+mod http;
+#[path = "support/fixture_harness.rs"]
+mod fixture_harness;
+#[path = "support/task_fixture.rs"]
+mod task_fixture;
+#[path = "support/write_file.rs"]
+mod write_file;
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use serde_json::json;
+
+use fixture_harness::fixture_harness;
+use http::*;
+use task_fixture::{write_task, VALID_TASK_PLAN};
+use write_file::write_file;
+
+const RIG_ENV_VARS: &[&str] = &[
+    "RIG_MODEL",
+    "RIG_API_BASE",
+    "RIG_API_KEY",
+    "RIG_API_KEY_FILE",
+    "RIG_HOME",
+    "RIG_LEDGER",
+    "RIG_COST_LIMIT",
+    "RIG_INPUT_COST_PER_MTOK",
+    "RIG_OUTPUT_COST_PER_MTOK",
+    "RIG_MAX_STEPS",
+    "RIG_TIME_LIMIT_SECS",
+    "RIG_COMMAND_TIMEOUT_SECS",
+    "RIG_REQUEST_TIMEOUT_SECS",
+    "RIG_MAX_OUTPUT_TOKENS",
+    "RIG_MAX_RESPONSE_BYTES",
+    "RIG_RETRIES",
+    "RIG_RETRY_BASE_MS",
+    "RIG_KEEP_RUNS",
+];
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rig-cli-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    dir
+}
+
+fn rig(cwd: &Path, envs: &[(&str, &str)], args: &[&str], stdin: Option<&str>) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rig"));
+    command.current_dir(cwd).args(args);
+    for key in RIG_ENV_VARS {
+        command.env_remove(key);
+    }
+    for (key, value) in envs {
+        command.env(key, value);
+    }
+    match stdin {
+        Some(text) => {
+            command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            let mut child = command.spawn().expect("spawn rig");
+            child.stdin.as_mut().expect("stdin").write_all(text.as_bytes()).expect("write stdin");
+            child.wait_with_output().expect("rig output")
+        }
+        None => command.output().expect("rig output"),
+    }
+}
+
+fn stdout_of(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).to_string()
+}
+
+fn stderr_of(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).to_string()
+}
+
+fn code_of(output: &Output) -> i32 {
+    output.status.code().unwrap_or(-1)
+}
+
+
+#[test]
+fn run_against_fake_server_saves_trajectory_and_hides_key() {
+    let project = temp_dir("run");
+    let home = fixture_harness(&project);
+    let secret = "sk-cli-secret-key";
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body("env", "call-1")),
+        Reply::ok(chat_tool_call_body("printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nfinished sk-cli-secret-key\\n'", "call-2")),
+    ]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", secret),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let trajectory_path = project.join("out").join("traj.json");
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "run", "--task", "hello", "--task-id", "TASK-9", "--output", trajectory_path.to_str().unwrap()],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let run_stdout = stdout_of(&output);
+    assert!(run_stdout.contains("Submitted"), "stdout: {run_stdout}");
+    assert!(run_stdout.contains("submission: finished <redacted>"), "stdout: {run_stdout}");
+    assert!(!run_stdout.contains(secret), "stdout omits the key: {run_stdout}");
+
+    let trajectory_text = std::fs::read_to_string(&trajectory_path).expect("trajectory at --output");
+    assert!(!trajectory_text.contains(secret), "trajectory must not hold the key");
+    assert!(!trajectory_text.contains("RIG_API_KEY"), "child env output must not expose RIG_API_KEY: {trajectory_text}");
+    assert!(!trajectory_text.contains("RIG_API_KEY_FILE"));
+    let trajectory: serde_json::Value = serde_json::from_str(&trajectory_text).expect("trajectory json");
+    assert_eq!(trajectory["trajectory_format"], "rig-1.0");
+    assert_eq!(trajectory["info"]["exit_status"], "Submitted");
+    assert_eq!(trajectory["info"]["model"]["api_key"], "<redacted>");
+    let messages = trajectory["messages"].as_array().unwrap();
+    assert!(messages.iter().any(|m| m["role"] == "tool" && m["content"].as_str().unwrap_or("").contains("PATH=")), "the env command ran");
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].authorization.as_deref(), Some("Bearer sk-cli-secret-key"));
+}
+
+#[test]
+fn run_without_model_fails_naming_the_variable() {
+    let project = temp_dir("missing-model");
+    let home = fixture_harness(&project);
+    let output = rig(
+        &project,
+        &[("RIG_HOME", home.to_str().unwrap())],
+        &["--cwd", project.to_str().unwrap(), "run", "--task", "hello"],
+        None,
+    );
+    assert_eq!(code_of(&output), 1);
+    assert!(stderr_of(&output).contains("RIG_MODEL"), "stderr: {}", stderr_of(&output));
+}
+
+#[test]
+fn role_run_writes_result_json_and_copy() {
+    let project = temp_dir("role");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body(
+        "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nrole done sk-role-secret\\n'",
+        "call-1",
+    ))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-role-secret"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    write_file(&project.join("brief.txt"), "Do the implementer work.\n");
+    let copy = project.join("copy.json");
+    let output = rig(
+        &project,
+        &envs,
+        &[
+            "--cwd",
+            project.to_str().unwrap(),
+            "role",
+            "implementer",
+            "--brief",
+            "brief.txt",
+            "--task-id",
+            "TASK-9",
+            "--out",
+            copy.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+
+    let runs: Vec<PathBuf> = std::fs::read_dir(project.join(".rig").join("runs"))
+        .expect("runs dir")
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(runs.len(), 1, "one run directory");
+    let result_path = runs[0].join("result.json");
+    let result_text = std::fs::read_to_string(&result_path).expect("result.json in the run dir");
+    let report: serde_json::Value = serde_json::from_str(&result_text).expect("result json");
+    assert_eq!(report["role"], "implementer");
+    assert_eq!(report["exit_status"], "Submitted");
+    assert_eq!(report["submission"], "role done <redacted>");
+    let role_stdout = stdout_of(&output);
+    assert!(!role_stdout.contains("sk-role-secret"), "stdout: {role_stdout}");
+    assert!(report["steps"].as_u64().unwrap_or(0) >= 1);
+    assert!(report["cost_usd"].is_number());
+    let trajectory = report["trajectory"].as_str().expect("trajectory path");
+    assert!(Path::new(trajectory).exists(), "trajectory path {trajectory} exists");
+    assert_eq!(std::fs::read_to_string(&copy).expect("copy"), result_text, "--out holds the same report");
+    assert!(!result_text.contains("sk-role-secret"));
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    let system = requests[0].body["messages"][0]["content"].as_str().unwrap_or("");
+    assert!(system.contains("Rig contract"), "contract is in the system message: {system}");
+    assert!(system.contains("You are the implementer"), "role body follows the contract");
+    assert!(system.contains(home.to_str().unwrap()), "RIG_HOME resolved in the role body");
+    let user = requests[0].body["messages"][1]["content"].as_str().unwrap_or("");
+    assert!(user.contains("TASK-9"), "task id rendered: {user}");
+    assert!(user.contains("Do the implementer work"), "brief rendered: {user}");
+    assert!(user.contains("Role: implementer"));
+}
+
+#[test]
+fn role_name_traversal_and_missing_role_are_rejected() {
+    let project = temp_dir("role-bad");
+    let home = fixture_harness(&project);
+    write_file(&project.join("brief.txt"), "brief\n");
+    let output = rig(
+        &project,
+        &[("RIG_HOME", home.to_str().unwrap()), ("RIG_MODEL", "m"), ("RIG_API_BASE", "http://127.0.0.1:9/v1"), ("RIG_API_KEY", "k")],
+        &["--cwd", project.to_str().unwrap(), "role", "../escape", "--brief", "brief.txt"],
+        None,
+    );
+    assert_ne!(code_of(&output), 0);
+    assert!(stderr_of(&output).to_lowercase().contains("role name"), "stderr: {}", stderr_of(&output));
+
+    let output = rig(
+        &project,
+        &[("RIG_HOME", home.to_str().unwrap()), ("RIG_MODEL", "m"), ("RIG_API_BASE", "http://127.0.0.1:9/v1"), ("RIG_API_KEY", "k")],
+        &["--cwd", project.to_str().unwrap(), "role", "ghost", "--brief", "brief.txt"],
+        None,
+    );
+    assert_ne!(code_of(&output), 0);
+    let err = stderr_of(&output);
+    assert!(err.contains("ghost.md") || err.contains("agents"), "missing role names the path: {err}");
+}
+
+#[test]
+fn workflow_commands_mark_next_graph_plan_and_ledger() {
+    let project = temp_dir("workflow");
+    write_task(&project, "TASK-1", VALID_TASK_PLAN);
+
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "check-plan", "TASK-1"], None);
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", "plan", "--task", "TASK-1"], None);
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    assert!(stdout_of(&output).contains("\"phase\":\"plan\"") || stdout_of(&output).contains("\"phase\": \"plan\""));
+    let ledger = project.join(".rig").join("ledger.jsonl");
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap().lines().count(), 1);
+
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-1", "--json"], None);
+    assert_eq!(code_of(&output), 0);
+    let payload: serde_json::Value = serde_json::from_str(stdout_of(&output).trim()).expect("next json");
+    assert_eq!(payload["step"], 2);
+    assert_eq!(payload["phase"], "plan-review");
+
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", "proceed", "--task", "TASK-1"], None);
+    assert_eq!(code_of(&output), 2, "invalid transition exits 2");
+    assert!(stderr_of(&output).contains("allowed next"), "stderr: {}", stderr_of(&output));
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap().lines().count(), 1, "rejected mark did not append");
+
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", "plan-review", "--task", "TASK-1"], None);
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", "proceed", "--task", "TASK-1"], None);
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "graph", "--task", "TASK-1", "--json"], None);
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+    let graph: serde_json::Value = serde_json::from_str(stdout_of(&output).trim()).expect("graph json");
+    assert_eq!(graph["task"], "TASK-1");
+    assert!(graph["mermaid"].as_str().unwrap_or("").contains("plan"));
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "graph", "--task", "TASK-1"], None);
+    assert_eq!(code_of(&output), 0);
+    assert!(stdout_of(&output).contains("plan-review"));
+
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "ledger", "check"], None);
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+
+    let bad_plan = VALID_TASK_PLAN.replace("Done when: `cargo test` passes.", "");
+    write_task(&project, "TASK-2", &bad_plan);
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "check-plan", "TASK-2"], None);
+    assert_eq!(code_of(&output), 1);
+    assert!(stderr_of(&output).to_lowercase().contains("done when"), "stderr: {}", stderr_of(&output));
+
+    std::fs::OpenOptions::new().append(true).open(&ledger).unwrap().write_all(b"junk line\n").unwrap();
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "ledger", "check"], None);
+    assert_eq!(code_of(&output), 1, "malformed ledger line fails check");
+}
+
+#[test]
+fn observe_commands_and_info() {
+    let project = temp_dir("observe");
+    let home = fixture_harness(&project);
+    std::fs::create_dir_all(project.join("observations")).unwrap();
+    write_file(&project.join("src").join("sample.rs"), "pub fn sample() {}\n");
+    let envs = [("RIG_HOME", home.to_str().unwrap())];
+
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "observe", "new", "--kind", "gap", "--title", "CLI gap", "--target", "skill:foo"],
+        Some("Body from stdin.\n"),
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let created = stdout_of(&output).trim().to_string();
+    assert!(created.starts_with("observations/"), "prints the relative path: {created}");
+    assert!(project.join(&created).is_file());
+
+    let output = rig(&project, &envs, &["--cwd", project.to_str().unwrap(), "observe", "list", "--open"], None);
+    assert_eq!(code_of(&output), 0);
+    assert!(stdout_of(&output).contains("CLI gap"), "stdout: {}", stdout_of(&output));
+    let output = rig(&project, &envs, &["--cwd", project.to_str().unwrap(), "observe", "brief"], None);
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+    assert!(stdout_of(&output).contains("1 open"), "stdout: {}", stdout_of(&output));
+    let output = rig(&project, &envs, &["--cwd", project.to_str().unwrap(), "observe", "check"], None);
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "observe", "new", "--kind", "gap", "--title", "Bad target", "--target", "skill:../x"],
+        Some("Body.\n"),
+    );
+    assert_ne!(code_of(&output), 0);
+    assert!(stderr_of(&output).to_lowercase().contains("lowercase"), "stderr: {}", stderr_of(&output));
+
+    let output = rig(&project, &envs, &["--cwd", project.to_str().unwrap(), "info"], None);
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+    let info = stdout_of(&output);
+    assert!(info.contains(home.to_str().unwrap()), "info names the harness home: {info}");
+    assert!(info.contains(".rig/ledger.jsonl"), "info names the ledger path: {info}");
+}
+
+#[test]
+fn next_plan_gate_rejects_bad_plan_and_prints_next_text() {
+    let project = temp_dir("next-gate");
+    let bad_plan = VALID_TASK_PLAN.replace("Done when: `cargo test` passes.", "");
+    write_task(&project, "TASK-2", &bad_plan);
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-2"], None);
+    assert_eq!(code_of(&output), 1, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let err = stderr_of(&output);
+    assert!(err.contains("plan gate fails"), "stderr: {err}");
+    assert!(err.to_lowercase().contains("done when"), "stderr: {err}");
+
+    write_task(&project, "TASK-3", VALID_TASK_PLAN);
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", "plan", "--task", "TASK-3"], None);
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-3"], None);
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+    let text = stdout_of(&output);
+    assert!(text.contains("TASK-3: next step 2 Review the plan"), "stdout: {text}");
+    assert!(text.contains("record: rig mark plan-review --task TASK-3"), "stdout: {text}");
+}
+
+#[test]
+fn role_reads_brief_from_stdin_and_missing_brief_names_the_path() {
+    let project = temp_dir("role-stdin");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body(
+        "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nplain done\\n'",
+        "call-1",
+    ))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-stdin-secret"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "role", "plain", "--brief", "-"],
+        Some("Work from stdin.\n"),
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let stdout = stdout_of(&output);
+    assert!(stdout.contains("role: plain"), "stdout: {stdout}");
+    assert!(stdout.contains("Submitted"), "stdout: {stdout}");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    let user = requests[0].body["messages"][1]["content"].as_str().unwrap_or("");
+    assert!(user.contains("Work from stdin."), "brief from stdin is rendered: {user}");
+
+    let output = rig(
+        &project,
+        &[("RIG_HOME", home.to_str().unwrap())],
+        &["--cwd", project.to_str().unwrap(), "role", "plain", "--brief", "missing-brief.txt"],
+        None,
+    );
+    assert_ne!(code_of(&output), 0);
+    assert!(stderr_of(&output).contains("missing-brief.txt"), "stderr: {}", stderr_of(&output));
+}
+
+#[test]
+fn info_reports_model_configured_without_printing_the_key() {
+    let project = temp_dir("info-model");
+    let home = fixture_harness(&project);
+    let output = rig(
+        &project,
+        &[("RIG_HOME", home.to_str().unwrap()), ("RIG_MODEL", "test-model"), ("RIG_API_KEY", "sk-info-secret")],
+        &["--cwd", project.to_str().unwrap(), "info"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+    let info = stdout_of(&output);
+    assert!(info.contains("model: configured"), "stdout: {info}");
+    assert!(!info.contains("sk-info-secret"), "stdout: {info}");
+}
+
+
+#[test]
+fn role_wiring_model_turns_model_flag_and_output() {
+    let project = temp_dir("role-wiring");
+    let home = fixture_harness(&project);
+    write_file(
+        &home.join("agents").join("max-two.md"),
+        "---\nversion: 1\ndescription: Two-turn role\nmax_turns: 2\n---\nYou are max two.\n",
+    );
+    write_file(&project.join("brief.txt"), "Do the work.\n");
+    let submit_command = "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\ndone\\n'";
+
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body(submit_command, "call-1"))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-role-wiring"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "role", "model-pinned", "--brief", "brief.txt"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    assert_eq!(server.requests()[0].body["model"], "pinned-model");
+
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body(submit_command, "call-1"))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-role-wiring"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "role", "model-pinned", "--model", "flag-model", "--brief", "brief.txt",
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    assert_eq!(server.requests()[0].body["model"], "flag-model");
+
+    let max_two_result = project.join("max-two-result.json");
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body("echo 1", "call-1")),
+        Reply::ok(chat_tool_call_body("echo 2", "call-2")),
+        Reply::ok(chat_tool_call_body("echo 3", "call-3")),
+    ]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-role-wiring"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "role", "max-two", "--brief", "brief.txt", "--out", max_two_result.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 1, "LimitsExceeded role exits 1: stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    assert_eq!(server.requests().len(), 2, "max_turns 2 caps model calls");
+    let report: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&max_two_result).expect("max-two result"),
+    )
+    .expect("result json");
+    assert_eq!(report["role"], "max-two");
+    assert_eq!(report["exit_status"], "LimitsExceeded");
+    assert_eq!(report["steps"], 2);
+    let trajectory_path = report["trajectory"].as_str().expect("trajectory path");
+    let trajectory: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(trajectory_path).expect("trajectory"),
+    )
+    .expect("trajectory json");
+    assert_eq!(trajectory["info"]["exit_status"], "LimitsExceeded");
+    assert_eq!(
+        trajectory["messages"].as_array().unwrap().last().unwrap()["extra"]["exit_status"],
+        "LimitsExceeded"
+    );
+
+    let one_result = project.join("one-result.json");
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body("echo 1", "call-1")),
+        Reply::ok(chat_tool_call_body("echo 2", "call-2")),
+    ]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-role-wiring"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "role", "implementer", "--max-turns", "1", "--brief", "brief.txt",
+            "--out", one_result.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 1, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    assert_eq!(server.requests().len(), 1, "--max-turns 1 overrides role front matter");
+    let report: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&one_result).expect("one-turn result"),
+    )
+    .expect("result json");
+    assert_eq!(report["exit_status"], "LimitsExceeded");
+    assert_eq!(report["steps"], 1);
+    let trajectory_path = report["trajectory"].as_str().expect("trajectory path");
+    let trajectory: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(trajectory_path).expect("trajectory"),
+    )
+    .expect("trajectory json");
+    assert_eq!(
+        trajectory["messages"].as_array().unwrap().last().unwrap()["extra"]["exit_status"],
+        "LimitsExceeded"
+    );
+
+    let custom_trajectory = project.join("custom").join("trajectory.json");
+    let plain_out = project.join("plain-result.json");
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body(submit_command, "call-1"))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-role-wiring"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "role", "plain", "--brief", "brief.txt", "--out", plain_out.to_str().unwrap(),
+            "--output", custom_trajectory.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let report_text = std::fs::read_to_string(&plain_out).expect("plain result");
+    let report: serde_json::Value = serde_json::from_str(&report_text).expect("result json");
+    assert_eq!(report["trajectory"], custom_trajectory.to_str().unwrap());
+    let custom: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&custom_trajectory).expect("custom trajectory"),
+    )
+    .expect("custom trajectory json");
+    assert_eq!(custom["trajectory_format"], "rig-1.0");
+    let plain_run = std::fs::read_dir(project.join(".rig").join("runs"))
+        .expect("runs dir")
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.file_name().unwrap().to_string_lossy().contains("-plain-"))
+        .expect("plain run directory");
+    assert_eq!(
+        std::fs::read_to_string(plain_run.join("result.json")).expect("run dir result"),
+        report_text,
+        "run dir result matches --out copy"
+    );
+}
+
+#[test]
+fn api_key_file_overrides_conflicting_env_key() {
+    let project = temp_dir("api-key-file");
+    let home = fixture_harness(&project);
+    write_file(&project.join("key.txt"), "sk-file-key\n");
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body(
+        "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\ndone\\n'",
+        "call-1",
+    ))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-env-key"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "run", "--task", "hello", "--task-id", "TASK-9",
+            "--api-key-file", project.join("key.txt").to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].authorization.as_deref(), Some("Bearer sk-file-key"));
+    let stdout = stdout_of(&output);
+    assert!(!stdout.contains("sk-file-key"), "stdout: {stdout}");
+    assert!(!stdout.contains("sk-env-key"), "stdout: {stdout}");
+    let runs: Vec<PathBuf> = std::fs::read_dir(project.join(".rig").join("runs"))
+        .expect("runs dir")
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(runs.len(), 1);
+    let trajectory_text = std::fs::read_to_string(runs[0].join("trajectory.json")).expect("trajectory");
+    assert!(!trajectory_text.contains("sk-file-key"));
+    assert!(!trajectory_text.contains("sk-env-key"));
+}
+
+#[test]
+fn observe_archive_resolve_and_brief_exit_codes() {
+    let project = temp_dir("observe-archive");
+    let home = fixture_harness(&project);
+    std::fs::create_dir_all(project.join("observations")).unwrap();
+    write_file(&project.join("src").join("sample.rs"), "pub fn sample() {}\n");
+    write_file(&project.join("body.txt"), "Body from file.\n");
+    let envs = [("RIG_HOME", home.to_str().unwrap())];
+
+    let output = rig(
+        &project,
+        &envs,
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "observe", "new", "--kind", "gap", "--title", "Local note",
+            "--target", "skill:foo", "--local", "--body-file", "body.txt",
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let local_rel = stdout_of(&output).trim().to_string();
+    assert!(local_rel.starts_with("observations/local/"), "local path: {local_rel}");
+    let local_text = std::fs::read_to_string(project.join(&local_rel)).expect("local observation");
+    assert!(local_text.contains("Body from file."));
+
+    let output = rig(
+        &project,
+        &envs,
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "observe", "new", "--kind", "gap", "--title", "Tracked note",
+            "--target", "agent:implementer",
+        ],
+        Some("Tracked body.\n"),
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let tracked_rel = stdout_of(&output).trim().to_string();
+    assert!(tracked_rel.starts_with("observations/") && !tracked_rel.starts_with("observations/local/"));
+    assert!(project.join(&tracked_rel).is_file());
+
+    let output = rig(&project, &envs, &["--cwd", project.to_str().unwrap(), "observe", "list", "--target", "skill:foo"], None);
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+    assert!(stdout_of(&output).contains("Local note"), "stdout: {}", stdout_of(&output));
+    assert!(!stdout_of(&output).contains("Tracked note"), "stdout: {}", stdout_of(&output));
+    let output = rig(&project, &envs, &["--cwd", project.to_str().unwrap(), "observe", "list", "--target", "agent:implementer"], None);
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+    assert!(stdout_of(&output).contains("Tracked note"), "stdout: {}", stdout_of(&output));
+    assert!(!stdout_of(&output).contains("Local note"), "stdout: {}", stdout_of(&output));
+
+    let output = rig(&project, &envs, &["--cwd", project.to_str().unwrap(), "observe", "brief"], None);
+    assert_eq!(code_of(&output), 0, "clean brief exits 0: stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    assert!(stdout_of(&output).contains("2 open"), "stdout: {}", stdout_of(&output));
+    assert!(stderr_of(&output).is_empty(), "clean brief stderr: {}", stderr_of(&output));
+
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "observe", "resolve", "tracked-note", "--status", "done", "--note", "fixed", "--archive"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let archived = stdout_of(&output).trim().to_string();
+    assert!(archived.starts_with("observations/archive/"), "archived path: {archived}");
+    assert!(project.join(&archived).is_file(), "archived file exists: {archived}");
+    assert!(!project.join(&tracked_rel).exists(), "original archived file moved");
+
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "observe", "resolve", "local-note", "--status", "done", "--note", "fixed", "--archive"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let archived_local = stdout_of(&output).trim().to_string();
+    assert!(archived_local.starts_with("observations/local/archive/"), "archived local path: {archived_local}");
+    assert!(project.join(&archived_local).is_file(), "archived local file exists: {archived_local}");
+    assert!(!project.join(&local_rel).exists(), "original local file moved");
+
+    write_file(
+        &project.join("observations").join("20260101T000000Z-bad-status.md"),
+        "+++\nversion = 1\ntitle = \"Bad status\"\ndate = 2026-01-01\ntargets = [\"skill:foo\"]\nkind = \"gap\"\nstatus = \"bogus\"\n+++\n\nBody.\n",
+    );
+    let output = rig(&project, &envs, &["--cwd", project.to_str().unwrap(), "observe", "brief"], None);
+    assert_eq!(code_of(&output), 1, "invalid status exits 1: stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let err = stderr_of(&output);
+    assert!(err.contains("bad-status.md"), "stderr names the path: {err}");
+    assert!(err.contains("bogus"), "stderr names the bad status: {err}");
+    assert!(stdout_of(&output).contains("1 unreadable"), "stdout: {}", stdout_of(&output));
+
+    std::fs::remove_file(project.join("observations").join("20260101T000000Z-bad-status.md")).unwrap();
+    write_file(&project.join("observations").join("20260102T000000Z-broken.md"), "not an observation header\n");
+    let output = rig(&project, &envs, &["--cwd", project.to_str().unwrap(), "observe", "brief"], None);
+    assert_eq!(code_of(&output), 2, "broken scan exits 2: stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    assert!(stderr_of(&output).contains("broken.md"), "stderr names the path: {}", stderr_of(&output));
+    let output = rig(&project, &envs, &["--cwd", project.to_str().unwrap(), "observe", "list"], None);
+    assert_eq!(code_of(&output), 2, "list with no readable files exits 2: stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    assert!(stderr_of(&output).contains("broken.md"), "stderr names the path: {}", stderr_of(&output));
+    assert!(stdout_of(&output).is_empty(), "no rows printed for broken files: {}", stdout_of(&output));
+}
+
+#[test]
+fn next_plan_gate_at_step_two_names_the_plan_problem() {
+    let project = temp_dir("next-gate-step2");
+    let bad_plan = VALID_TASK_PLAN.replace("Done when: `cargo test` passes.", "");
+    write_task(&project, "TASK-4", &bad_plan);
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", "plan", "--task", "TASK-4"], None);
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-4"], None);
+    assert_eq!(code_of(&output), 1, "plan gate at step 2 exits 1: stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let err = stderr_of(&output);
+    assert!(err.contains("plan gate fails"), "stderr: {err}");
+    assert!(err.to_lowercase().contains("done when"), "stderr: {err}");
+}
+
+#[test]
+fn role_model_error_redacts_echoed_key_in_result_and_trajectory() {
+    let project = temp_dir("role-model-error");
+    let home = fixture_harness(&project);
+    let secret = "sk-role-model-error";
+    let server = FakeServer::start(vec![Reply::status(
+        401,
+        json!({"error": {"message": format!("bad key {secret}")}}).to_string(),
+    )]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", secret),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    write_file(&project.join("brief.txt"), "Work.\n");
+    let copy = project.join("result.json");
+    let output = rig(
+        &project,
+        &envs,
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "role", "plain", "--brief", "brief.txt", "--out", copy.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 1, "ModelError role exits 1: stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    assert!(stdout_of(&output).contains("exit: ModelError"), "stdout: {}", stdout_of(&output));
+    assert!(!stdout_of(&output).contains(secret), "stdout: {}", stdout_of(&output));
+    assert!(!stderr_of(&output).contains(secret), "stderr: {}", stderr_of(&output));
+    let result_text = std::fs::read_to_string(&copy).expect("result copy");
+    assert!(!result_text.contains(secret), "result must not hold the key: {result_text}");
+    let report: serde_json::Value = serde_json::from_str(&result_text).expect("result json");
+    assert_eq!(report["exit_status"], "ModelError");
+    let trajectory_path = report["trajectory"].as_str().expect("trajectory path");
+    let trajectory_text = std::fs::read_to_string(trajectory_path).expect("trajectory");
+    assert!(!trajectory_text.contains(secret), "trajectory must not hold the key");
+    assert!(trajectory_text.contains("<redacted>"));
+    let trajectory: serde_json::Value = serde_json::from_str(&trajectory_text).expect("trajectory json");
+    let last = trajectory["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["extra"]["exit_status"], "ModelError");
+    let content = last["content"].as_str().unwrap_or("");
+    assert!(content.contains("401"), "exit content: {content}");
+    assert!(content.contains("bad key"), "exit content: {content}");
+    assert!(content.contains("<redacted>"), "exit content: {content}");
+}

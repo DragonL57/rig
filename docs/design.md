@@ -1,0 +1,416 @@
+# Design
+
+Rig v1 is a standalone Rust agent runtime. It owns the command line, the agent loop, the OpenAI-compatible model adapter, the bash environment, the role runner, the run-graph ledger, the observation store, and the harness asset home. It carries the agent-state rig contract, playbooks, role agents, skills, run-graph workflow, observation store, and Backlog task tracking without pi or mini-swe-agent.
+
+All statements here describe the code in `src/` at this commit. [harness-engineering.md](harness-engineering.md) carries the external sources behind the design, and [knowledge.md](knowledge.md) carries the short command and configuration reference.
+
+## Component map
+
+| File | Owner unit | Responsibility |
+|---|---|---|
+| `src/main.rs` | F, foundation | Calls `rig::cli::run()` and exits with its code. |
+| `src/lib.rs` | F, foundation | Declares the library modules. |
+| `src/error.rs` | F, foundation | `RigError` variants, `Result`, `Display`, and `exit_code()` (`Workflow` errors return 2, all others return 1). |
+| `src/message.rs` | F, foundation | `Message`, `ToolCall`, `ToolFunction`, `Action`, `EnvOutput`, `Usage`, cost formula, the API wire shape `api_value()`, and exit-message accessors. |
+| `src/render.rs` | F, foundation | Replaces `{{ name }}` template variables; unknown, empty, or unterminated variables are `Config` errors. |
+| `src/config.rs` | F, foundation | `Config::load` and `from_map`, `Overrides`, `Limits` and all defaults, environment and flag resolution, `RIG_HOME` resolution, and config redaction in `Debug`. |
+| `src/harness.rs` | F, foundation | Harness home resolution, front-matter parsing, `version: 1` check, contract rendering, task template loading, role name validation, and `RoleSpec` loading. |
+| `src/agent.rs` | A | `Agent` loop, limit checks, format-error cap, observation assembly, trajectory serialization with recursive API-key redaction, `TrajectoryWriter` atomic save, offload files, run-directory pruning, `AgentConfig`, `RunOutcome`. |
+| `src/model.rs` | A | `Model` trait, `OpenAiModel`, request body and bash tool schema, ureq client with timeouts and body cap, retry policy, response parsing, action parsing, observation message formatting, UTF-8 truncation, and secret redaction. |
+| `src/env.rs` | B | `Environment` trait, `LocalEnvironment`, `EnvConfig`, `ExecOutcome`, `child_env`, `/bin/sh -c` execution, process-group kill on timeout, 1 MiB output cap, and submit-marker detection. |
+| `src/workflow.rs` | C | Ledger path and locked read-validate-append, schema 1 record validation, run-graph transition and skip rules, `next_state`, `graph_payload` and `graph_mermaid`, task file lookup, and plan lint in `check_plan`. |
+| `src/observe.rs` | D | Observation store: TOML header parsing and writing, target and header validation, `new`, `list`, `brief`, `check`, `resolve`, archive moves, and local-entry git check. |
+| `src/roles.rs` | E | Wires `Config`, `ModelConfig`, `EnvConfig`, `TrajectoryWriter`, `AgentConfig`, `OpenAiModel`, `LocalEnvironment`, and `Agent` for `run_main` and `run_role`; creates run directories; writes `result.json`. |
+| `src/cli.rs` | E | Clap `Cli` definition, subcommand dispatch, all printing and exit codes. |
+| `harness/` | H, I, J | Contract, `HARNESS.md`, task template, 18 playbooks, 7 role definitions, 5 skills; `version: 1` front matter on each markdown asset. |
+| `docs/`, `README.md`, `AGENTS.md`, `CHANGELOG.md` | G | Harness-engineering sources, this design, knowledge reference, orientation, agent entry, and change log. |
+
+## Module owners and dependency direction
+
+The module graph is acyclic. Each edge below comes from a `use crate::...` in the owning source file.
+
+- `main` -> `cli`
+- `cli` -> `roles`, `workflow`, `observe`, `harness`, `error` (config is reached through `roles`)
+- `roles` -> `agent`, `model`, `env`, `config`, `harness`, `error`
+- `agent` -> `model`, `env`, `config::Limits`, `message`, `render`, `error`
+- `model` -> `config::Limits`, `message`, `render`, `error`
+- `env` -> `config::Limits`, `message`, `error`
+- `config` -> `harness`, `error`
+- `harness` -> `render`, `error`
+- `render` -> `error`
+- `workflow` -> `error` only, plus `std` filesystem I/O
+- `observe` -> `error` only, plus std subprocess for `git` checks
+
+No module imports `cli`. `config` and `harness` never import `model`, `agent`, `env`, `roles`, or `cli`. `Limits` has one declaration in `src/config.rs` and flows one way into `model`, `env`, `agent`, and `roles`. The `Model` and `Environment` traits have two implementations each: `OpenAiModel` and `LocalEnvironment` in production, plus `ScriptedModel` in `tests/support/scripted.rs` and `RecordingEnv` in `tests/support/recording_env.rs`.
+
+```mermaid
+flowchart TD
+  main["main.rs"] --> cli["cli.rs"]
+  cli --> roles["roles.rs"]
+  cli --> workflow["workflow.rs"]
+  cli --> observe["observe.rs"]
+  cli --> harness["harness.rs"]
+  cli --> error["error.rs"]
+  roles --> agent["agent.rs"]
+  roles --> model["model.rs"]
+  roles --> env["env.rs"]
+  roles --> config["config.rs"]
+  roles --> harness
+  roles --> error
+  agent --> model
+  agent --> env
+  agent --> limits["config::Limits"]
+  agent --> message["message.rs"]
+  agent --> render["render.rs"]
+  agent --> error
+  model --> limits
+  model --> message
+  model --> render
+  model --> error
+  env --> limits
+  env --> message
+  env --> error
+  config --> harness
+  config --> error
+  harness --> render
+  harness --> error
+  render --> error
+  workflow --> error
+  observe --> error
+```
+
+## Data flow
+
+1. `cli::run` parses `Cli`, resolves `--cwd` or the current directory, dispatches the subcommand, prints results, and maps `RigError::exit_code()` to the process exit code.
+2. `roles::run_main` builds `Overrides` from flags, resolves `cwd`, and calls `Config::load(&overrides, &cwd)`. `Config::load` produces `Limits`, `model`, `api_base`, `api_key`, `harness_home`, and `cwd` in one place; `workflow::ledger_path(cwd)` resolves `RIG_LEDGER`.
+3. `roles::create_run_dir` creates `.rig/runs/<YYYYMMDDTHHMMSSZ>-<slug>-<pid>/` under `cwd` and prunes old run directories to `Limits::keep_runs`.
+4. `roles::build_agent` constructs `ModelConfig`, `EnvConfig::for_cwd(&config.cwd, &config.limits)` with `secret` set to the API key, `LocalEnvironment`, `TrajectoryWriter` pointing at `--output` or `<run>/trajectory.json`, `AgentConfig` with `harness::task_template(&config.harness_home)?` and `max_consecutive_format_errors` set to `MAX_CONSECUTIVE_FORMAT_ERRORS` (3), and `OpenAiModel`. It returns `Agent<OpenAiModel, LocalEnvironment>`.
+5. `roles::run_vars` builds template variables `task`, `task_id`, `cwd`, `rig_home`, and `role`; `Agent::run` adds `task` and renders the task template into the user message.
+6. `Agent::run` sends the message history (messages with role `exit` filtered out) to `Model::query`. For `OpenAiModel`, the request body carries `model`, `messages`, the `bash` tool schema, `max_tokens` from `max_output_tokens`, and `temperature: 0`; it posts to `{api_base}/chat/completions`.
+7. A valid assistant message carries `extra.actions` parsed from the tool calls. `Agent::run` executes each action in order through `Environment::execute`, which runs `/bin/sh -c <command>` in the project cwd.
+8. Each completed action output is redacted, offloaded to `<trajectory parent>/outputs/step-<step>-<index>.txt` when its redacted length exceeds 10,000 bytes, and converted by `Model::format_observation_messages` into a `tool` message. The tool message content is a JSON string holding `command`, `returncode`, `output`, `exception_info`, `timestamp`, plus `elided_chars` and `offloaded_path` when present.
+9. After each model response step, `Agent` writes the trajectory atomically. Terminal conditions push an `exit` message with `exit_status` and `submission`, save the trajectory with that exit status, and return `RunOutcome { exit_status, submission, cost_usd, steps, messages, trajectory_path }`.
+10. `roles::run_role` does the same after validating the role name, loading `harness/agents/<name>.md`, reading the brief, and composing `system_text` as the rendered contract plus `"\n\n"` plus the rendered role body. It writes a `RoleReport` to `<run-dir>/result.json` and copies the same bytes to `--out` when given.
+
+Side effects sit at the boundaries: HTTP and timestamps in `model`, processes in `env`, files in `TrajectoryWriter`, task file reading in `workflow`, printing in `cli`. `agent` orchestrates the traits.
+
+## Run loop and state machine
+
+```mermaid
+stateDiagram-v2
+  [*] --> render
+  state "Render prompts" as render
+  state "Check limits" as check_limits
+  state "Model query" as query
+  state "Execute bash actions" as execute
+  state "Format error message" as format_error
+  state "Save trajectory for step" as save_step
+  state "LimitsExceeded" as done_limits
+  state "TimeExceeded" as done_time
+  state "RepeatedFormatError" as done_repeat
+  state "ModelError" as done_model
+  state "EnvError" as done_env
+  state "Submitted" as done_submitted
+  render --> check_limits
+  check_limits --> done_limits : step cap or cost cap
+  check_limits --> done_time : wall time reached
+  check_limits --> query : within limits
+  query --> format_error : format error result
+  query --> done_model : fatal model or HTTP error
+  query --> execute : assistant message with actions
+  format_error --> done_repeat : consecutive count reaches 3
+  format_error --> save_step : below cap
+  save_step --> check_limits
+  execute --> execute : next action
+  execute --> done_env : environment error
+  execute --> done_submitted : submit marker with zero exit
+  execute --> save_step : actions finished
+  done_limits --> [*]
+  done_time --> [*]
+  done_repeat --> [*]
+  done_model --> [*]
+  done_env --> [*]
+  done_submitted --> [*]
+```
+
+Every terminal state calls `finish`, which pushes an `exit` message, saves `trajectory.json`, and returns `RunOutcome`. The loop checks limits in this order before every query:
+
+1. `n_calls >= max_steps`: finish `LimitsExceeded`. `n_calls` counts valid assistant messages, not format errors.
+2. `time_limit_secs > 0` and elapsed wall time is at or above the limit: finish `TimeExceeded`. A value of 0 disables the wall-time check and passes no remaining-time bound to requests and commands.
+3. `cost_limit_usd` is set and accumulated cost is at or above it: finish `LimitsExceeded`. Cost comes from `usage.prompt_tokens * input_price + usage.completion_tokens * output_price` divided by 1,000,000; missing prices act as 0 in `Usage::cost_usd`.
+
+Remaining wall time is passed to `Model::query` and each `Environment::execute` call. `Model` clamps its request timeout to `min(request_timeout_secs.max(1), remaining.max(1))`. `LocalEnvironment` clamps the command timeout to `min(command_timeout_secs, remaining.max(1)).max(1)`.
+
+### Model and HTTP failure rules
+
+The default `Limits` values are listed in the configuration section of [knowledge.md](knowledge.md); `Limits` has one declaration in `src/config.rs`.
+
+| Condition | Behavior | Exit status |
+|---|---|---|
+| HTTP 400, 401, 403, 404, 422, and other non-2xx except 429 and 5xx | No retry. Fatal error text `HTTP <status>: <detail>`, redacted. Detail comes from JSON `error.message`, JSON `error` string, raw trimmed body, or the status canonical reason, truncated to 2,048 bytes on a UTF-8 boundary. Auth headers are never logged. | `ModelError` |
+| HTTP 429, 5xx, connection error, timeout, protocol, host not found | Retry up to `retries` times. Backoff is `retry_base_ms * 2^attempt` capped at 30 s, plus 0 to 250 ms jitter, capped at 30 s. `Retry-After` on 429 and 5xx is read as integer seconds, capped at 30 s, and the longer delay wins. After the last attempt the error is `request failed after <retries + 1> attempt(s): <last error>`. | `ModelError` |
+| Response body above `max_response_bytes` on 2xx | Body read is capped by ureq's limit; no retry. Fatal `response body exceeds <limit> bytes` on 2xx, or `HTTP <status>: response body exceeds <limit> bytes` on a non-2xx status. | `ModelError` |
+| Invalid JSON, invalid `usage`, missing or empty `choices`, missing or non-object `message`, invalid `finish_reason` or `content` type, invalid `tool_calls` | Format error message appended; `consecutive_format_errors` increments; cost is 0 when usage parsing failed, otherwise the parsed usage cost. | `RepeatedFormatError` after 3 |
+| Empty `tool_calls`, unknown tool name, bad JSON arguments, non-object arguments, missing or empty or non-string `command` | Format error message appended, action never executes, counted toward the consecutive cap. | `RepeatedFormatError` after 3 |
+| Three consecutive format errors | `max_consecutive_format_errors` is 3. The third appends the message and finishes with exit status `RepeatedFormatError`; content is `RepeatedFormatError`. A valid assistant message resets the counter to 0. | `RepeatedFormatError` |
+
+Model errors pass through `OpenAiModel::model_error`, which replaces the API key value with `<redacted>`. The `retries` value counts retries after the first attempt, so `retries: 3` allows four attempts. The backoff uses `std::thread::sleep`; the client is synchronous.
+
+### Exit statuses
+
+| Exit status | Trigger | Exit-message content |
+|---|---|---|
+| `Submitted` | A completed action had return code 0 and its stdout first line (after trimming `\r`) equals `COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT` (`env::SUBMIT_MARKER`). Remaining actions are skipped. Submission is the trimmed remainder of stdout. | The submission text |
+| `LimitsExceeded` | Step cap reached before a query, or cost limit reached before a query | `LimitsExceeded` |
+| `TimeExceeded` | Wall-time limit reached before a query | `TimeExceeded` |
+| `RepeatedFormatError` | Consecutive format-error count reaches 3 | `RepeatedFormatError` |
+| `ModelError` | `Model::query` returns `Err` | Redacted error text |
+| `EnvError` | `Environment::execute` returns `Err` | Error text |
+
+Observation formatting and environment details:
+
+- `LocalEnvironment::execute` spawns `/bin/sh -c <command>` with `current_dir` at `EnvConfig::cwd`, `stdin` null, `stdout` and `stderr` piped, and the child environment built by `child_env`.
+- `child_env(base, overrides, secret)` drops keys `RIG_API_KEY` and `RIG_API_KEY_FILE` (`SCRUB_ENV_KEYS`) and drops any entry whose value contains `secret` when a non-empty secret is supplied. Overrides pass through the same filter. `EnvConfig` carries an optional `secret` field, and `LocalEnvironment::execute` passes `self.config.secret.as_deref()` to `child_env`; when set, inherited and override values containing the secret are dropped.
+- Each stream reader keeps at most `output_cap_bytes` (1,048,576 bytes) and drains the rest. `combine_output` concatenates stdout and stderr, truncates on a UTF-8 boundary to the cap, and appends `\n[output truncated at <cap> bytes]` when either stream was capped or the combined length exceeds the cap.
+- The timeout watchdog kills the child's process group with `SIGKILL` via `kill(-pid, SIGKILL)` after the effective timeout; `pre_exec` calls `setsid()` so the child leads its own session and group. A timed-out command returns a completed output with return code -1 and exception info `Command timed out after <N> seconds`.
+- A non-zero exit, timeout, or spawn failure never submits. A spawn failure returns a completed output with return code -1 and exception text.
+- `format_observation_messages` redacts the command, output, and exception info with the API key, truncates visible output to `OFFLOAD_THRESHOLD_BYTES` (10,000 bytes) on a UTF-8 boundary, and records the number of elided characters as `elided_chars`.
+- `Agent` offloads an action output when the trajectory writer is present and the redacted output length exceeds 10,000 bytes. The offload file is capped at 1,048,576 bytes with a 64-byte reserve for `\n[output truncated: <N> bytes elided]`; the message records `offloaded_path` as `outputs/<file>`.
+- `TrajectoryWriter::save` writes a temp file `.<name>.tmp-<pid>-<sequence>` in the target directory and renames it over the target. A failed write removes the temp file and returns an `Io` error.
+
+## Workflow run graph
+
+Phases and their fixed metadata from `src/workflow.rs`:
+
+| Step | Phase | Title | Skippable | Status phase | Owning fail returns |
+|---:|---|---|---|---|---|
+| 1 | `plan` | Write the plan | no | no | none |
+| 2 | `plan-review` | Review the plan | yes | yes | `plan` |
+| 3 | `proceed` | Resolve blockers and proceed | no | no | none |
+| 4 | `invariants` | Write the invariants as failing tests | yes | no | none |
+| 5 | `dispatch` | Hand off to the implementer | yes | no | none |
+| 6 | `review` | Review | yes | yes | `dispatch` |
+| 7 | `verify` | Verify and stop | no | yes | `plan`, `invariants`, `dispatch` |
+| 8 | `handoff` | Hand off the session state | no | no | none |
+| 9 | `commit` | Learn and commit once | no | no | none |
+| - | `stop` | Stop condition | no | no | none |
+
+```mermaid
+stateDiagram-v2
+  [*] --> plan
+  state "plan" as plan
+  state "plan-review" as plan_review
+  state "proceed" as proceed
+  state "invariants" as invariants
+  state "dispatch" as dispatch
+  state "review" as review
+  state "verify" as verify
+  state "handoff" as handoff
+  state "commit" as commit
+  state "done" as done
+  state "stop" as stop
+  note right of stop : legal from any active phase except commit
+  plan --> plan_review
+  plan --> proceed : skip plan-review with skip and note
+  plan_review --> proceed
+  plan_review --> plan : status fail
+  plan_review --> stop : second plan-review fail reported by next
+  proceed --> invariants
+  proceed --> review : skip invariants and dispatch with note
+  proceed --> verify : skip three phases with note
+  invariants --> dispatch
+  invariants --> review : skip dispatch with note
+  dispatch --> review
+  dispatch --> verify : skip review with note
+  review --> verify
+  review --> dispatch : status fail
+  review --> stop : second review fail reported by next
+  verify --> handoff
+  verify --> plan : status fail, plan defect
+  verify --> invariants : status fail, invariant defect
+  verify --> dispatch : status fail, implementer defect
+  handoff --> commit
+  commit --> done
+```
+
+Transition rules in `validate_mark` and `mark_at`:
+
+- A mark has `phase`, `task` matching `TASK-<digits>`, optional `status` in `ok` or `fail`, optional `note` up to 4,096 characters, and optional `skip` listing phases. `status` is accepted only on `plan-review`, `review`, and `verify`.
+- The first mark anywhere in the chain: `plan` and `stop` need no note; any other first phase requires a non-empty `--note` naming the recorded phase chain. `--skip` is rejected on a first mark.
+- `stop` is legal from any active phase except after `commit` or as a second consecutive stop; `--skip` is rejected on `stop`. The diagram draws the two common stop edges; every other active phase can also stop.
+- A direct next linear phase takes no `--skip` and needs no note. Jumping to a later phase is allowed only by skipping the consecutive skippable phases before it, listed in chain order, distinct, with a non-empty `--note`. The record stores that list in `skipped`.
+- The skip ban: `--skip` is rejected from a stopped state, on a first mark, while any `plan-review`, `review`, or `verify` fail mark is unresolved, and after a fail return from an owning status phase.
+- A `fail` mark on a status phase moves to one of its owning returns on the next mark. A non-fail status mark advances normally. `verify` fail leaves `next` on `verify` with `failed: true` and branches `step 1 plan defect`, `step 4 invariant defect`, and `step 5 implementer defect`.
+- Two total `plan-review` fail marks or two total `review` fail marks make `next_state` return `state: "stopped"` with reason `plan-review must-fix cap reached` or `review must-fix cap reached`. The count is all fail marks of that phase in the task history.
+- Trailing `stop` marks are ignored when computing the base state. While a trailing stop exists and the base state is not `done` or `stopped`, `next_state` returns `state: "stopped"`, reason `stop condition reached`, with the last stop mark's note. A later normal mark resumes the chain from the base phase.
+- A rejected mark makes `mark` return `RigError::Workflow`, which prints `rig: workflow: ...` with the allowed next move and exits 2 without appending.
+
+Ledger locking: `mark_at` creates the ledger parent directory, opens the file read, append, create, calls `flock(LOCK_EX)` on its descriptor, reads from offset 0, validates every existing line, filters to the task, validates the new mark, and appends one JSON line with a trailing newline. Concurrent marks serialize on the lock and validate against the current tail.
+
+`next_state` payload states: `next` with `step`, `phase`, `title`, `mark`; `stopped` with `reason`, optional `mark`, and `note`; `done` at `commit` with no further mark. The `next` command runs `check_plan` on the task text when the payload is `next` at step 1 or 2 and returns 1 after printing the plan problems if the gate fails.
+
+### Plan lint (`check_plan`)
+
+`rig check-plan TASK-N` and the `next` gate run these checks on the task file text:
+
+- `### Graph` heading with one fenced ```` ```rig-graph ```` block. Missing heading, missing block, or unterminated block are problems.
+- One unit per non-empty line in the form `ID | files=... | waits=... | check=... | isolation=... | turns=...` with the five keys in that fixed order and no extra fields. The `check=` value may not contain ` | `.
+- Unit ID matches `[A-Z][A-Z0-9]*` and is unique. `files` is non-empty comma-separated paths with no empty piece. `waits` is `none` or comma-separated unit IDs with no empty piece. `check` is non-empty. `isolation` is `shared`, `worktree`, or `workspace`. `turns` is a positive integer.
+- `waits` may not name the unit itself or an undefined unit. Wait edges from a unit to each unit it waits on are checked for cycles with depth-first search.
+- Files owned by different units must be disjoint.
+- A `Fan-out:` line is required anywhere in the task file; the code scans the whole task text and the last one wins. Every unique unit ID must appear in it, and each waited-on unit must appear before the unit that waits on it. A `Fan-out:` value starting `one unit, because <non-empty reason>` with one unit and no waits passes the order check.
+- `## Implementation Plan` section is required; `<!-- SECTION:PLAN:BEGIN -->` and `<!-- SECTION:PLAN:END -->` markers bound it when present, otherwise the `## Implementation Plan` heading bounds it at the next `## ` heading.
+- A `Done when:` line is required in the unfenced part of the plan section. Its value must be non-empty, must not be a lone `<placeholder>`, and is unwrapped when wrapped in single backticks.
+- Placeholder tokens `TBD`, `TODO`, `FIXME`, and `???` outside inline code spans are reported.
+
+### Task file contract
+
+`load_task_file` requires a `TASK-<digits>` id, reads `backlog/tasks/*.md` sorted by path, parses front matter `id:` on the first block, and returns the first file whose `id` matches. Missing `backlog/tasks`, a non-directory, non-UTF-8 files, and no matching id are `Workflow` errors. `workflow` only reads task files; the Backlog CLI owns every write.
+
+## Versioned stores and retention
+
+| Store | Path | Format and version | Owner | Retention and deletion |
+|---|---|---|---|---|
+| Ledger | `<cwd>/.rig/ledger.jsonl`, `RIG_LEDGER` override (relative resolved against `cwd`) | JSON lines, one `schema: 1` mark record per line | `src/workflow.rs` writes under `flock`; `cli` reads | Append-only for the project's life. The owner removes the file after task closure if chosen. Malformed lines fail reads and `rig ledger check`. |
+| Loop trail | `<cwd>/.rig/loops/<slug>.tsv` | TSV with columns time, phase, decision, reason, evidence, result | `harness/playbooks/loop.md` workflow; owner keeps it | Untracked (`/.rig/loops/` in `.gitignore`), kept by the owner, deleted with the project's `.rig` directory. |
+| Trajectories | `<cwd>/.rig/runs/<YYYYMMDDTHHMMSSZ>-<slug>-<pid>/trajectory.json` or `--output <path>` | JSON, `trajectory_format: "rig-1.0"` | `TrajectoryWriter` in `src/agent.rs` | Run directories are gitignored (`/.rig/runs/`), pruned at run start keeping the newest `RIG_KEEP_RUNS` (default 20) sorted by directory name. Delete `.rig/runs/` to clear all. |
+| Offloaded output | `<trajectory parent>/outputs/step-<step>-<index>.txt`, suffix `-<n>` on collision | UTF-8 text, 1 MiB cap, redacted | `TrajectoryWriter::offload_output` | Deleted with its run directory. |
+| Role result | `<run-dir>/result.json`, copy at `--out <path>` | JSON report, no version field | `src/roles.rs` | Deleted with the run directory when the default location is used. |
+| Observations | `<cwd>/observations/*.md`; local entries under `observations/local/*.md` | Markdown with TOML `+++` header, `version = 1` | `src/observe.rs` | Local store is kept out of git (`/observations/local/` in `.gitignore`). Resolve with `--archive` moves tracked entries to `observations/archive/` and local entries to `observations/local/archive/`; delete a file to remove an entry. |
+| Task files | `<cwd>/backlog/tasks/*.md` | Markdown with front matter `id:` and plan sections | Backlog CLI owns; `workflow` reads only | Backlog CLI controls. |
+| Harness assets | `<repo>/harness/`, `RIG_HOME` override | Markdown with `---` front matter `version: 1` | Separate asset owners; loaders in `src/harness.rs` | Tracked in git; loaders reject missing or other versions naming the path. |
+
+```mermaid
+flowchart LR
+  subgraph Project["Project files"]
+    tasks["backlog/tasks/*.md (Backlog CLI owns)"]
+    ledger[".rig/ledger.jsonl schema 1"]
+    runs[".rig/runs/utc-slug-pid/"]
+    traj["trajectory.json rig-1.0"]
+    outputs["outputs/step-N-M.txt"]
+    result["result.json"]
+    obs["observations/ TOML version 1"]
+    localobs["observations/local/ untracked"]
+    harness["harness/ assets version 1"]
+  end
+  workflow["workflow.rs"] --> tasks
+  workflow --> ledger
+  observe["observe.rs"] --> obs
+  observe --> localobs
+  observe --> harness
+  cli["cli.rs"] --> workflow
+  cli --> observe
+  cli --> roles["roles.rs"]
+  roles --> harness
+  roles --> runs
+  roles --> result
+  agent["agent.rs loop"] --> traj
+  agent --> outputs
+  model["model.rs"] --> api["OpenAI-compatible /chat/completions"]
+  env["env.rs LocalEnvironment"] --> shell["/bin/sh -c in project cwd"]
+  agent --> model
+  agent --> env
+```
+
+### Detailed store records
+
+**Ledger record (`MarkRecord`, schema 1).** Fields: `schema` (number `1`), `event` (`"mark"`), `ts` (UTC ISO-8601/RFC 3339 string), `phase` (one of the ten phases), `task` (`TASK-N`), optional `status` (`ok` or `fail`), optional `note` (string, at most 4,096 characters), optional `skipped` (ordered, distinct, non-empty list of skippable phases). A `unit` string field is accepted by the reader's known-key list; `MarkRecord` does not carry it. Unknown fields, wrong types, unknown phase or status, non-`TASK-N` task, unparsable timestamp, and invalid `skipped` are problems. `rig ledger check` reports all problems; `read_ledger` and `mark_at` refuse on the first.
+
+**Trajectory JSON.** Every string value in the stored JSON has occurrences of the API key replaced with `<redacted>` by `Agent::serialize`, including assistant content, tool call arguments, raw response JSON in `extra`, submissions, and stored errors; the model config block also writes `"api_key": "<redacted>"`. Top-level keys: `trajectory_format` (`"rig-1.0"`), `info`, and `messages` (the linear message array). `info` holds `exit_status`, `submission`, `stats` (`cost_usd`, `model_calls`, `messages`), `agent.config` (`max_consecutive_format_errors`, `limits` with `max_steps`, `time_limit_secs`, `command_timeout_secs`, `request_timeout_secs`, `max_output_tokens`, `max_response_bytes`, `retries`, `retry_base_ms`, `cost_limit_usd`, `input_cost_per_mtok`, `output_cost_per_mtok`, `keep_runs`), `model` (`model`, `api_base`, `api_key: "<redacted>"`, `max_output_tokens`, `request_timeout_secs`, `retries`, `max_response_bytes`), and `env` (`type: "local"`, `cwd`, `command_timeout_secs`, `output_cap_bytes`). Each message serializes `role`, optional `content`, `tool_calls`, `tool_call_id`, and `extra`; exit messages carry `extra.exit_status` and `extra.submission`.
+
+**Observation TOML header.** Delimited by `+++` on line 1 and a closing `+++` line. Fields: `version = 1` (required integer 1), `title` (non-empty string, at most 200 characters, no control characters), `date` (TOML local date `YYYY-MM-DD`, matching the first eight digits of the file name), `targets` (non-empty array of `<type>:<name>`), `kind` (`correction`, `gap`, `blindspot`), `status` (`open`, `done`, `declined`, `superseded`, `parked`), optional `task`, `session`, `commit`, `resolution`, `resolved`, `parked_until`. Closed statuses (`done`, `declined`, `superseded`) require `resolution` and `resolved`; open and parked forbid them; parked requires `parked_until`; other statuses forbid it. File names are `YYYYMMDDTHHMMSSZ-<slug>.md` with a lowercase slug. `new_observation` caps the slug it generates at 60 characters; names accepted from elsewhere are not length-limited. The body must be non-empty. Target rules: `skill:<name>` resolves `harness/skills/<name>/SKILL.md`, `agent:<name>` resolves `harness/agents/<name>.md`, `playbook:<name>` resolves `harness/playbooks/<name>.md`, names match `^[a-z0-9][a-z0-9-]*$`; `contract:<slug>` matches a heading slug in `harness/contract.md`; `tool:<name>` matches `^[a-z0-9][a-z0-9_]*$` and resolves `<project>/src/<name>.rs`. Validation checks the name shape before any path join, then checks existence; closed entries skip target resolution.
+
+**Role front matter (`harness/agents/<name>.md`).** Required `version: 1`; required non-empty `description`; optional non-empty `model`; `max_turns` positive integer, default 20. The body renders `{{RIG_HOME}}`. `load_role` rejects a missing or wrong version naming the path, rejects a missing description, and rejects a non-positive or non-integer `max_turns`.
+
+**Role result JSON (`<run-dir>/result.json`).** Fields: `role`, `exit_status`, `submission`, `steps`, `cost_usd`, `trajectory` (path string or null). The same bytes are written to `--out` when given.
+
+### CLI dispatch and exit codes
+
+`cli::run` parses `Cli`, resolves `--cwd` or the current directory, dispatches the subcommand, prints results, and maps `RigError::exit_code()` to the process exit code: 2 for `Workflow`, 1 for everything else. Clap usage errors print usage on stderr and exit 2 before dispatch, separate from `RigError` exit codes.
+
+Commands, flags, outputs, exit codes, observation thresholds, and resolve rules are listed in [knowledge.md](knowledge.md). `rig observe resolve` matches a key by file-name prefix, relative-path prefix, or bare slug equality; more than one match fails naming the matches rather than picking one. `rig observe list` and `rig observe brief` report unreadable entries per file instead of dropping them silently; the observe git checks time out after 60 seconds.
+
+## Configuration variables
+
+`Config::from_map` is the pure resolution from an environment map; `Config::load` reads `std::env::vars()` and calls it. Empty or whitespace environment values are treated as unset. A CLI flag overrides the matching environment variable; in particular `--api-key-file` and `--time-limit` override their environment values. `Config` carries no ledger path; `workflow::ledger_path` resolves `RIG_LEDGER`. The full variable table, flag overrides, and defaults live in [knowledge.md](knowledge.md).
+
+## Security and trust boundaries
+
+Trust boundaries:
+
+- Model output becomes a shell command only after it parses as a `bash` tool call whose JSON arguments are an object with a non-empty string `command`. Unknown tool names, malformed JSON, non-object arguments, and missing or non-string commands produce a format-error message and never execute.
+- CLI arguments are parsed by clap. Role names are validated against `^[a-z0-9][a-z0-9-]*$` with length at most 64 before any path join, harness home resolution, brief read, or run-directory creation. Task ids must match `TASK-<digits>`. Observation target names are validated against their type rule before any path join, then checked for existence against the harness home or project `src/`.
+- `harness/` files and project files are trusted local data for the harness; repository content read by the model is untrusted data that the model decides how to use.
+- `LocalEnvironment` runs `/bin/sh -c` in the project cwd with the owner's shell privileges. Any command the model emits has the owner's access. This is recorded in `decision-2` with the constraint and cost.
+
+Protected assets and key handling:
+
+- `RIG_API_KEY` or `RIG_API_KEY_FILE` is read once during `Config::load` into `Config` and copied into `ModelConfig`; a `--api-key-file` flag overrides both environment variables. Retries reuse the stored key and never re-read the file or environment. Rotating the key takes effect on the next `rig run` or `rig role` process.
+- `Config` and `ModelConfig` `Debug` implementations print `"<redacted>"` for `api_key`. `ModelConfig::redacted()` writes `"api_key": "<redacted>"` in the trajectory's `info.model` block. `rig info` prints only whether `RIG_MODEL` is configured and never prints the key.
+- Model errors and submissions are passed through `redact_secret(text, Some(&api_key))`, which replaces every occurrence of the key with `<redacted>`. Authorization headers are set on the request and never logged.
+- Observation messages redact the command, output, and exception info with the API key, then truncate to 10,000 bytes on a UTF-8 boundary. Offloaded files receive the already-redacted output and its 1 MiB cap. `Agent` calls `Model::redact` on each completed command output before offloading and before building observation messages.
+- `TrajectoryWriter` serializes the model config through `serialize_info`, which carries `<redacted>` for the key. `Agent::serialize` recursively replaces every occurrence of the API key value with `<redacted>` in every string value stored in `trajectory.json`, including assistant message content, tool call arguments, raw response JSON in `extra`, submissions, and stored errors. The key never enters the child environment under `RIG_API_KEY` or `RIG_API_KEY_FILE`, and `format_observation_messages` redacts it from tool output.
+
+Environment and command isolation:
+
+- `child_env` removes `RIG_API_KEY` and `RIG_API_KEY_FILE` from inherited values and overrides, and removes any base or override value containing the supplied secret. `EnvConfig` carries an optional `secret`, `roles::build_agent` sets it to the API key, and `LocalEnvironment::execute` passes `self.config.secret.as_deref()` into `child_env`.
+- Every command has an effective timeout no lower than 1 second, clamped to the remaining wall time. The timeout stays armed until the pipe readers finish, then the watchdog sends `SIGKILL` to the child's process group; `setsid()` in `pre_exec` puts the child and its descendants in that group. The parent still waits for reader threads to drain remaining pipe data.
+- Child output is read with a 1,048,576-byte cap per stream and a combined cap on a UTF-8 boundary. Offload files hold at most 1 MiB. Observation messages keep 10,000 bytes and include the path of any offloaded output.
+- The HTTP client uses ureq with rustls certificate verification at its default. Responses are read through `with_config().limit(max_response_bytes as u64)`; an oversized body is fatal without retry. The request timeout and connect timeout are both the clamped effective timeout.
+- JSON is written with serde and serde_json. Observation headers are written by `header_text` with TOML-escaped strings. Ledger and observation rewrites use temp-file-and-rename or locked append.
+
+Negative paths and validation:
+
+- Missing model, API base, or key fails before any HTTP request and names the missing variable. A cost limit without both price variables fails at config load naming `RIG_INPUT_COST_PER_MTOK` or `RIG_OUTPUT_COST_PER_MTOK`.
+- HTTP failures follow the failure table above. Malformed ledger lines or unknown schemas fail reads and `rig ledger check`; `rig mark` refuses and appends nothing.
+- A rejected workflow transition exits 2, appends nothing, and prints the allowed next move. Unknown observation targets, unknown header fields, wrong versions, and missing target files fail validation naming the path or value. Missing harness files error naming the path. Role traversal fails before any file open.
+
+At-rest handling and deletion:
+
+- Conversation data, trajectories, ledger marks, and observations stay unencrypted at rest on the owner's local host. `decision-4` records this single-owner host assumption, retention, deletion paths, and key rotation at process start.
+- Delete a run directory or `.rig/runs/` to remove trajectories and offloaded outputs. Delete `.rig/ledger.jsonl` after task closure only by the owner's choice. Resolve observations with `--archive` or delete the observation file to remove it. `.rig/loops/` is kept by the owner and deleted with the project `.rig` directory. `observations/local/` is listed in `.gitignore` as `/observations/local/`; `rig observe check` reports any local entry tracked in git or present in HEAD.
+- Rotation procedure: export a new `RIG_API_KEY` or update the key file, then start a new `rig run` or `rig role`. The running process keeps the key read at its start.
+
+## Port map from the agent-state pi rig
+
+| agent-state source | rig v1 destination | Notes |
+|---|---|---|
+| `pi/AGENTS.md` | `harness/contract.md` | Ported with `version: 1` front matter, `{{RIG_HOME}}` tokens, and rig tool and CLI names. |
+| `.rig/playbooks/*.md` (18 files) | `harness/playbooks/*.md` | 18 playbooks, each `version: 1`, `rig role` replaces the pi Agent tool, `rig mark`/`rig next` replace riglog, `{{RIG_HOME}}` replaces the host token. |
+| `pi/agents/*.md` (7 files) | `harness/agents/*.md` | `docs-reviewer`, `fallback-runner`, `implementer`, `spec-reviewer`, `taste-reviewer`, `test-reviewer`, `uiux-reviewer`; `version: 1`, description, optional model, `max_turns`. |
+| `pi/skills/` | `harness/skills/<name>/SKILL.md` | Five skills ported: `agentic-system-design`, `instruction-craft`, `project-knowledge`, `grilling`, `verify-app`. `apple-design`, `browser-sessions`, and `agent-state` are excluded. |
+| `tools/riglog.py` | `src/workflow.rs` and `rig mark`, `rig next`, `rig graph`, `rig check-plan`, `rig ledger check` | Per-project `.rig/ledger.jsonl` with `schema: 1` and `flock`. |
+| `tools/observe.py` | `src/observe.rs` and `rig observe new`, `list`, `brief`, `check`, `resolve` | `observations/` store with TOML `version = 1`; local store `observations/local/`; archive destinations `observations/archive/` and `observations/local/archive/`. |
+| `tools/state.py` | out of scope in v1 | It syncs rendered pi files and has no counterpart in a standalone Rust harness. |
+| `tools/workspace.py` | out of scope in v1 | Worktrees use plain git; the plan lint accepts `isolation` values `shared`, `worktree`, `workspace` without creating them. |
+
+## Rejected options
+
+| Option | Reason rejected |
+|---|---|
+| pi rendering and pi extensions as the runtime | Rig is its own harness with its own CLI, loop, and environment; it adds no dependency on pi. `decision-1`. |
+| Python mini-swe-agent shell-out | Adds a Python runtime and breaks the native Rust goal. The design keeps mini-swe-agent's linear message list, one bash tool, independent subprocess actions, exception-driven exit flow, and every-step trajectory while implementing them in Rust. `decision-1`. |
+| Async HTTP stack | The loop is synchronous and single-threaded; no measured concurrency need exists. `ureq` with rustls serves one HTTPS JSON request path. |
+| Host-global XDG ledger | A ledger outside the project hides the audit trail from the repository. `.rig/ledger.jsonl` stays in the project with `RIG_LEDGER` as the override. `decision-3`. |
+| `chrono` for timestamps | `chrono` was rejected after OSV reported RUSTSEC-2026-0543 (unmaintained); `time` 0.3.55 with `formatting` and `parsing` covers UTC timestamps and dates. |
+| Multiple owners for limits | One `Limits` value is produced by `Config::load` and passed by clone into `ModelConfig`, `EnvConfig`, `AgentConfig`, and roles. |
+| Model response body without a cap | A capped read with a 4 MiB default prevents unbounded memory use; oversized bodies are fatal `ModelError` with no retry. |
+| Tool-layer read-only enforcement for reviewer roles | Out of scope for v1; reviewer roles instruct read-only behavior in their prompts, and the shell keeps owner privileges. |
+
+## Gaps and out of scope
+
+Out of scope for v1, from the TASK-1 plan:
+
+- Sandbox or container isolation, filesystem permission policy, and network policy. The process runs as the owner in the project cwd.
+- MCP tools, browser automation, web search, and UI skills (`apple-design`, `browser-sessions`).
+- Context compaction and loop continuation. Long runs grow the linear message list at up to 10,000 bytes per observation; a provider context-window error surfaces as `ModelError` with no retry.
+- Workspace manager and `tools/state.py` port. `isolation=worktree` and `isolation=workspace` are plan labels; rig does not create worktrees or workspaces.
+- Remote git operations and automatic commits. The workflow `commit` phase is a ledger mark; commit messages and git commands are the model's or owner's.
+- Windows support. `env.rs` uses Unix `setsid`, `libc::kill`, `/bin/sh`, and `src/workflow.rs` uses `libc::flock`.
+- Encryption at rest. Files are plaintext on the single-owner host per `decision-4`.
+
+Known gaps in the v1 code:
+
+- `RIG_MAX_STEPS` accepts 0 without a minimum check; a run with 0 reaches `LimitsExceeded` before the first query. `RIG_TIME_LIMIT_SECS` 0 disables the wall-time check.
+- `TrajectoryWriter` saves mid-run with `exit_status` and `submission` set to `""`; only terminal saves carry the final values.
+- No `init.sh` convention, feature list with `passes`, or browser verification exists, as recorded in [harness-engineering.md](harness-engineering.md).

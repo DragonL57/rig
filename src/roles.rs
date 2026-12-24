@@ -1,0 +1,261 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+
+use crate::agent::{
+    runs_dir, Agent, AgentConfig, RunOutcome, TrajectoryWriter, MAX_CONSECUTIVE_FORMAT_ERRORS,
+};
+use crate::config::{Config, Overrides};
+use crate::env::{EnvConfig, LocalEnvironment};
+use crate::error::{RigError, Result};
+use crate::harness;
+use crate::model::{ModelConfig, OpenAiModel};
+
+#[derive(Clone, Debug, Default)]
+pub struct RunArgs {
+    pub task: String,
+    pub task_id: Option<String>,
+    pub cwd: Option<PathBuf>,
+    pub model: Option<String>,
+    pub api_base: Option<String>,
+    pub api_key_file: Option<PathBuf>,
+    pub max_steps: Option<u32>,
+    pub time_limit_secs: Option<u64>,
+    pub cost_limit_usd: Option<f64>,
+    pub output: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RoleArgs {
+    pub role: String,
+    pub brief: String,
+    pub cwd: Option<PathBuf>,
+    pub out: Option<PathBuf>,
+    pub task_id: Option<String>,
+    pub model: Option<String>,
+    pub api_base: Option<String>,
+    pub api_key_file: Option<PathBuf>,
+    pub max_turns: Option<u32>,
+    pub time_limit_secs: Option<u64>,
+    pub cost_limit_usd: Option<f64>,
+    pub output: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct RoleReport {
+    pub role: String,
+    pub exit_status: String,
+    pub submission: String,
+    pub steps: u32,
+    pub cost_usd: f64,
+    pub trajectory: Option<String>,
+}
+
+fn resolve_cwd(cwd: Option<PathBuf>) -> Result<PathBuf> {
+    match cwd {
+        Some(path) => Ok(path),
+        None => std::env::current_dir()
+            .map_err(|error| RigError::io("cannot determine current directory", error)),
+    }
+}
+
+// Keeps a CLI-supplied task id or role slug from becoming path segments with separators.
+fn slugify(raw: &str) -> String {
+    let lowered = raw.trim().to_ascii_lowercase();
+    let mut slug = String::new();
+    let mut pending_dash = false;
+    for ch in lowered.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if pending_dash && !slug.is_empty() {
+                slug.push('-');
+            }
+            slug.push(ch);
+            pending_dash = false;
+        } else {
+            pending_dash = true;
+        }
+    }
+    if slug.is_empty() {
+        "run".to_string()
+    } else {
+        slug
+    }
+}
+
+fn create_run_dir(cwd: &Path, slug: &str, keep_runs: usize) -> Result<PathBuf> {
+    let now = OffsetDateTime::now_utc();
+    let timestamp = format!(
+        "{:04}{:02}{:02}T{:02}{:02}{:02}Z",
+        now.year(),
+        u8::from(now.month()),
+        now.day(),
+        now.hour(),
+        now.minute(),
+        now.second()
+    );
+    let run_dir = runs_dir(cwd).join(format!(
+        "{timestamp}-{}-{}",
+        slugify(slug),
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&run_dir).map_err(|error| {
+        RigError::io(
+            format!("cannot create run directory {}", run_dir.display()),
+            error,
+        )
+    })?;
+    TrajectoryWriter::prune_runs(cwd, keep_runs)?;
+    Ok(run_dir)
+}
+
+fn build_agent(
+    config: &Config,
+    system_text: String,
+    trajectory_path: PathBuf,
+) -> Result<Agent<OpenAiModel, LocalEnvironment>> {
+    let model_config = ModelConfig {
+        model: config.model.clone(),
+        api_base: config.api_base.clone(),
+        api_key: config.api_key.clone(),
+        limits: config.limits.clone(),
+    };
+    let mut env_config = EnvConfig::for_cwd(&config.cwd, &config.limits);
+    env_config.secret = Some(config.api_key.clone());
+    let env = LocalEnvironment::new(env_config);
+    let writer = TrajectoryWriter::new(trajectory_path);
+    let agent_config = AgentConfig {
+        system_text,
+        instance_template: harness::task_template(&config.harness_home)?,
+        limits: config.limits.clone(),
+        max_consecutive_format_errors: MAX_CONSECUTIVE_FORMAT_ERRORS,
+        trajectory: Some(writer),
+    };
+    let model = OpenAiModel::new(model_config)?;
+    Ok(Agent::new(model, env, agent_config))
+}
+
+fn run_vars(
+    task: &str,
+    task_id: &str,
+    cwd: &Path,
+    rig_home: &Path,
+    role: &str,
+) -> BTreeMap<String, String> {
+    let mut vars = BTreeMap::new();
+    vars.insert("task".to_string(), task.to_string());
+    vars.insert("task_id".to_string(), task_id.to_string());
+    vars.insert("cwd".to_string(), cwd.display().to_string());
+    vars.insert("rig_home".to_string(), rig_home.display().to_string());
+    vars.insert("role".to_string(), role.to_string());
+    vars
+}
+
+pub fn run_main(args: RunArgs) -> Result<RunOutcome> {
+    let cwd = resolve_cwd(args.cwd)?;
+    let overrides = Overrides {
+        model: args.model.clone(),
+        api_base: args.api_base.clone(),
+        api_key_file: args.api_key_file.clone(),
+        max_steps: args.max_steps,
+        time_limit_secs: args.time_limit_secs,
+        command_timeout_secs: None,
+        cost_limit_usd: args.cost_limit_usd,
+    };
+    let config = Config::load(&overrides, &cwd)?;
+    let slug = args.task_id.as_deref().unwrap_or("task");
+    let run_dir = create_run_dir(&cwd, slug, config.limits.keep_runs)?;
+    let system_text = harness::contract(&config.harness_home)?;
+    let trajectory_path = args
+        .output
+        .clone()
+        .unwrap_or_else(|| run_dir.join("trajectory.json"));
+    let mut agent = build_agent(&config, system_text, trajectory_path)?;
+    let task_id = args.task_id.clone().unwrap_or_else(|| "-".to_string());
+    let vars = run_vars(
+        &args.task,
+        &task_id,
+        &cwd,
+        &config.harness_home,
+        "main",
+    );
+    agent.run(&args.task, &vars)
+}
+
+fn read_brief(brief: &str) -> Result<String> {
+    if brief == "-" {
+        std::io::read_to_string(std::io::stdin())
+            .map_err(|error| RigError::io("cannot read brief from stdin", error))
+    } else {
+        std::fs::read_to_string(brief)
+            .map_err(|error| RigError::io(format!("cannot read brief {brief}"), error))
+    }
+}
+
+fn write_json(path: &Path, bytes: &str) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|error| {
+                RigError::io(
+                    format!("cannot create report directory {}", parent.display()),
+                    error,
+                )
+            })?;
+        }
+    }
+    std::fs::write(path, bytes)
+        .map_err(|error| RigError::io(format!("cannot write report {}", path.display()), error))
+}
+
+pub fn run_role(args: RoleArgs) -> Result<RoleReport> {
+    let cwd = resolve_cwd(args.cwd)?;
+    let home = harness::resolve_home_from_env()?;
+    let spec = harness::load_role(&home, &args.role)?;
+    let brief = read_brief(&args.brief)?;
+
+    let overrides = Overrides {
+        model: args.model.clone().or_else(|| spec.model.clone()),
+        api_base: args.api_base.clone(),
+        api_key_file: args.api_key_file.clone(),
+        max_steps: args.max_turns.or(Some(spec.max_turns)),
+        time_limit_secs: args.time_limit_secs,
+        command_timeout_secs: None,
+        cost_limit_usd: args.cost_limit_usd,
+    };
+    let config = Config::load(&overrides, &cwd)?;
+    let run_dir = create_run_dir(&cwd, &args.role, config.limits.keep_runs)?;
+    let contract = harness::contract(&config.harness_home)?;
+    let system_text = format!("{contract}\n\n{}", spec.body);
+    let trajectory_path = args
+        .output
+        .clone()
+        .unwrap_or_else(|| run_dir.join("trajectory.json"));
+    let mut agent = build_agent(&config, system_text, trajectory_path)?;
+    let task_id = args.task_id.clone().unwrap_or_else(|| "-".to_string());
+    let vars = run_vars(
+        &brief,
+        &task_id,
+        &cwd,
+        &config.harness_home,
+        &args.role,
+    );
+    let outcome = agent.run(&brief, &vars)?;
+
+    let report = RoleReport {
+        role: args.role,
+        exit_status: outcome.exit_status,
+        submission: outcome.submission,
+        steps: outcome.steps,
+        cost_usd: outcome.cost_usd,
+        trajectory: outcome.trajectory_path,
+    };
+    let json = serde_json::to_string_pretty(&report)
+        .map_err(|error| RigError::json("serialize role report", error))?;
+    let bytes = format!("{json}\n");
+    write_json(&run_dir.join("result.json"), &bytes)?;
+    if let Some(out) = &args.out {
+        write_json(out, &bytes)?;
+    }
+    Ok(report)
+}

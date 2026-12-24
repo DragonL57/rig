@@ -1,0 +1,555 @@
+#[path = "support/http.rs"]
+mod http;
+#[path = "support/recording_env.rs"]
+mod recording_env;
+#[path = "support/vars.rs"]
+mod vars;
+#[path = "support/bodies_model.rs"]
+mod bodies_model;
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use time::format_description::well_known::Rfc2822;
+use time::OffsetDateTime;
+
+use rig::agent::{Agent, AgentConfig, TrajectoryWriter};
+use rig::config::Limits;
+use rig::env::ExecOutcome;
+use rig::message::{Action, EnvOutput, ToolCall, ToolFunction};
+use rig::model::{parse_actions, ModelConfig, OpenAiModel};
+use bodies_model::*;
+use http::*;
+use recording_env::*;
+use vars::base_vars;
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rig-model-http-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    dir
+}
+
+fn model_for(server: &FakeServer, limits: Limits, secret: &str) -> OpenAiModel {
+    let config = ModelConfig {
+        model: "test-model".to_string(),
+        api_base: server.url(),
+        api_key: secret.to_string(),
+        limits,
+    };
+    OpenAiModel::new(config).expect("model")
+}
+
+fn agent_config(dir: &Path, limits: Limits) -> AgentConfig {
+    AgentConfig {
+        system_text: "You are rig.".to_string(),
+        instance_template: "Task: {{task}}".to_string(),
+        limits,
+        max_consecutive_format_errors: 3,
+        trajectory: Some(TrajectoryWriter::new(dir.join("run").join("trajectory.json"))),
+    }
+}
+
+fn completed(output: &str) -> ExecOutcome {
+    ExecOutcome::Completed(EnvOutput {
+        output: output.to_string(),
+        returncode: 0,
+        exception_info: String::new(),
+        offload_path: None,
+    })
+}
+
+fn unknown_tool_body(tool_name: &str, command: &str, id: &str) -> String {
+    json!({
+        "id": "chatcmpl-test",
+        "object": "chat.completion",
+        "model": "test-model",
+        "choices": [{
+            "index": 0,
+            "finish_reason": "tool_calls",
+            "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [{
+                    "id": id,
+                    "type": "function",
+                    "function": {"name": tool_name, "arguments": json!({"command": command}).to_string()}
+                }]
+            }
+        }],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+    })
+    .to_string()
+}
+
+#[test]
+fn fake_server_run_submits_and_trajectory_redacts_key() {
+    let dir = temp_dir("submit");
+    let secret = "sk-secret-key-123";
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body("echo hi", "call-1")),
+        Reply::ok(chat_tool_call_body("echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT", "call-2")),
+    ]);
+    let model = model_for(&server, Limits::default(), secret);
+    let env = RecordingEnv::new(vec![
+        completed("hi\n"),
+        ExecOutcome::Submitted {
+            submission: "all done".to_string(),
+            output: EnvOutput {
+                output: "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nall done".to_string(),
+                returncode: 0,
+                exception_info: String::new(),
+                offload_path: None,
+            },
+        },
+    ]);
+    let mut agent = Agent::new(model, env, agent_config(&dir, Limits::default()));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "Submitted");
+    assert_eq!(outcome.submission, "all done");
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert_eq!(request.authorization.as_deref(), Some("Bearer sk-secret-key-123"));
+        assert_eq!(request.body["model"], "test-model");
+        assert_eq!(request.body["tools"][0]["function"]["name"], "bash");
+        assert_eq!(request.body["max_tokens"], 4096);
+    }
+    assert_eq!(requests[0].body["messages"][0]["role"], "system");
+    assert_eq!(requests[0].body["messages"][1]["role"], "user");
+    assert!(requests[1].body["messages"].as_array().unwrap().iter().any(|m| m["role"] == "tool"));
+
+    let trajectory_text = std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory");
+    assert!(!trajectory_text.contains(secret), "trajectory text never contains the API key");
+    let trajectory: serde_json::Value = serde_json::from_str(&trajectory_text).expect("json");
+    assert_eq!(trajectory["trajectory_format"], "rig-1.0");
+    assert_eq!(trajectory["info"]["model"]["api_key"], "<redacted>");
+    assert_eq!(trajectory["info"]["exit_status"], "Submitted");
+    let last = trajectory["messages"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["role"], "exit");
+    assert_eq!(last["extra"]["exit_status"], "Submitted");
+}
+
+#[test]
+fn no_tool_call_is_a_format_error_and_three_end_repeated_format_error() {
+    let dir = temp_dir("format");
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_text_body("plain text one")),
+        Reply::ok(chat_text_body("plain text two")),
+        Reply::ok(chat_text_body("plain text three")),
+    ]);
+    let model = model_for(&server, Limits::default(), "sk-secret");
+    let env = RecordingEnv::new(Vec::new());
+    let mut agent = Agent::new(model, env, agent_config(&dir, Limits::default()));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "RepeatedFormatError");
+    assert_eq!(server.requests().len(), 3);
+    assert_eq!(agent.messages().iter().filter(|m| m.role == "user").count(), 4, "task plus three format-error messages");
+    let format_errors: Vec<String> = agent
+        .messages()
+        .iter()
+        .filter(|m| m.role == "user")
+        .skip(1)
+        .filter_map(|m| m.content.clone())
+        .collect();
+    assert_eq!(format_errors.len(), 3);
+    for content in &format_errors {
+        assert!(content.contains("Tool call error"), "content: {content}");
+        assert!(
+            content.contains("Model stopped without calling a tool"),
+            "content: {content}"
+        );
+    }
+    let trajectory_text = std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory");
+    assert!(!trajectory_text.contains("sk-secret"));
+    let trajectory: serde_json::Value = serde_json::from_str(&trajectory_text).expect("json");
+    assert_eq!(trajectory["messages"].as_array().unwrap().last().unwrap()["extra"]["exit_status"], "RepeatedFormatError");
+}
+
+#[test]
+fn auth_failure_is_fatal_without_retry() {
+    let dir = temp_dir("auth");
+    let secret = "sk-secret-auth";
+    let server = FakeServer::start(vec![Reply::status(
+        401,
+        json!({"error": {"message": format!("invalid key {secret}")}}).to_string(),
+    )]);
+    let model = model_for(&server, Limits::default(), secret);
+    let env = RecordingEnv::new(Vec::new());
+    let mut agent = Agent::new(model, env, agent_config(&dir, Limits::default()));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("fatal model error still returns an outcome");
+    assert_eq!(outcome.exit_status, "ModelError");
+    assert_eq!(outcome.submission, "");
+    assert_eq!(server.requests().len(), 1, "401 is not retried");
+    let last = agent.messages().last().expect("exit message");
+    let content = last.content.clone().expect("exit content");
+    assert_eq!(last.exit_status(), Some("ModelError"));
+    assert!(content.contains("401"), "error names the status: {content}");
+    assert!(content.contains("invalid key"), "error names the provider message: {content}");
+    assert!(content.contains("<redacted>"), "error redacts the key: {content}");
+    assert!(!content.contains(secret), "error never echoes the key: {content}");
+    let trajectory_text = std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory");
+    assert!(!trajectory_text.contains(secret));
+    assert!(trajectory_text.contains("<redacted>"));
+    let trajectory: serde_json::Value = serde_json::from_str(&trajectory_text).expect("json");
+    let last_json = trajectory["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(last_json["extra"]["exit_status"], "ModelError");
+    let last_content = last_json["content"].as_str().unwrap_or("");
+    assert!(last_content.contains("401"), "trajectory exit content: {last_content}");
+    assert!(last_content.contains("<redacted>"), "trajectory exit content: {last_content}");
+}
+
+#[test]
+fn server_error_is_retried_then_succeeds() {
+    let dir = temp_dir("retry");
+    let server = FakeServer::start(vec![
+        Reply::status(500, json!({"error": {"message": "boom"}}).to_string()),
+        Reply::status(503, json!({"error": {"message": "busy"}}).to_string()),
+        Reply::ok(chat_tool_call_body("echo hi", "call-1")),
+        Reply::ok(chat_tool_call_body("echo submit", "call-2")),
+    ]);
+    let limits = Limits { retries: 3, retry_base_ms: 1, ..Limits::default() };
+    let model = model_for(&server, limits.clone(), "sk-secret");
+    let env = RecordingEnv::new(vec![
+        completed("hi\n"),
+        ExecOutcome::Submitted {
+            submission: "ok".to_string(),
+            output: EnvOutput { output: "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nok".to_string(), returncode: 0, exception_info: String::new(), offload_path: None },
+        },
+    ]);
+    let started = Instant::now();
+    let mut agent = Agent::new(model, env, agent_config(&dir, limits));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "Submitted");
+    assert_eq!(server.requests().len(), 4);
+    assert!(started.elapsed() < Duration::from_secs(3), "retry backoff stays bounded");
+}
+
+#[test]
+fn retry_exhaustion_is_a_model_error() {
+    let dir = temp_dir("exhaust");
+    let secret = "sk-secret-exhaust";
+    let body = json!({"error": {"message": format!("upstream error {secret}")}}).to_string();
+    let server = FakeServer::start(vec![
+        Reply::status(500, body.clone()),
+        Reply::status(500, body.clone()),
+        Reply::status(500, body),
+    ]);
+    let limits = Limits { retries: 2, retry_base_ms: 1, ..Limits::default() };
+    let model = model_for(&server, limits.clone(), secret);
+    let env = RecordingEnv::new(Vec::new());
+    let mut agent = Agent::new(model, env, agent_config(&dir, limits));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "ModelError");
+    assert_eq!(server.requests().len(), 3, "one attempt plus two retries");
+    let last = agent.messages().last().expect("exit message");
+    let content = last.content.as_deref().unwrap_or("");
+    assert_eq!(last.exit_status(), Some("ModelError"));
+    assert!(content.contains("HTTP 500"), "content: {content}");
+    assert!(content.contains("<redacted>"), "content: {content}");
+    assert!(!content.contains(secret), "content: {content}");
+    let trajectory_text = std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory");
+    assert!(!trajectory_text.contains(secret));
+    let trajectory: serde_json::Value = serde_json::from_str(&trajectory_text).expect("json");
+    assert_eq!(
+        trajectory["messages"].as_array().unwrap().last().unwrap()["extra"]["exit_status"],
+        "ModelError"
+    );
+}
+
+#[test]
+fn oversized_response_body_fails_without_retry() {
+    let dir = temp_dir("oversize");
+    let padding = "x".repeat(4096);
+    let body = chat_text_body(&padding);
+    let server = FakeServer::start(vec![Reply::ok(body)]);
+    let limits = Limits { max_response_bytes: 64, ..Limits::default() };
+    let model = model_for(&server, limits.clone(), "sk-secret");
+    let env = RecordingEnv::new(Vec::new());
+    let mut agent = Agent::new(model, env, agent_config(&dir, limits));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "ModelError");
+    assert_eq!(server.requests().len(), 1, "oversized response is not retried");
+    let trajectory: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory")).expect("json");
+    assert_eq!(trajectory["messages"].as_array().unwrap().last().unwrap()["extra"]["exit_status"], "ModelError");
+}
+
+#[test]
+fn parse_actions_rejects_bad_tool_calls_and_accepts_valid_ones() {
+    let call = |name: &str, arguments: &str| ToolCall {
+        id: "id-1".to_string(),
+        kind: "function".to_string(),
+        function: ToolFunction { name: name.to_string(), arguments: arguments.to_string() },
+    };
+    let unknown = vec![call("shell", r#"{"command":"echo hi"}"#)];
+    assert!(parse_actions(&unknown, Some("tool_calls")).is_err());
+    let bad_json = vec![call("bash", "{not json")];
+    assert!(parse_actions(&bad_json, Some("tool_calls")).is_err());
+    let missing = vec![call("bash", r#"{"cmd":"echo hi"}"#)];
+    assert!(parse_actions(&missing, Some("tool_calls")).is_err());
+    let empty = Vec::new();
+    assert!(parse_actions(&empty, Some("stop")).is_err());
+    let valid = vec![call("bash", r#"{"command":"echo hi"}"#)];
+    let actions: Vec<Action> = parse_actions(&valid, Some("tool_calls")).expect("valid tool call");
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].command, "echo hi");
+}
+
+#[test]
+fn observation_formatting_redacts_secret_and_offloads_long_output() {
+    let _dir = temp_dir("obs");
+    let secret = "sk-secret-obs";
+    let assistant = rig::message::Message::assistant(
+        None,
+        Vec::new(),
+        json!({"actions": [{"command": "echo big", "tool_call_id": "t1"}]}),
+    );
+    let long = format!("{} {secret}", "é".repeat(6000));
+    let output = EnvOutput { output: long.clone(), returncode: 0, exception_info: String::new(), offload_path: None };
+    let messages = rig::model::format_observation_messages(&assistant, std::slice::from_ref(&output), Some(secret));
+    assert_eq!(messages.len(), 1);
+    let content = messages[0].content.clone().expect("content");
+    assert!(!content.contains(secret));
+    assert!(!content.contains(&"é".repeat(6000)));
+    assert!(content.contains("elided"));
+}
+
+
+#[test]
+fn malformed_response_json_is_a_format_error() {
+    let dir = temp_dir("malformed");
+    let server = FakeServer::start(vec![Reply::ok("{not json")]);
+    let model = model_for(&server, Limits::default(), "sk-secret");
+    let env = RecordingEnv::new(Vec::new());
+    let mut agent = Agent::new(model, env, agent_config(&dir, Limits::default()));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "RepeatedFormatError");
+    assert_eq!(server.requests().len(), 3);
+    assert!(
+        agent.messages().iter().all(|m| m.role != "tool"),
+        "malformed model output never executes an action"
+    );
+    let trajectory: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory"),
+    )
+    .expect("json");
+    assert_eq!(
+        trajectory["messages"].as_array().unwrap().last().unwrap()["extra"]["exit_status"],
+        "RepeatedFormatError"
+    );
+}
+
+
+#[test]
+fn retry_after_header_is_honored_for_503() {
+    let dir = temp_dir("retry-after");
+    let server = FakeServer::start(vec![
+        Reply {
+            status: 503,
+            body: json!({"error": {"message": "busy"}}).to_string(),
+            headers: vec![("Retry-After".to_string(), "1".to_string())],
+        },
+        Reply::ok(chat_tool_call_body("echo hi", "call-1")),
+        Reply::ok(chat_tool_call_body("echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT", "call-2")),
+    ]);
+    let limits = Limits { retries: 3, retry_base_ms: 50, ..Limits::default() };
+    let model = model_for(&server, limits.clone(), "sk-secret");
+    let env = RecordingEnv::new(vec![
+        completed("hi\n"),
+        ExecOutcome::Submitted {
+            submission: "done".to_string(),
+            output: EnvOutput {
+                output: "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\ndone".to_string(),
+                returncode: 0,
+                exception_info: String::new(),
+                offload_path: None,
+            },
+        },
+    ]);
+    let started = Instant::now();
+    let mut agent = Agent::new(model, env, agent_config(&dir, limits));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    let elapsed = started.elapsed();
+    assert_eq!(outcome.exit_status, "Submitted");
+    assert_eq!(server.requests().len(), 3);
+    assert!(elapsed >= Duration::from_millis(900), "Retry-After delayed the retry: {elapsed:?}");
+    assert!(elapsed < Duration::from_secs(3), "Retry-After delay stays bounded: {elapsed:?}");
+}
+
+#[test]
+fn retry_after_http_date_is_honored_for_503() {
+    let dir = temp_dir("retry-after-date");
+    let date = (OffsetDateTime::now_utc() + time::Duration::seconds(2))
+        .format(&Rfc2822)
+        .expect("format HTTP date");
+    let server = FakeServer::start(vec![
+        Reply {
+            status: 503,
+            body: json!({"error": {"message": "busy"}}).to_string(),
+            headers: vec![("Retry-After".to_string(), date)],
+        },
+        Reply::ok(chat_tool_call_body("echo hi", "call-1")),
+        Reply::ok(chat_tool_call_body("echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT", "call-2")),
+    ]);
+    let limits = Limits { retries: 3, retry_base_ms: 50, ..Limits::default() };
+    let model = model_for(&server, limits.clone(), "sk-secret");
+    let env = RecordingEnv::new(vec![
+        completed("hi\n"),
+        ExecOutcome::Submitted {
+            submission: "done".to_string(),
+            output: EnvOutput {
+                output: "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\ndone".to_string(),
+                returncode: 0,
+                exception_info: String::new(),
+                offload_path: None,
+            },
+        },
+    ]);
+    let started = Instant::now();
+    let mut agent = Agent::new(model, env, agent_config(&dir, limits));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    let elapsed = started.elapsed();
+    assert_eq!(outcome.exit_status, "Submitted");
+    assert_eq!(server.requests().len(), 3);
+    assert!(elapsed >= Duration::from_millis(900), "HTTP-date Retry-After delayed the retry: {elapsed:?}");
+    assert!(elapsed < Duration::from_secs(4), "HTTP-date Retry-After delay stays bounded: {elapsed:?}");
+}
+
+#[test]
+fn usage_tokens_are_costed_with_configured_prices() {
+    let dir = temp_dir("usage-cost");
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body_usage("echo 1", "c1", 10, 5))]);
+    let limits = Limits {
+        max_steps: 1,
+        input_cost_per_mtok: Some(2.0),
+        output_cost_per_mtok: Some(8.0),
+        ..Limits::default()
+    };
+    let model = model_for(&server, limits.clone(), "sk-secret");
+    let env = RecordingEnv::new(vec![completed("1\n")]);
+    let mut agent = Agent::new(model, env, agent_config(&dir, limits));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.cost_usd, 0.00006);
+    let trajectory: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory"),
+    )
+    .expect("json");
+    assert_eq!(trajectory["info"]["stats"]["cost_usd"].as_f64(), Some(0.00006));
+}
+
+#[test]
+fn cost_limit_trips_from_usage_after_first_response() {
+    let dir = temp_dir("usage-limit");
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body_usage("echo 1", "c1", 10, 5)),
+        Reply::ok(chat_tool_call_body_usage("echo 2", "c2", 10, 5)),
+    ]);
+    let limits = Limits {
+        cost_limit_usd: Some(0.00005),
+        input_cost_per_mtok: Some(2.0),
+        output_cost_per_mtok: Some(8.0),
+        ..Limits::default()
+    };
+    let model = model_for(&server, limits.clone(), "sk-secret");
+    let env = RecordingEnv::new(vec![completed("1\n"), completed("2\n")]);
+    let mut agent = Agent::new(model, env, agent_config(&dir, limits));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "LimitsExceeded");
+    assert_eq!(outcome.steps, 1);
+    assert_eq!(server.requests().len(), 1, "cost limit stops before the second query");
+    let trajectory: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory"),
+    )
+    .expect("json");
+    assert_eq!(trajectory["info"]["exit_status"], "LimitsExceeded");
+    assert_eq!(trajectory["info"]["stats"]["cost_usd"].as_f64(), Some(0.00006));
+    let last = trajectory["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["role"], "exit");
+    assert_eq!(last["extra"]["exit_status"], "LimitsExceeded");
+}
+
+#[test]
+fn production_model_redacts_observation_offload_and_trajectory() {
+    let dir = temp_dir("prod-redact");
+    let secret = "sk-prod-redact-secret";
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body("echo big", "call-1")),
+        Reply::ok(chat_tool_call_body("echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT", "call-2")),
+    ]);
+    let model = model_for(&server, Limits::default(), secret);
+    let big_output = format!("{secret} {}", "x".repeat(12_000));
+    let env = RecordingEnv::new(vec![
+        completed(&big_output),
+        ExecOutcome::Submitted {
+            submission: "done".to_string(),
+            output: EnvOutput {
+                output: "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\ndone".to_string(),
+                returncode: 0,
+                exception_info: String::new(),
+                offload_path: None,
+            },
+        },
+    ]);
+    let mut agent = Agent::new(model, env, agent_config(&dir, Limits::default()));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "Submitted");
+
+    let tool_message = agent.messages().iter().find(|m| m.role == "tool").expect("tool observation");
+    let content = tool_message.content.as_deref().expect("content");
+    assert!(content.contains("<redacted>"), "observation content redacts the key: {content}");
+    assert!(!content.contains(secret), "observation content omits the key");
+    assert!(content.contains("outputs/"), "observation content names the offloaded path");
+
+    let outputs_dir = dir.join("run").join("outputs");
+    let entries: Vec<_> = std::fs::read_dir(&outputs_dir).expect("outputs dir").collect();
+    assert_eq!(entries.len(), 1, "one offloaded file for the large output");
+    let offloaded = std::fs::read_to_string(entries[0].as_ref().unwrap().path()).expect("offload file");
+    assert!(offloaded.contains("<redacted>"), "offload file redacts the key");
+    assert!(!offloaded.contains(secret), "offload file omits the key");
+
+    let trajectory_text = std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory");
+    assert!(trajectory_text.contains("<redacted>"), "trajectory names the redaction");
+    assert!(!trajectory_text.contains(secret), "trajectory omits the key");
+}
+
+#[test]
+fn unknown_tool_call_is_a_format_error_and_ends_repeated_format_error() {
+    let dir = temp_dir("unknown-tool");
+    let server = FakeServer::start(vec![
+        Reply::ok(unknown_tool_body("shell", "echo nope", "call-1")),
+        Reply::ok(unknown_tool_body("shell", "echo nope", "call-2")),
+        Reply::ok(unknown_tool_body("shell", "echo nope", "call-3")),
+    ]);
+    let model = model_for(&server, Limits::default(), "sk-secret");
+    let env = RecordingEnv::new(Vec::new());
+    let mut agent = Agent::new(model, env, agent_config(&dir, Limits::default()));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "RepeatedFormatError");
+    assert_eq!(server.requests().len(), 3);
+    assert!(
+        agent.messages().iter().all(|m| m.role != "tool"),
+        "an unknown tool never executes"
+    );
+    let format_errors: Vec<String> = agent
+        .messages()
+        .iter()
+        .filter(|m| m.role == "user")
+        .skip(1)
+        .filter_map(|m| m.content.clone())
+        .collect();
+    assert_eq!(format_errors.len(), 3);
+    for content in &format_errors {
+        assert!(content.contains("Tool call error"), "content: {content}");
+        assert!(content.contains("Unknown tool 'shell'"), "content: {content}");
+    }
+    let trajectory: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory"),
+    )
+    .expect("json");
+    assert_eq!(
+        trajectory["messages"].as_array().unwrap().last().unwrap()["extra"]["exit_status"],
+        "RepeatedFormatError"
+    );
+}
