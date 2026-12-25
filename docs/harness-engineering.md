@@ -133,7 +133,7 @@ Arrows are module dependencies from [design.md](design.md); the Agency and Runti
 
 ## Harness decisions
 
-The accepted decisions are recorded as Backlog decisions `decision-1` through `decision-6` under `backlog/decisions/`.
+The accepted decisions are recorded as Backlog decisions `decision-1` through `decision-7` under `backlog/decisions/`.
 
 | Decision | Choice | Reason or source |
 |---|---|---|

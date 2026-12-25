@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### TASK-3 feat: add one-command installer and interactive rig mode
+
+- `install.sh` downloads `rig-<version>-<target>.tar.gz` and `SHA256SUMS` from GitHub Releases, verifies the selected asset checksum, rejects unsafe tar members, and installs `rig` to `$RIG_INSTALL_DIR/bin/rig` and the harness to `$RIG_INSTALL_DIR/share/rig/harness` (default `$HOME/.local`); `RIG_VERSION`, `RIG_INSTALL_DIR`, `RIG_DOWNLOAD_BASE`, and `RIG_NO_MODIFY_PATH` control it, `latest` follows the fixed `https://github.com/DragonL57/rig/releases/latest` URL, the shell PATH edit is idempotent, success output names the binary and harness paths, an edited shell config prints the file and `source <file>` next step, an already-on-PATH bin dir prints `PATH already contains <dir>`, and a skipped edit prints the PATH line for the detected shell (`export ...` or `fish_add_path ...`).
+- `.github/workflows/release.yml` builds Linux and macOS x86_64/aarch64 tarballs on `v*` tags and publishes the GitHub Release with `SHA256SUMS`.
+- `harness::resolve_home_with` resolves `RIG_HOME`, the installed `share/rig/harness`, the repo `harness/`, the XDG data dir, then always tries the compile-time repo harness as the last candidate; `Config::from_map` passes map values and `resolve_home_from_env` reads `RIG_HOME`, `XDG_DATA_HOME`, and `HOME`.
+- Bare `rig` starts an interactive session in a terminal and runs one task from piped stdin; `rig chat` always starts the session; the banner is `rig interactive session (one line is one task); /help for commands, /exit to quit`, terminal mode prints the `rig> ` prompt and `working...` before each turn, and piped mode suppresses the prompt and per-turn start line; `/help`, `/clear` (prints `session cleared`), `/exit`, `/quit` and EOF work; `rig --help` describes every subcommand and names bare-`rig` behavior.
+- `Agent::run_turn`, `Agent::reset_session`, `Agent::close_session`, and session mode keep messages, compaction, and cost across turns, reset per-turn steps, strip the prior turn's `exit` message before the next prompt (while `Agent::finish` always pushes an `exit` message), redact rendered user prompts through the model before entering messages in single-run and session turns, and keep subagent workers alive across turns; a session-mode `Submitted` turn does not wait for pending background subagents (results arrive on a later turn), `reset_session` cancels/joins pending children and restores the system message while clearing compaction and stats, and `close_session` cancels pending children and shuts down workers; `roles::Session` owns the interactive wiring.
+- Decision `decision-7` records the installer and interactive defaults.
+
 ### TASK-2 feat: add native context compaction and subagent tools
 
 - Automatic threshold compaction in `src/compact.rs` with structured `compaction-1` summaries, split-turn handling, summary projection, and `Model::summarize` in `src/model.rs`; settings `RIG_CONTEXT_WINDOW_TOKENS`, `RIG_COMPACT_RESERVE_TOKENS`, `RIG_COMPACT_KEEP_TOKENS`, and `RIG_COMPACT_MODEL`; a summarization failure ends the run with `ModelError` and content `compaction failed: ...`.

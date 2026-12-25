@@ -132,7 +132,8 @@ impl Config {
         Config::from_map(&env, overrides, cwd)
     }
 
-    /// Pure resolution from a variable map, so callers and tests never mutate process env.
+    /// Resolve configuration from a variable map and overrides; queries the current executable
+    /// directory for harness-home resolution without mutating process env.
     pub fn from_map(env: &BTreeMap<String, String>, overrides: &Overrides, cwd: &Path) -> Result<Config> {
         let model = overrides
             .model
@@ -253,7 +254,12 @@ impl Config {
             }
         }
 
-        let harness_home = harness::resolve_home(env_string(env, "RIG_HOME").as_deref())?;
+        let harness_home = harness::resolve_home_with(
+            env_string(env, "RIG_HOME").as_deref(),
+            env_string(env, "XDG_DATA_HOME").as_deref(),
+            env_string(env, "HOME").as_deref(),
+            &harness::executable_dir()?,
+        )?;
         Ok(Config {
             limits,
             model,

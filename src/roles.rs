@@ -253,7 +253,15 @@ fn run_vars(
     vars
 }
 
-pub fn run_main(args: RunArgs) -> Result<RunOutcome> {
+fn open_agent(
+    args: RunArgs,
+    slug: &str,
+    session_mode: bool,
+) -> Result<(
+    Agent<OpenAiModel, LocalEnvironment>,
+    BTreeMap<String, String>,
+    PathBuf,
+)> {
     let cwd = resolve_cwd(args.cwd)?;
     let overrides = Overrides {
         model: args.model.clone(),
@@ -265,7 +273,6 @@ pub fn run_main(args: RunArgs) -> Result<RunOutcome> {
         cost_limit_usd: args.cost_limit_usd,
     };
     let config = Config::load(&overrides, &cwd)?;
-    let slug = args.task_id.as_deref().unwrap_or("task");
     let run_dir = create_run_dir(&cwd, slug, config.limits.keep_runs)?;
     let system_text = harness::contract(&config.harness_home)?;
     let trajectory_path = args
@@ -275,21 +282,59 @@ pub fn run_main(args: RunArgs) -> Result<RunOutcome> {
     let mut agent = build_agent(
         &config,
         system_text,
-        trajectory_path,
+        trajectory_path.clone(),
         &config.model,
         &config.limits,
         ToolSet::all(),
     )?;
     let task_id = args.task_id.clone().unwrap_or_else(|| "-".to_string());
     attach_subagents(&mut agent, &config, &run_dir, 0, AllowedSubagents::All, &task_id);
-    let vars = run_vars(
-        &args.task,
-        &task_id,
-        &cwd,
-        &config.harness_home,
-        "main",
-    );
-    agent.run(&args.task, &vars)
+    if session_mode {
+        agent.set_session_mode(true);
+    }
+    let task = if session_mode { "" } else { &args.task };
+    let vars = run_vars(task, &task_id, &cwd, &config.harness_home, "main");
+    Ok((agent, vars, trajectory_path))
+}
+
+pub struct Session {
+    agent: Agent<OpenAiModel, LocalEnvironment>,
+    vars: BTreeMap<String, String>,
+    trajectory_path: PathBuf,
+}
+
+impl Session {
+    pub fn open(args: RunArgs) -> Result<Session> {
+        let (agent, vars, trajectory_path) = open_agent(args, "interactive", true)?;
+        Ok(Session {
+            agent,
+            vars,
+            trajectory_path,
+        })
+    }
+
+    pub fn run_turn(&mut self, task: &str) -> Result<RunOutcome> {
+        self.agent.run_turn(task, &self.vars)
+    }
+
+    pub fn reset(&mut self) {
+        self.agent.reset_session();
+    }
+
+    pub fn trajectory_path(&self) -> &Path {
+        &self.trajectory_path
+    }
+
+    pub fn close(&mut self) {
+        self.agent.close_session();
+    }
+}
+
+pub fn run_main(args: RunArgs) -> Result<RunOutcome> {
+    let task = args.task.clone();
+    let slug = args.task_id.clone().unwrap_or_else(|| "task".to_string());
+    let (mut agent, vars, _) = open_agent(args, &slug, false)?;
+    agent.run(&task, &vars)
 }
 
 fn read_brief(brief: &str) -> Result<String> {

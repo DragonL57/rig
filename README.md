@@ -2,6 +2,18 @@
 
 Rig is a standalone Rust agent harness. One command runs a model through bash steps in a project directory, saves the trajectory every step, and records workflow marks in a per-project ledger. It carries the agent-state contract, playbooks, role definitions, skills, run-graph workflow, observation store, and Backlog task tracking without pi or mini-swe-agent.
 
+## Install
+
+Install `rig` and its harness assets with one command:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/install.sh | sh
+```
+
+The installer downloads the release tarball for Linux or macOS on x86_64 or aarch64, verifies its checksum, installs `rig` to `$HOME/.local/bin/rig`, installs the harness assets to `$HOME/.local/share/rig/harness`, and prints both installed paths. `RIG_INSTALL_DIR` changes the prefix, `RIG_VERSION` pins a release tag, and `RIG_NO_MODIFY_PATH=1` skips the shell PATH edit, which edits one shell config file and prints the file and `source <file>` next step. After the PATH edit, reload the shell with the `source <file>` line the installer prints, or open a new shell.
+
+Run `rig` in a project directory to start an interactive session. `rig chat` starts the session explicitly, and `rig run --task ...` stays the one-shot command. Rig needs `RIG_MODEL`, `RIG_API_BASE`, and either `RIG_API_KEY` or `RIG_API_KEY_FILE`; [docs/knowledge.md](docs/knowledge.md) lists all configuration variables and defaults.
+
 ## Build and test
 
 ```sh

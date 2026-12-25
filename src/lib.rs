@@ -5,6 +5,7 @@ pub mod config;
 pub mod env;
 pub mod error;
 pub mod harness;
+pub mod interactive;
 pub mod message;
 pub mod model;
 pub mod observe;

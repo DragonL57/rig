@@ -1,38 +1,56 @@
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Parser, Subcommand};
 
 use crate::error::{RigError, Result};
 use crate::harness;
+use crate::interactive;
 use crate::observe;
 use crate::roles;
 use crate::workflow::{self, MarkRecord, MarkRequest};
 
 #[derive(Parser, Debug)]
-#[command(name = "rig", version, about = "Native agent harness for contract-driven coding tasks")]
+#[command(
+    name = "rig",
+    version,
+    about = "Native agent harness for contract-driven coding tasks",
+    after_help = "Without a command, rig starts an interactive session in a terminal and runs one task from piped stdin; `rig chat` starts the session explicitly."
+)]
 struct Cli {
     #[arg(long, global = true)]
     cwd: Option<PathBuf>,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand, Debug)]
 enum Command {
+    #[command(about = "Run one task")]
     Run(RunCmd),
+    #[command(about = "Run a role")]
     Role(RoleCmd),
+    #[command(about = "Start an interactive session")]
+    Chat(ChatCmd),
+    #[command(about = "Record a workflow mark")]
     Mark(MarkCmd),
+    #[command(about = "Print the next workflow step")]
     Next(NextCmd),
+    #[command(about = "Show a task's mark graph")]
     Graph(GraphCmd),
+    #[command(about = "Validate a task plan")]
     CheckPlan { task_id: String },
+    #[command(about = "Inspect the ledger")]
     Ledger {
         #[command(subcommand)]
         command: LedgerCommand,
     },
+    #[command(about = "Read or resolve observations")]
     Observe {
         #[command(subcommand)]
         command: ObserveCommand,
     },
+    #[command(about = "Show version, harness home, ledger, and model config")]
     Info,
 }
 
@@ -50,14 +68,8 @@ enum ObserveCommand {
     Resolve(ObserveResolveArgs),
 }
 
-#[derive(Args, Debug)]
-struct RunCmd {
-    #[arg(long)]
-    task: String,
-    #[arg(long)]
-    task_id: Option<String>,
-    #[arg(long)]
-    output: Option<PathBuf>,
+#[derive(Args, Debug, Clone, Default)]
+struct RunOptions {
     #[arg(long)]
     model: Option<String>,
     #[arg(long)]
@@ -70,6 +82,24 @@ struct RunCmd {
     time_limit_secs: Option<u64>,
     #[arg(long = "cost-limit")]
     cost_limit_usd: Option<f64>,
+    #[arg(long)]
+    output: Option<PathBuf>,
+}
+
+#[derive(Args, Debug)]
+struct RunCmd {
+    #[arg(long)]
+    task: String,
+    #[arg(long)]
+    task_id: Option<String>,
+    #[command(flatten)]
+    options: RunOptions,
+}
+
+#[derive(Args, Debug)]
+struct ChatCmd {
+    #[command(flatten)]
+    options: RunOptions,
 }
 
 #[derive(Args, Debug)]
@@ -181,7 +211,11 @@ pub fn run() -> i32 {
             }
         },
     };
-    match dispatch(cli.command, &cwd) {
+    let result = match cli.command {
+        Some(command) => dispatch(command, &cwd),
+        None => bare_command(&cwd),
+    };
+    match result {
         Ok(code) => code,
         Err(error) => {
             eprintln!("rig: {error}");
@@ -190,10 +224,54 @@ pub fn run() -> i32 {
     }
 }
 
+fn bare_command(cwd: &Path) -> Result<i32> {
+    if std::io::stdin().is_terminal() {
+        let mut args = run_args_from_options(RunOptions::default(), String::new(), None);
+        args.cwd = Some(cwd.to_path_buf());
+        interactive::run_repl(args)
+    } else {
+        let stdin = read_stdin()?;
+        let trimmed = stdin.trim();
+        if trimmed.is_empty() {
+            return Err(RigError::Config(
+                "no task on stdin; pass one with `rig run --task <text>` or run `rig` in a terminal".into(),
+            ));
+        }
+        run_command(
+            RunCmd {
+                task: trimmed.to_string(),
+                task_id: None,
+                options: RunOptions::default(),
+            },
+            cwd,
+        )
+    }
+}
+
+fn run_args_from_options(
+    options: RunOptions,
+    task: String,
+    task_id: Option<String>,
+) -> roles::RunArgs {
+    roles::RunArgs {
+        task,
+        task_id,
+        cwd: None,
+        model: options.model,
+        api_base: options.api_base,
+        api_key_file: options.api_key_file,
+        max_steps: options.max_steps,
+        time_limit_secs: options.time_limit_secs,
+        cost_limit_usd: options.cost_limit_usd,
+        output: options.output,
+    }
+}
+
 fn dispatch(command: Command, cwd: &Path) -> Result<i32> {
     match command {
         Command::Run(cmd) => run_command(cmd, cwd),
         Command::Role(cmd) => role_command(cmd, cwd),
+        Command::Chat(cmd) => chat_command(cmd, cwd),
         Command::Mark(cmd) => mark_command(cmd, cwd),
         Command::Next(cmd) => next_command(cmd, cwd),
         Command::Graph(cmd) => graph_command(cmd, cwd),
@@ -215,28 +293,23 @@ fn task_marks(cwd: &Path, task_id: &str) -> Result<Vec<MarkRecord>> {
 }
 
 fn run_command(cmd: RunCmd, cwd: &Path) -> Result<i32> {
-    let outcome = roles::run_main(roles::RunArgs {
-        task: cmd.task,
-        task_id: cmd.task_id,
-        cwd: Some(cwd.to_path_buf()),
-        model: cmd.model,
-        api_base: cmd.api_base,
-        api_key_file: cmd.api_key_file,
-        max_steps: cmd.max_steps,
-        time_limit_secs: cmd.time_limit_secs,
-        cost_limit_usd: cmd.cost_limit_usd,
-        output: cmd.output,
-    })?;
-    println!("exit: {}", outcome.exit_status);
-    if !outcome.submission.trim().is_empty() {
-        println!("submission: {}", outcome.submission.trim());
-    }
-    println!("steps: {}", outcome.steps);
-    println!("cost_usd: {:.6}", outcome.cost_usd);
-    if let Some(path) = &outcome.trajectory_path {
-        println!("trajectory: {path}");
-    }
+    let mut args = run_args_from_options(cmd.options, cmd.task, cmd.task_id);
+    args.cwd = Some(cwd.to_path_buf());
+    let outcome = roles::run_main(args)?;
+    interactive::print_outcome(
+        &outcome.exit_status,
+        &outcome.submission,
+        outcome.steps,
+        outcome.cost_usd,
+        outcome.trajectory_path.as_deref().map(Path::new),
+    );
     Ok(if outcome.exit_status == "Submitted" { 0 } else { 1 })
+}
+
+fn chat_command(cmd: ChatCmd, cwd: &Path) -> Result<i32> {
+    let mut args = run_args_from_options(cmd.options, String::new(), None);
+    args.cwd = Some(cwd.to_path_buf());
+    interactive::run_repl(args)
 }
 
 fn role_command(cmd: RoleCmd, cwd: &Path) -> Result<i32> {

@@ -1562,3 +1562,362 @@ fn repeat_compaction_updates_the_previous_summary() {
     assert!(requests[1].2.contains("FIRST-SUMMARY"), "second prompt includes the first summary text");
     assert!(requests[1].1.contains("update an existing conversation summary"), "second prompt uses the Update system prompt");
 }
+
+#[test]
+fn run_turn_keeps_session_messages_cost_and_per_turn_steps() {
+    let dir = temp_dir("run-turn");
+    let inner = ScriptedModel::new(vec![
+        tool_reply_cost("submit", "c1", 0.25),
+        tool_reply_cost("submit", "c2", 0.5),
+    ]);
+    let (model, seen, _summaries) = SharedModel::new(inner);
+    let env = RecordingEnv::new(vec![
+        ExecOutcome::Submitted {
+            submission: "first".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nfirst", 0),
+        },
+        ExecOutcome::Submitted {
+            submission: "second".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nsecond", 0),
+        },
+    ]);
+    let mut agent = Agent::new(model, env, config_for(&dir, Limits::default()));
+    let first = agent.run_turn("first task", &base_vars("first task")).expect("first turn");
+    assert_eq!(first.exit_status, "Submitted");
+    assert_eq!(first.submission, "first");
+    assert_eq!(first.steps, 1);
+    assert!((first.cost_usd - 0.25).abs() < 1e-9, "first cost: {}", first.cost_usd);
+
+    let second = agent.run_turn("second task", &base_vars("second task")).expect("second turn");
+    assert_eq!(second.exit_status, "Submitted");
+    assert_eq!(second.submission, "second");
+    assert_eq!(second.steps, 1, "per-turn steps reset");
+    assert!((second.cost_usd - 0.75).abs() < 1e-9, "cost accumulates: {}", second.cost_usd);
+
+    let messages = agent.messages();
+    assert_eq!(messages[0].role, "system");
+    assert!(messages.iter().any(|m| m.content.as_deref() == Some("Task: first task")), "first turn message kept");
+    assert!(messages.iter().any(|m| m.content.as_deref() == Some("Task: second task")), "second turn message added");
+    let prior_output = messages
+        .iter()
+        .filter(|m| m.role == "tool")
+        .find_map(|m| {
+            let value: serde_json::Value = serde_json::from_str(m.content.as_deref()?).ok()?;
+            (value["output"].as_str() == Some("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nfirst")).then_some(())
+        });
+    assert!(prior_output.is_some(), "prior submission text stays in history");
+    let exits: Vec<&Message> = messages.iter().filter(|m| m.role == "exit").collect();
+    assert_eq!(exits.len(), 1, "only the final turn's exit message remains");
+    assert_eq!(exits[0].exit_status(), Some("Submitted"));
+    assert_eq!(messages.last().unwrap().role, "exit");
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2, "one model request per turn");
+    assert!(seen[1].iter().all(|m| m.role != "exit"), "second turn request strips prior exit messages");
+    assert!(
+        seen[1].iter().any(|m| m.content.as_deref() == Some("Task: first task")),
+        "prior history reaches the second turn request"
+    );
+    assert!(
+        seen[1]
+            .iter()
+            .any(|m| m.role == "tool" && m.content.as_deref().unwrap_or("").contains("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT")),
+        "prior tool observation reaches the second turn request"
+    );
+
+    let trajectory = read_trajectory(&dir);
+    assert_eq!(trajectory["info"]["stats"]["model_calls"], 2, "trajectory model_calls is cumulative");
+    assert_eq!(trajectory["info"]["exit_status"], "Submitted");
+    assert_eq!(trajectory["info"]["submission"], "second");
+}
+
+#[test]
+fn reset_session_restores_system_message_and_clears_stats() {
+    let dir = temp_dir("reset-session");
+    let model = ScriptedModel::new(vec![
+        tool_reply_cost("submit", "c1", 0.25),
+        tool_reply_cost("submit", "c2", 0.5),
+    ]);
+    let env = RecordingEnv::new(vec![
+        ExecOutcome::Submitted {
+            submission: "first".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nfirst", 0),
+        },
+        ExecOutcome::Submitted {
+            submission: "second".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nsecond", 0),
+        },
+    ]);
+    let mut agent = Agent::new(model, env, config_for(&dir, Limits::default()));
+    agent.run_turn("first task", &base_vars("first task")).expect("first turn");
+    agent.reset_session();
+    assert_eq!(agent.messages().len(), 1, "reset leaves only the system message");
+    assert_eq!(agent.messages()[0].role, "system");
+    let outcome = agent.run_turn("second task", &base_vars("second task")).expect("second turn");
+    assert_eq!(outcome.exit_status, "Submitted");
+    assert_eq!(outcome.steps, 1);
+    assert!((outcome.cost_usd - 0.5).abs() < 1e-9, "cost resets with the session: {}", outcome.cost_usd);
+    assert!(!agent.messages().iter().any(|m| m.content.as_deref() == Some("Task: first task")), "cleared history is gone");
+}
+
+#[test]
+fn session_mode_agent_runs_a_second_turn_with_a_background_subagent() {
+    let dir = temp_dir("session-subagent");
+    let launcher = Arc::new(FakeLauncher::returning("Submitted", "bg result", 2, 0.3));
+    let manager = subagent_manager(&dir, launcher.clone(), 2, 2);
+    let turn_reply = |name: &str, spawn_id: &str, get_id: &str| -> QueryResult {
+        let calls = vec![
+            agent_call(
+                "Agent",
+                json!({"prompt": "do bg work", "description": "bg work", "subagent_type": "implementer", "name": name}),
+                spawn_id,
+            ),
+            agent_call("get_subagent_result", json!({"agent_id": name, "wait": true}), get_id),
+        ];
+        let actions = vec![
+            rig::message::Action {
+                tool_call_id: Some(spawn_id.to_string()),
+                kind: ActionKind::Agent(AgentRequest {
+                    prompt: "do bg work".to_string(),
+                    description: "bg work".to_string(),
+                    subagent_type: "implementer".to_string(),
+                    name: Some(name.to_string()),
+                    model: None,
+                    max_turns: None,
+                    run_in_background: true,
+                    resume: None,
+                    inherit_context: false,
+                }),
+            },
+            rig::message::Action {
+                tool_call_id: Some(get_id.to_string()),
+                kind: ActionKind::GetSubagentResult(rig::message::GetSubagentResultRequest {
+                    agent_id: name.to_string(),
+                    wait: true,
+                    verbose: false,
+                }),
+            },
+        ];
+        action_reply(calls, actions, 0.0)
+    };
+    let model = ScriptedModel::new(vec![
+        turn_reply("worker1", "c1", "c2"),
+        tool_reply("submit", "c3"),
+        turn_reply("worker2", "c4", "c5"),
+        tool_reply("submit", "c6"),
+    ]);
+    let env = RecordingEnv::new(vec![
+        ExecOutcome::Submitted {
+            submission: "first".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nfirst", 0),
+        },
+        ExecOutcome::Submitted {
+            submission: "second".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nsecond", 0),
+        },
+    ]);
+    let mut agent = Agent::new(model, env, config_for(&dir, Limits::default()));
+    agent.set_session_mode(true);
+    attach_subagents(&mut agent, manager, &dir, AllowedSubagents::All);
+    let first = agent.run_turn("first task", &base_vars("first task")).expect("first turn");
+    assert_eq!(first.exit_status, "Submitted");
+    let second = agent.run_turn("second task", &base_vars("second task")).expect("second turn");
+    assert_eq!(second.exit_status, "Submitted");
+    assert_eq!(second.submission, "second");
+    assert_eq!(launcher.requests().len(), 2, "both turns launch a background child");
+    assert!((second.cost_usd - 0.6).abs() < 1e-9, "turn-2 cost includes both children: {}", second.cost_usd);
+    let trajectory = read_trajectory(&dir);
+    assert_eq!(trajectory["info"]["stats"]["subagent_calls"], 2);
+    assert_eq!(trajectory["info"]["stats"]["subagent_steps"], 4);
+    assert_eq!(trajectory["info"]["stats"]["subagent_cost_usd"].as_f64(), Some(0.6));
+    agent.close_session();
+}
+
+#[test]
+fn close_session_cancels_pending_background_child() {
+    let dir = temp_dir("session-close");
+    let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let launcher = Arc::new(FakeLauncher::returning("Submitted", "gated", 2, 0.3).with_gate(gate.clone()));
+    let manager = subagent_manager(&dir, launcher.clone(), 2, 2);
+    let calls = vec![agent_call(
+        "Agent",
+        json!({"prompt": "do bg work", "description": "bg work", "subagent_type": "implementer", "name": "worker"}),
+        "c1",
+    )];
+    let actions = vec![rig::message::Action {
+        tool_call_id: Some("c1".to_string()),
+        kind: ActionKind::Agent(AgentRequest {
+            prompt: "do bg work".to_string(),
+            description: "bg work".to_string(),
+            subagent_type: "implementer".to_string(),
+            name: Some("worker".to_string()),
+            model: None,
+            max_turns: None,
+            run_in_background: true,
+            resume: None,
+            inherit_context: false,
+        }),
+    }];
+    let inner = ScriptedModel::new(vec![
+        action_reply(calls, actions, 0.0),
+        tool_reply("submit", "c2"),
+    ]);
+    let model = WaitForRequestModel::new(inner, launcher.clone());
+    let env = RecordingEnv::new(vec![ExecOutcome::Submitted {
+        submission: "first".to_string(),
+        output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nfirst", 0),
+    }]);
+    let mut agent = Agent::new(model, env, config_for(&dir, Limits::default()));
+    agent.set_session_mode(true);
+    attach_subagents(&mut agent, manager, &dir, AllowedSubagents::All);
+    let outcome = agent.run_turn("first task", &base_vars("first task")).expect("turn");
+    assert_eq!(outcome.exit_status, "Submitted", "session mode does not wait for the gated child");
+    while launcher.controls.lock().unwrap().is_empty() {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(!launcher.controls.lock().unwrap()[0].is_cancelled(), "child is still pending before close_session");
+    let opener = {
+        let gate = gate.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            let (lock, cv) = &*gate;
+            *lock.lock().unwrap() = true;
+            cv.notify_all();
+        })
+    };
+    let started = Instant::now();
+    agent.close_session();
+    assert!(started.elapsed() < Duration::from_secs(1), "close_session returns quickly");
+    opener.join().expect("opener");
+    assert!(launcher.controls.lock().unwrap()[0].is_cancelled(), "close_session cancels the pending child");
+}
+
+#[test]
+fn run_turn_keeps_compaction_across_turns() {
+    let dir = temp_dir("turn-compaction");
+    let inner = ScriptedModel::new(vec![
+        tool_reply("echo 1", "c1"),
+        tool_reply("echo 2", "c2"),
+        QueryResult::Message(Message::assistant(
+            Some("running".to_string()),
+            vec![ToolCall {
+                id: "c3".to_string(),
+                kind: "function".to_string(),
+                function: ToolFunction {
+                    name: "bash".to_string(),
+                    arguments: json!({"command": "submit"}).to_string(),
+                },
+            }],
+            json!({
+                "actions": [{"tool_call_id": "c3", "kind": {"tool": "bash", "command": "submit"}}],
+                "cost": 0.0,
+                "usage": {"prompt_tokens": 3, "completion_tokens": 2}
+            }),
+        )),
+        tool_reply("submit", "c4"),
+    ])
+    .with_summaries(vec![Ok(summary("CROSS-TURN-SUMMARY", 10, 5, 0.1))]);
+    let (model, seen, summaries) = SharedModel::new(inner);
+    let env = RecordingEnv::new(vec![
+        completed("1", 0),
+        completed("2", 0),
+        ExecOutcome::Submitted {
+            submission: "first".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nfirst", 0),
+        },
+        ExecOutcome::Submitted {
+            submission: "second".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nsecond", 0),
+        },
+    ]);
+    let limits = Limits {
+        context_window_tokens: 60,
+        compact_reserve_tokens: 10,
+        compact_keep_tokens: 5,
+        ..Limits::default()
+    };
+    let mut agent = Agent::new(model, env, config_for(&dir, limits));
+    let first = agent.run_turn("first task", &base_vars("first task")).expect("first turn");
+    assert_eq!(first.exit_status, "Submitted");
+    assert_eq!(summaries.lock().unwrap().len(), 1, "turn 1 compacts once");
+
+    let second = agent.run_turn("second task", &base_vars("second task")).expect("second turn");
+    assert_eq!(second.exit_status, "Submitted");
+    assert_eq!(second.submission, "second");
+    assert_eq!(summaries.lock().unwrap().len(), 1, "turn 2 does not re-summarize");
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 4, "three requests in turn 1 and one in turn 2");
+    let turn2_request = seen.last().expect("second turn request");
+    assert!(
+        turn2_request
+            .iter()
+            .any(|m| m.role == "user" && m.content.as_deref().unwrap_or("").contains("<summary>")),
+        "turn 2 request carries the summary block"
+    );
+    assert!(
+        turn2_request.iter().any(|m| m.content.as_deref().unwrap_or("").contains("CROSS-TURN-SUMMARY")),
+        "turn 2 request carries the summary text"
+    );
+    let trajectory = read_trajectory(&dir);
+    assert_eq!(trajectory["compactions"].as_array().unwrap().len(), 1);
+    assert_eq!(trajectory["info"]["stats"]["compactions"], 1);
+    assert_eq!(trajectory["info"]["stats"]["model_calls"], 4);
+    assert_eq!(trajectory["info"]["exit_status"], "Submitted");
+}
+
+#[test]
+fn reset_session_clears_compaction_and_total_calls() {
+    let dir = temp_dir("reset-compaction");
+    let inner = ScriptedModel::new(vec![
+        tool_reply("echo 1", "c1"),
+        tool_reply("echo 2", "c2"),
+        tool_reply("submit", "c3"),
+        tool_reply("submit", "c4"),
+    ])
+    .with_summaries(vec![Ok(summary("RESET-SUMMARY", 10, 5, 0.1))]);
+    let (model, seen, summaries) = SharedModel::new(inner);
+    let env = RecordingEnv::new(vec![
+        completed("1", 0),
+        completed("2", 0),
+        ExecOutcome::Submitted {
+            submission: "first".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nfirst", 0),
+        },
+        ExecOutcome::Submitted {
+            submission: "second".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nsecond", 0),
+        },
+    ]);
+    let limits = Limits {
+        context_window_tokens: 60,
+        compact_reserve_tokens: 10,
+        compact_keep_tokens: 5,
+        ..Limits::default()
+    };
+    let mut agent = Agent::new(model, env, config_for(&dir, limits));
+    let first = agent.run_turn("first task", &base_vars("first task")).expect("first turn");
+    assert_eq!(first.exit_status, "Submitted");
+    assert_eq!(summaries.lock().unwrap().len(), 1, "turn 1 compacts once");
+
+    agent.reset_session();
+    assert_eq!(agent.messages().len(), 1, "reset leaves only the system message");
+    assert_eq!(agent.messages()[0].role, "system");
+
+    let second = agent.run_turn("second task", &base_vars("second task")).expect("second turn");
+    assert_eq!(second.exit_status, "Submitted");
+    assert_eq!(second.submission, "second");
+    let seen = seen.lock().unwrap();
+    let turn2_request = seen.last().expect("second turn request");
+    assert_eq!(turn2_request.len(), 2, "turn 2 request is system plus the new user message");
+    assert_eq!(turn2_request[0].role, "system");
+    assert_eq!(turn2_request[1].role, "user");
+    assert!(
+        turn2_request.iter().all(|m| !m.content.as_deref().unwrap_or("").contains("<summary>")),
+        "reset drops the compaction summary"
+    );
+    assert_eq!(summaries.lock().unwrap().len(), 1, "turn 2 does not summarize");
+    let trajectory = read_trajectory(&dir);
+    assert!(trajectory["compactions"].as_array().unwrap().is_empty());
+    assert_eq!(trajectory["info"]["stats"]["compactions"], 0);
+    assert_eq!(trajectory["info"]["stats"]["model_calls"], 1);
+}

@@ -6,28 +6,100 @@ use crate::render;
 
 pub const VERSION: &str = "1";
 
+fn normalize_path(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !normalized.pop() {
+                    normalized.push(component.as_os_str());
+                }
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    normalized
+}
+
 pub fn default_home() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("harness")
 }
 
-/// `RIG_HOME` overrides the harness home compiled from the repository root.
-pub fn resolve_home(override_path: Option<&str>) -> Result<PathBuf> {
-    let home = match override_path {
-        Some(path) if !path.trim().is_empty() => PathBuf::from(path),
-        _ => default_home(),
-    };
-    if !home.is_dir() {
-        return Err(RigError::Config(format!(
-            "harness home {} is not a directory; set RIG_HOME or keep harness/ in the repository",
-            home.display()
-        )));
+/// Resolve the harness home from explicit inputs in order: explicit `RIG_HOME`,
+/// `<exe_dir>/../share/rig/harness`, `<exe_dir>/../../harness`,
+/// `$XDG_DATA_HOME/rig/harness`, `$HOME/.local/share/rig/harness`, then `default_home()`.
+pub fn resolve_home_with(
+    rig_home: Option<&str>,
+    xdg_data_home: Option<&str>,
+    home: Option<&str>,
+    exe_dir: &Path,
+) -> Result<PathBuf> {
+    let mut candidates = vec![
+        normalize_path(&exe_dir.join("..").join("share").join("rig").join("harness")),
+        normalize_path(&exe_dir.join("..").join("..").join("harness")),
+    ];
+    if let Some(xdg) = xdg_data_home.map(str::trim).filter(|value| !value.is_empty()) {
+        candidates.push(normalize_path(&PathBuf::from(xdg).join("rig").join("harness")));
     }
-    Ok(home)
+    if let Some(home) = home.map(str::trim).filter(|value| !value.is_empty()) {
+        candidates.push(normalize_path(
+            &PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join("rig")
+                .join("harness"),
+        ));
+    }
+    candidates.push(normalize_path(&default_home()));
+    resolve_home_candidates(rig_home, &candidates)
+}
+
+fn resolve_home_candidates(rig_home: Option<&str>, candidates: &[PathBuf]) -> Result<PathBuf> {
+    if let Some(raw) = rig_home.map(str::trim).filter(|value| !value.is_empty()) {
+        let path = PathBuf::from(raw);
+        if !path.is_dir() {
+            return Err(RigError::Config(format!(
+                "harness home {} is not a directory; set RIG_HOME or keep harness/ in the repository",
+                path.display()
+            )));
+        }
+        return Ok(path);
+    }
+    if let Some(found) = candidates.iter().find(|candidate| candidate.is_dir()) {
+        return Ok(found.clone());
+    }
+    let tried = candidates
+        .iter()
+        .map(|candidate| candidate.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(RigError::Config(format!(
+        "harness home not found; set RIG_HOME or install harness assets where one of these is a directory: {tried}"
+    )))
+}
+
+pub(crate) fn executable_dir() -> Result<PathBuf> {
+    let exe = std::env::current_exe()
+        .map_err(|error| RigError::io("cannot resolve current executable directory for harness home", error))?;
+    exe.parent().map(Path::to_path_buf).ok_or_else(|| {
+        RigError::Config(format!(
+            "cannot resolve current executable directory for harness home from {}",
+            exe.display()
+        ))
+    })
 }
 
 pub fn resolve_home_from_env() -> Result<PathBuf> {
-    let value = std::env::var("RIG_HOME").ok();
-    resolve_home(value.as_deref())
+    let rig_home = std::env::var("RIG_HOME").ok();
+    let xdg = std::env::var("XDG_DATA_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    resolve_home_with(
+        rig_home.as_deref(),
+        xdg.as_deref(),
+        home.as_deref(),
+        &executable_dir()?,
+    )
 }
 
 /// Split a file that starts with a `---` header from its body.
@@ -210,4 +282,21 @@ pub fn load_role(home: &Path, name: &str) -> Result<RoleSpec> {
         allowed_subagents,
         body: rendered,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_home_candidates;
+
+    #[test]
+    fn missing_candidate_errors_name_rig_home_and_tried_path() {
+        let missing = std::env::temp_dir()
+            .join(format!("rig-harness-candidates-missing-{}", std::process::id()))
+            .join("harness");
+        let _ = std::fs::remove_dir_all(&missing);
+        let err = resolve_home_candidates(None, &[missing.clone()]).expect_err("missing candidate fails");
+        let text = err.to_string();
+        assert!(text.contains("RIG_HOME"), "error names RIG_HOME: {text}");
+        assert!(text.contains(&missing.display().to_string()), "error names the tried path: {text}");
+    }
 }

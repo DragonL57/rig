@@ -252,6 +252,7 @@ pub struct Agent<M: Model, E: Environment> {
     messages: Vec<Message>,
     cost_usd: f64,
     n_calls: u32,
+    total_calls: u32,
     compaction: Option<CompactionState>,
     compactions: Vec<CompactionRecord>,
     compaction_cost_usd: f64,
@@ -264,6 +265,7 @@ pub struct Agent<M: Model, E: Environment> {
     run_metadata: Option<RunMetadata>,
     pending_restore: Option<SessionSnapshot>,
     pending_seed: Option<Vec<Message>>,
+    session_mode: bool,
 }
 
 fn limits_value(limits: &Limits) -> Value {
@@ -334,6 +336,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
             messages: Vec::new(),
             cost_usd: 0.0,
             n_calls: 0,
+            total_calls: 0,
             compaction: None,
             compactions: Vec::new(),
             compaction_cost_usd: 0.0,
@@ -346,11 +349,16 @@ impl<M: Model, E: Environment> Agent<M, E> {
             run_metadata: None,
             pending_restore: None,
             pending_seed: None,
+            session_mode: false,
         }
     }
 
     pub fn set_subagent_launcher(&mut self, manager: Arc<SubagentManager>) {
         self.subagent_launcher = Some(manager);
+    }
+
+    pub fn set_session_mode(&mut self, enabled: bool) {
+        self.session_mode = enabled;
     }
 
     pub fn set_subagent_scope(&mut self, depth: u32, allowed: AllowedSubagents) {
@@ -380,6 +388,37 @@ impl<M: Model, E: Environment> Agent<M, E> {
                 .collect(),
             compaction: self.compaction.clone(),
             compactions: self.compactions.clone(),
+        }
+    }
+
+    pub fn reset_session(&mut self) {
+        if self.session_mode {
+            if let Some(manager) = self.subagent_launcher.clone() {
+                let _ = manager.cancel_all_and_join();
+            }
+        }
+        self.messages = vec![Message::system(self.config.system_text.clone())];
+        self.compaction = None;
+        self.compactions.clear();
+        self.compaction_cost_usd = 0.0;
+        self.cost_usd = 0.0;
+        self.n_calls = 0;
+        self.total_calls = 0;
+        self.subagent_calls = 0;
+        self.subagent_steps = 0;
+        self.subagent_cost_usd = 0.0;
+        self.pending_restore = None;
+        self.pending_seed = None;
+    }
+
+    pub fn close_session(&mut self) {
+        if !self.session_mode {
+            return;
+        }
+        if let Some(manager) = self.subagent_launcher.clone() {
+            let accounting = manager.cancel_all_and_join();
+            self.apply_accounting(&accounting);
+            manager.shutdown_workers();
         }
     }
 
@@ -438,7 +477,9 @@ impl<M: Model, E: Environment> Agent<M, E> {
             if let Some(manager) = self.subagent_launcher.clone() {
                 let accounting = manager.cancel_all_and_join();
                 self.apply_accounting(&accounting);
-                manager.shutdown_workers();
+                if !self.session_mode {
+                    manager.shutdown_workers();
+                }
             }
         }
         self.finish(exit_status, "", content)
@@ -879,7 +920,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
     }
 
     fn pending_manager(&self, is_root: bool) -> Option<Arc<SubagentManager>> {
-        if !is_root {
+        if !is_root || self.session_mode {
             return None;
         }
         let manager = self.subagent_launcher.clone()?;
@@ -916,7 +957,9 @@ impl<M: Model, E: Environment> Agent<M, E> {
         if manager.wait_all(deadline) == WaitAllOutcome::TimedOut {
             let accounting = manager.cancel_all_and_join();
             self.apply_accounting(&accounting);
-            manager.shutdown_workers();
+            if !self.session_mode {
+                manager.shutdown_workers();
+            }
             return Ok(Some(self.finish("TimeExceeded", "", "TimeExceeded".to_string())?));
         }
         let drain = manager.drain_notifications();
@@ -963,6 +1006,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
         };
         let parent_projection = self.parent_projection(&actions);
         self.n_calls += 1;
+        self.total_calls = self.total_calls.saturating_add(1);
         if let Some(cost) = message.extra_f64("cost") {
             self.cost_usd += cost;
         }
@@ -1004,7 +1048,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
                 return Ok(None);
             }
             self.append_observations(&actions, &outputs);
-            if is_root {
+            if is_root && !self.session_mode {
                 if let Some(manager) = &self.subagent_launcher {
                     manager.shutdown_workers();
                 }
@@ -1022,26 +1066,48 @@ impl<M: Model, E: Environment> Agent<M, E> {
         Ok(None)
     }
 
+    pub fn run_turn(&mut self, task: &str, vars: &BTreeMap<String, String>) -> Result<RunOutcome> {
+        let user_prompt = self.task_prompt(task, vars)?;
+        self.n_calls = 0;
+        self.messages.retain(|message| message.role != "exit");
+        if self.messages.is_empty() {
+            self.messages.push(Message::system(self.config.system_text.clone()));
+        }
+        self.messages.push(Message::user(user_prompt));
+        self.run_loop(None, Instant::now())
+    }
+
     pub fn run_with_control(
         &mut self,
         task: &str,
         vars: &BTreeMap<String, String>,
         control: Option<Arc<SubagentControl>>,
     ) -> Result<RunOutcome> {
-        let started = Instant::now();
-        let is_root = control.is_none();
+        let user_prompt = self.task_prompt(task, vars)?;
         self.cost_usd = 0.0;
         self.n_calls = 0;
+        self.total_calls = 0;
         self.compaction_cost_usd = 0.0;
         self.subagent_calls = 0;
         self.subagent_steps = 0;
         self.subagent_cost_usd = 0.0;
+        self.initialize_messages(user_prompt);
+        self.run_loop(control, Instant::now())
+    }
 
+    fn task_prompt(&self, task: &str, vars: &BTreeMap<String, String>) -> Result<String> {
         let mut render_vars = vars.clone();
         render_vars.insert("task".to_string(), task.to_string());
-        let user_prompt = render(&self.config.instance_template, &render_vars)?;
-        self.initialize_messages(user_prompt);
+        let prompt = render(&self.config.instance_template, &render_vars)?;
+        Ok(self.model.redact(&prompt))
+    }
 
+    fn run_loop(
+        &mut self,
+        control: Option<Arc<SubagentControl>>,
+        started: Instant,
+    ) -> Result<RunOutcome> {
+        let is_root = control.is_none();
         let limits = self.config.limits.clone();
         let mut consecutive_format_errors: u32 = 0;
 
@@ -1087,7 +1153,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
                 "submission": submission,
                 "stats": {
                     "cost_usd": self.cost_usd,
-                    "model_calls": self.n_calls,
+                    "model_calls": self.total_calls,
                     "messages": self.messages.len(),
                     "compactions": self.compactions.len(),
                     "compaction_cost_usd": self.compaction_cost_usd,

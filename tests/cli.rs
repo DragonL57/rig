@@ -1103,3 +1103,165 @@ fn role_allowlist_rejection_is_a_tool_observation() {
     let subagents_dir = trajectory_path.parent().unwrap().join("subagents");
     assert!(!subagents_dir.exists() || std::fs::read_dir(&subagents_dir).unwrap().count() == 0, "rejected spawn creates no child directory");
 }
+
+#[test]
+fn chat_runs_two_turns_and_keeps_history() {
+    let project = temp_dir("chat-two-turns");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body(
+            "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nfirst answer\\n'",
+            "c1",
+        )),
+        Reply::ok(chat_tool_call_body(
+            "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nsecond answer\\n'",
+            "c2",
+        )),
+    ]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-chat"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "chat"],
+        Some("first question\nsecond question\n/exit\n"),
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let chat_stdout = stdout_of(&output);
+    assert!(chat_stdout.contains("first answer"), "stdout: {chat_stdout}");
+    assert!(chat_stdout.contains("second answer"), "stdout: {chat_stdout}");
+    assert_eq!(chat_stdout.matches("steps: 1").count(), 2, "per-turn steps: {chat_stdout}");
+    assert!(chat_stdout.contains("trajectory:"), "trajectory path printed: {chat_stdout}");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2, "two turns make two model requests");
+    let second_messages = requests[1].body["messages"].as_array().expect("messages");
+    let serialized = serde_json::to_string(second_messages).expect("serialize");
+    assert!(serialized.contains("first question"), "second request carries the first turn: {serialized}");
+    assert!(serialized.contains("first answer"), "second request carries the first submission: {serialized}");
+    assert!(serialized.contains("second question"), "second request carries the new turn: {serialized}");
+}
+
+#[test]
+fn chat_clear_resets_the_conversation() {
+    let project = temp_dir("chat-clear");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body(
+            "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nfirst answer\\n'",
+            "c1",
+        )),
+        Reply::ok(chat_tool_call_body(
+            "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nsecond answer\\n'",
+            "c2",
+        )),
+    ]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-chat"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "chat"],
+        Some("first question\n/clear\nsecond question\n/exit\n"),
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2, "two turns make two model requests");
+    let second_messages = requests[1].body["messages"].as_array().expect("messages");
+    let serialized = serde_json::to_string(second_messages).expect("serialize");
+    assert!(!serialized.contains("first question"), "cleared history is gone: {serialized}");
+    assert!(serialized.contains("second question"), "new turn is present: {serialized}");
+}
+
+#[test]
+fn chat_help_lists_commands() {
+    let project = temp_dir("chat-help");
+    let home = fixture_harness(&project);
+    let envs = [
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", "http://127.0.0.1:9/v1"),
+        ("RIG_API_KEY", "k"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "chat"],
+        Some("/help\n/exit\n"),
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let help_stdout = stdout_of(&output);
+    for command in ["/help", "/clear", "/exit", "/quit"] {
+        assert!(help_stdout.contains(command), "help lists {command}: {help_stdout}");
+    }
+}
+
+#[test]
+fn bare_rig_with_piped_stdin_runs_one_task() {
+    let project = temp_dir("bare-piped");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body(
+        "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\npiped answer\\n'",
+        "c1",
+    ))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-bare"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap()],
+        Some("do the piped task\n"),
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let bare_stdout = stdout_of(&output);
+    assert!(bare_stdout.contains("Submitted"), "stdout: {bare_stdout}");
+    assert!(bare_stdout.contains("piped answer"), "stdout: {bare_stdout}");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    let serialized = serde_json::to_string(&requests[0].body["messages"]).expect("serialize");
+    assert!(serialized.contains("do the piped task"), "task text reaches the model: {serialized}");
+}
+
+#[test]
+fn bare_rig_with_empty_piped_stdin_names_rig_run_task() {
+    let project = temp_dir("bare-empty");
+    let home = fixture_harness(&project);
+    let envs = [("RIG_HOME", home.to_str().unwrap())];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap()],
+        Some(""),
+    );
+    assert_ne!(code_of(&output), 0, "empty stdin fails");
+    let stderr = stderr_of(&output);
+    assert!(stderr.contains("rig run --task"), "stderr names the alternative: {stderr}");
+}
+
+#[test]
+fn help_lists_chat_and_existing_subcommands() {
+    let project = temp_dir("help");
+    let output = rig(&project, &[], &["--help"], None);
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let help_stdout = stdout_of(&output);
+    for command in ["run", "role", "chat", "mark", "next", "graph", "check-plan", "ledger", "observe", "info"] {
+        assert!(help_stdout.contains(command), "help lists {command}: {help_stdout}");
+    }
+}
