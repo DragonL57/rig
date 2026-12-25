@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -27,6 +27,7 @@ use crate::subagent::{
     AgentStatus, ChildAccounting, GetOutcome, Notification, SpawnSpec, SteerOutcome,
     SubagentControl, SubagentManager, WaitAllOutcome,
 };
+use crate::transcript::Transcript;
 
 pub const MAX_CONSECUTIVE_FORMAT_ERRORS: u32 = 3;
 
@@ -272,6 +273,8 @@ pub struct Agent<M: Model, E: Environment> {
     pending_restore: Option<SessionSnapshot>,
     pending_seed: Option<Vec<Message>>,
     session_mode: bool,
+    // Invariant: transcript is Some exactly when session_mode is true.
+    transcript: Option<Transcript>,
 }
 
 fn limits_value(limits: &Limits) -> Value {
@@ -361,6 +364,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
             pending_restore: None,
             pending_seed: None,
             session_mode: false,
+            transcript: None,
         }
     }
 
@@ -370,6 +374,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
 
     pub fn set_session_mode(&mut self, enabled: bool) {
         self.session_mode = enabled;
+        self.transcript = enabled.then(|| Transcript::new(std::io::stdout().is_terminal()));
     }
 
     pub fn set_subagent_scope(&mut self, depth: u32, allowed: AllowedSubagents) {
@@ -515,6 +520,10 @@ impl<M: Model, E: Environment> Agent<M, E> {
         }
         let observations = self.model.format_observation_messages(actions, outputs);
         self.messages.extend(observations);
+        if let Some(transcript) = &self.transcript {
+            let redact = |text: &str| self.model.redact(text);
+            transcript.print_observations(outputs, &redact);
+        }
     }
 
     fn append_notifications(&mut self, notifications: &[Notification]) {
@@ -541,6 +550,10 @@ impl<M: Model, E: Environment> Agent<M, E> {
             ));
         }
         self.messages.push(Message::user(self.model.redact(&text)));
+        if let Some(transcript) = &self.transcript {
+            let redact = |text: &str| self.model.redact(text);
+            transcript.print_background(notifications, &redact);
+        }
     }
 
     fn finalize_output(&self, output: &mut EnvOutput, step: u32, index: usize) -> Result<()> {
@@ -899,6 +912,12 @@ impl<M: Model, E: Environment> Agent<M, E> {
         *consecutive += 1;
         let cap = self.config.max_consecutive_format_errors;
         let repeated = cap > 0 && *consecutive >= cap;
+        if let Some(transcript) = &self.transcript {
+            let redact = |text: &str| self.model.redact(text);
+            if let Some(content) = &message.content {
+                transcript.print_format_error(content, &redact);
+            }
+        }
         self.messages.push(message);
         if repeated {
             return Ok(Some(self.fatal_finish(
@@ -1042,6 +1061,10 @@ impl<M: Model, E: Environment> Agent<M, E> {
         self.record_usage(&usage);
         if let Some(cost) = message.extra_f64("cost") {
             self.cost_usd += cost;
+        }
+        if let Some(transcript) = &self.transcript {
+            let redact = |text: &str| self.model.redact(text);
+            transcript.print_step(self.n_calls, self.cost_usd, &message, &actions, &redact);
         }
         self.messages.push(message);
         let step = self.n_calls;

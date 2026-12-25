@@ -40,8 +40,12 @@ fn repl_loop(session: &mut roles::Session, terminal: bool) -> Result<i32> {
         if trimmed.is_empty() {
             continue;
         }
-        if std::str::from_utf8(&bytes).is_err() {
-            eprintln!("rig: input contained invalid UTF-8; invalid bytes replaced");
+        if let Err(error) = std::str::from_utf8(&bytes) {
+            let offset = error.valid_up_to();
+            let byte = bytes[offset];
+            eprintln!(
+                "rig: input contained invalid UTF-8 at byte {offset} (0x{byte:02x}); invalid bytes replaced"
+            );
         }
         if trimmed.starts_with('/') {
             if !handle_slash_command(trimmed, session) {

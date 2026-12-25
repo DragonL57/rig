@@ -1476,7 +1476,7 @@ fn chat_invalid_utf8_warns_and_keeps_the_session_open() {
     assert!(chat_stdout.contains("second answer"), "session kept running after invalid bytes: {chat_stdout}");
     let chat_stderr = stderr_of(&output);
     assert!(
-        chat_stderr.contains("rig: input contained invalid UTF-8; invalid bytes replaced"),
+        chat_stderr.contains("rig: input contained invalid UTF-8 at byte 0 (0xff); invalid bytes replaced"),
         "stderr: {chat_stderr}"
     );
     let requests = server.requests();
@@ -1574,7 +1574,7 @@ fn chat_corrupted_slash_command_warns_and_keeps_the_session_open() {
     assert!(chat_stdout.contains("unknown command"), "stdout: {chat_stdout}");
     let chat_stderr = stderr_of(&output);
     assert!(
-        chat_stderr.contains("rig: input contained invalid UTF-8; invalid bytes replaced"),
+        chat_stderr.contains("rig: input contained invalid UTF-8 at byte 3 (0xff); invalid bytes replaced"),
         "stderr: {chat_stderr}"
     );
     assert_eq!(server.requests().len(), 0, "the corrupted command never reaches the model");
@@ -1599,4 +1599,148 @@ fn chat_stdin_read_error_still_fails_naming_cannot_read_stdin() {
     assert_eq!(code_of(&output), 1, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
     let stderr = stderr_of(&output);
     assert!(stderr.contains("cannot read stdin"), "stderr: {stderr}");
+}
+
+#[test]
+fn chat_prints_live_transcript_without_ansi_when_piped() {
+    let project = temp_dir("chat-transcript");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body(
+        "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nfirst answer\\n'",
+        "c1",
+    ))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-chat-transcript"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "chat"],
+        Some("first question\n/exit\n"),
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let chat_stdout = stdout_of(&output);
+    assert!(chat_stdout.contains("rig (step 1, $"), "step header: {chat_stdout}");
+    assert!(
+        chat_stdout.contains("$ printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"),
+        "command line: {chat_stdout}"
+    );
+    assert!(chat_stdout.contains("Observation:"), "observation header: {chat_stdout}");
+    assert!(
+        chat_stdout.contains("OUTPUT\nfirst answer"),
+        "observation body with a real newline, not the command echo or submission line: {chat_stdout:?}"
+    );
+    assert!(
+        chat_stdout.lines().any(|line| line == "-".repeat(80)),
+        "rule line at exactly the piped fallback width: {chat_stdout:?}"
+    );
+    assert!(!chat_stdout.contains('\u{1b}'), "piped output carries no escape byte: {chat_stdout:?}");
+    assert!(chat_stdout.contains("exit: Submitted"), "stats block kept: {chat_stdout}");
+    assert!(chat_stdout.contains("steps: 1"), "stats block kept: {chat_stdout}");
+    assert!(chat_stdout.contains("cost_usd:"), "stats block kept: {chat_stdout}");
+    assert!(chat_stdout.contains("trajectory:"), "stats block kept: {chat_stdout}");
+}
+
+#[test]
+fn chat_transcript_sanitizes_escape_bytes_from_command_output() {
+    let project = temp_dir("chat-transcript-sanitize");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body("printf '\u{1b}[2Jb\\n'", "c1")),
+        Reply::ok(chat_tool_call_body(
+            "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\ndone\\n'",
+            "c2",
+        )),
+    ]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-chat-sanitize"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "chat"],
+        Some("q\n/exit\n"),
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let chat_stdout = stdout_of(&output);
+    let observation = chat_stdout.find("Observation:").expect("observation header");
+    assert!(
+        chat_stdout[observation..].contains("^[[2Jb"),
+        "escape rendered as a visible marker in the observation body, past the command echo: {chat_stdout:?}"
+    );
+    assert!(!chat_stdout.contains('\u{1b}'), "no raw escape byte reaches the terminal: {chat_stdout:?}");
+}
+
+#[test]
+fn chat_transcript_shows_exit_code_only_when_nonzero() {
+    let project = temp_dir("chat-transcript-exit-code");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body("exit 3", "c1")),
+        Reply::ok(chat_tool_call_body(
+            "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\ndone\\n'",
+            "c2",
+        )),
+    ]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-chat-exit-code"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "chat"],
+        Some("q\n/exit\n"),
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let chat_stdout = stdout_of(&output);
+    assert!(chat_stdout.contains("[exit code: 3]"), "nonzero exit code shown: {chat_stdout}");
+    assert_eq!(
+        chat_stdout.matches("[exit code:").count(),
+        1,
+        "a zero exit code shows no line: {chat_stdout}"
+    );
+}
+
+#[test]
+fn run_one_shot_prints_no_transcript() {
+    let project = temp_dir("run-no-transcript");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body(
+        "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\ndone\\n'",
+        "c1",
+    ))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-run-no-transcript"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "run", "--task", "say hi"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let run_stdout = stdout_of(&output);
+    assert!(run_stdout.contains("exit: Submitted"), "one-shot keeps its output: {run_stdout}");
+    assert!(!run_stdout.contains("rig (step"), "one-shot prints no transcript: {run_stdout}");
+    assert!(!run_stdout.contains("Observation:"), "one-shot prints no transcript: {run_stdout}");
 }

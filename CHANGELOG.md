@@ -2,12 +2,19 @@
 
 ## [Unreleased]
 
+### TASK-5 feat: show a mini-swe-agent style live transcript in interactive sessions and diagnose invalid UTF-8 input bytes
+
+- Session-mode turns (`rig` in a terminal, `rig chat`) print a live transcript through the new `src/transcript.rs` before each turn's unchanged stats block: per assistant step a rule line (terminal width via `libc::ioctl`, 80 columns when piped), a `rig (step N, $cost):` header (red bold when stdout is a terminal, plain when piped; per-turn step number, session-cumulative cost at six decimals), the assistant text and one line per action (`$ <command>`, `Agent(<type>) <description>`, `get_subagent_result(<id>)`, `steer_subagent(<id>)`), then one `Observation:` block per executed action with the 10,000-byte head-capped output plus `[... N chars elided]`, `[full output: <path>]`, `[exit code: N]` (nonzero only), and `[exception: <info>]` notes; background subagent results print under `Background:` and format-error feedback prints verbatim. `rig run` and subagent children print no transcript.
+- Every printed string is redacted through `Model::redact` in `agent` and sanitized in `transcript` (ESC renders as the visible marker `^[`, `\n` and `\t` are kept, other C0/DEL/C1 control bytes drop), so command output cannot inject escape sequences into the terminal.
+- The invalid-UTF-8 stdin warning now names the evidence: `rig: input contained invalid UTF-8 at byte <offset> (0x<hex>); invalid bytes replaced`, with the 0-based offset and first invalid byte; lossy decoding and session-continue behavior are unchanged.
+- Module graph gains `agent -> transcript -> model, message, subagent` (acyclic); `docs/knowledge.md` and `docs/design.md` document the transcript, the color gate, and the new warning format.
+
 ### TASK-4 feat: add reasoning effort, prompt cache support, and resilient REPL input
 
 - `RIG_REASONING_EFFORT` (blank unset; `off`, `low`, `medium`, `high`, `xhigh`, `max`) adds `reasoning_effort` to query and summarize request bodies, is recorded in `Limits` and trajectory limits, and is inherited by subagents.
 - `OpenAiModel` generates one 36-character UUID v4 `CommandCode-Session-Id` per conversation, sends it as a header on every query and summarize request, records it in `info.model.session_id`, and rotates it on `/clear` through `Model::rotate_session_id`.
 - `usage.prompt_tokens_details.cached_tokens` is validated and tracked as `Usage.cached_tokens`, priced with optional `RIG_CACHE_READ_COST_PER_MTOK` (defaulting to the input price), accumulated in `Agent`, reported in trajectory stats and `RunOutcome`, and printed as `cache_hit: <pct>% (<cached>/<prompt> prompt tokens)`; `RoleReport` and `result.json` add `prompt_tokens` and `cached_tokens`.
-- Interactive stdin is decoded lossily: invalid UTF-8 prints `rig: input contained invalid UTF-8; invalid bytes replaced` and runs the lossy line as a task instead of ending the session; real read errors still fail with `cannot read stdin`.
+- Interactive stdin is decoded lossily: invalid UTF-8 prints `rig: input contained invalid UTF-8 at byte <offset> (0x<hex>); invalid bytes replaced` (the offset and hex were added by TASK-5, which ships in the same release) and runs the lossy line as a task instead of ending the session; real read errors still fail with `cannot read stdin`.
 - Decision `decision-8` records the request controls, session-id lifecycle, cache pricing, and lossy REPL input.
 
 ### TASK-3 feat: add one-command installer and interactive rig mode

@@ -12,4 +12,5 @@ pub mod observe;
 pub mod render;
 pub mod roles;
 pub mod subagent;
+pub mod transcript;
 pub mod workflow;

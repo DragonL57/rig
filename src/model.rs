@@ -418,7 +418,7 @@ pub fn parse_actions(
     Ok(actions)
 }
 
-fn truncate_head(text: &str, max_bytes: usize) -> (&str, usize) {
+pub(crate) fn truncate_head(text: &str, max_bytes: usize) -> (&str, usize) {
     if text.len() <= max_bytes {
         return (text, 0);
     }
