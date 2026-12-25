@@ -56,6 +56,8 @@ pub struct RoleReport {
     pub submission: String,
     pub steps: u32,
     pub cost_usd: f64,
+    pub prompt_tokens: u64,
+    pub cached_tokens: u64,
     pub trajectory: Option<String>,
 }
 
@@ -129,6 +131,7 @@ fn build_agent(
         api_base: config.api_base.clone(),
         api_key: config.api_key.clone(),
         limits: limits.clone(),
+        session_id: crate::model::new_session_id(),
     };
     let mut env_config = EnvConfig::for_cwd(&config.cwd, limits);
     env_config.secret = Some(config.api_key.clone());
@@ -422,6 +425,8 @@ pub fn run_role(args: RoleArgs) -> Result<RoleReport> {
         submission: outcome.submission,
         steps: outcome.steps,
         cost_usd: outcome.cost_usd,
+        prompt_tokens: outcome.prompt_tokens,
+        cached_tokens: outcome.cached_tokens,
         trajectory: outcome.trajectory_path,
     };
     let json = serde_json::to_string_pretty(&report)

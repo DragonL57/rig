@@ -28,6 +28,8 @@ const RIG_ENV_VARS: &[&str] = &[
     "RIG_COST_LIMIT",
     "RIG_INPUT_COST_PER_MTOK",
     "RIG_OUTPUT_COST_PER_MTOK",
+    "RIG_CACHE_READ_COST_PER_MTOK",
+    "RIG_REASONING_EFFORT",
     "RIG_MAX_STEPS",
     "RIG_TIME_LIMIT_SECS",
     "RIG_COMMAND_TIMEOUT_SECS",
@@ -52,7 +54,7 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
-fn rig(cwd: &Path, envs: &[(&str, &str)], args: &[&str], stdin: Option<&str>) -> Output {
+fn rig_command(cwd: &Path, envs: &[(&str, &str)], args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rig"));
     command.current_dir(cwd).args(args);
     for key in RIG_ENV_VARS {
@@ -61,14 +63,21 @@ fn rig(cwd: &Path, envs: &[(&str, &str)], args: &[&str], stdin: Option<&str>) ->
     for (key, value) in envs {
         command.env(key, value);
     }
+    command
+}
+
+fn rig_bytes(cwd: &Path, envs: &[(&str, &str)], args: &[&str], stdin: &[u8]) -> Output {
+    let mut command = rig_command(cwd, envs, args);
+    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().expect("spawn rig");
+    child.stdin.as_mut().expect("stdin").write_all(stdin).expect("write stdin");
+    child.wait_with_output().expect("rig output")
+}
+
+fn rig(cwd: &Path, envs: &[(&str, &str)], args: &[&str], stdin: Option<&str>) -> Output {
     match stdin {
-        Some(text) => {
-            command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-            let mut child = command.spawn().expect("spawn rig");
-            child.stdin.as_mut().expect("stdin").write_all(text.as_bytes()).expect("write stdin");
-            child.wait_with_output().expect("rig output")
-        }
-        None => command.output().expect("rig output"),
+        Some(text) => rig_bytes(cwd, envs, args, text.as_bytes()),
+        None => rig_command(cwd, envs, args).output().expect("rig output"),
     }
 }
 
@@ -82,6 +91,40 @@ fn stderr_of(output: &Output) -> String {
 
 fn code_of(output: &Output) -> i32 {
     output.status.code().unwrap_or(-1)
+}
+
+fn chat_tool_call_body_with_usage(
+    command: &str,
+    id: &str,
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    cached_tokens: u64,
+) -> String {
+    json!({
+        "id": "chatcmpl-test",
+        "object": "chat.completion",
+        "model": "test-model",
+        "choices": [{
+            "index": 0,
+            "finish_reason": "tool_calls",
+            "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [{
+                    "id": id,
+                    "type": "function",
+                    "function": {"name": "bash", "arguments": json!({"command": command}).to_string()}
+                }]
+            }
+        }],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+            "prompt_tokens_details": {"cached_tokens": cached_tokens}
+        }
+    })
+    .to_string()
 }
 
 
@@ -1140,6 +1183,10 @@ fn chat_runs_two_turns_and_keeps_history() {
     assert!(chat_stdout.contains("trajectory:"), "trajectory path printed: {chat_stdout}");
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "two turns make two model requests");
+    let first_session = requests[0].header("CommandCode-Session-Id").expect("session header");
+    assert!(!first_session.is_empty(), "session header is generated");
+    let second_session = requests[1].header("CommandCode-Session-Id").expect("session header");
+    assert_eq!(first_session, second_session, "one session id across turns");
     let second_messages = requests[1].body["messages"].as_array().expect("messages");
     let serialized = serde_json::to_string(second_messages).expect("serialize");
     assert!(serialized.contains("first question"), "second request carries the first turn: {serialized}");
@@ -1178,6 +1225,21 @@ fn chat_clear_resets_the_conversation() {
     assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "two turns make two model requests");
+    let before_clear = requests[0].header("CommandCode-Session-Id").expect("session header before clear");
+    let after_clear = requests[1].header("CommandCode-Session-Id").expect("session header after clear");
+    assert_ne!(before_clear, after_clear, "/clear rotates the session id");
+    let mut run_dirs: Vec<PathBuf> = std::fs::read_dir(project.join(".rig").join("runs"))
+        .expect("runs dir")
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .collect();
+    run_dirs.sort();
+    let run_dir = run_dirs.pop().expect("run dir");
+    let trajectory: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(run_dir.join("trajectory.json")).expect("trajectory"),
+    )
+    .expect("json");
+    assert_eq!(trajectory["info"]["model"]["session_id"], after_clear);
     let second_messages = requests[1].body["messages"].as_array().expect("messages");
     let serialized = serde_json::to_string(second_messages).expect("serialize");
     assert!(!serialized.contains("first question"), "cleared history is gone: {serialized}");
@@ -1264,4 +1326,277 @@ fn help_lists_chat_and_existing_subcommands() {
     for command in ["run", "role", "chat", "mark", "next", "graph", "check-plan", "ledger", "observe", "info"] {
         assert!(help_stdout.contains(command), "help lists {command}: {help_stdout}");
     }
+}
+
+#[test]
+fn run_prints_cache_hit_and_trajectory_stats() {
+    let project = temp_dir("run-cache");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body_with_usage(
+        "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\ndone\\n'",
+        "c1",
+        100,
+        10,
+        80,
+    ))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-run-cache"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+        ("RIG_REASONING_EFFORT", "max"),
+        ("RIG_INPUT_COST_PER_MTOK", "1"),
+        ("RIG_OUTPUT_COST_PER_MTOK", "2"),
+        ("RIG_CACHE_READ_COST_PER_MTOK", "0.25"),
+    ];
+    let trajectory_path = project.join("out").join("traj.json");
+    let output = rig(
+        &project,
+        &envs,
+        &[
+            "--cwd",
+            project.to_str().unwrap(),
+            "run",
+            "--task",
+            "hello",
+            "--task-id",
+            "TASK-9",
+            "--output",
+            trajectory_path.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let run_stdout = stdout_of(&output);
+    assert!(run_stdout.contains("cache_hit: 80.0% (80/100 prompt tokens)"), "stdout: {run_stdout}");
+    assert!(run_stdout.contains("cost_usd: 0.000060"), "stdout: {run_stdout}");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    let session = requests[0].header("CommandCode-Session-Id").expect("session header");
+    assert!(!session.is_empty());
+    assert_eq!(requests[0].body["reasoning_effort"], "max");
+    let trajectory: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&trajectory_path).expect("trajectory"),
+    )
+    .expect("json");
+    assert_eq!(trajectory["info"]["stats"]["prompt_tokens"], 100);
+    assert_eq!(trajectory["info"]["stats"]["completion_tokens"], 10);
+    assert_eq!(trajectory["info"]["stats"]["cached_tokens"], 80);
+    assert_eq!(trajectory["info"]["model"]["session_id"], session);
+    assert_eq!(trajectory["info"]["agent"]["config"]["limits"]["reasoning_effort"], "max");
+    assert_eq!(
+        trajectory["info"]["agent"]["config"]["limits"]["cache_read_cost_per_mtok"].as_f64(),
+        Some(0.25)
+    );
+}
+
+#[test]
+fn role_prints_cache_hit_and_result_has_token_fields() {
+    let project = temp_dir("role-cache");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body_with_usage(
+        "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nrole done\\n'",
+        "c1",
+        100,
+        10,
+        80,
+    ))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-role-cache"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    write_file(&project.join("brief.txt"), "Do the work.\n");
+    let output = rig(
+        &project,
+        &envs,
+        &[
+            "--cwd",
+            project.to_str().unwrap(),
+            "role",
+            "implementer",
+            "--brief",
+            "brief.txt",
+            "--task-id",
+            "TASK-9",
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    assert!(stdout_of(&output).contains("cache_hit: 80.0% (80/100 prompt tokens)"), "stdout: {}", stdout_of(&output));
+    let runs: Vec<PathBuf> = std::fs::read_dir(project.join(".rig").join("runs"))
+        .expect("runs dir")
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(runs.len(), 1);
+    let report: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(runs[0].join("result.json")).expect("result.json"),
+    )
+    .expect("json");
+    assert_eq!(report["prompt_tokens"], 100);
+    assert_eq!(report["cached_tokens"], 80);
+}
+
+#[test]
+fn chat_invalid_utf8_warns_and_keeps_the_session_open() {
+    let project = temp_dir("chat-invalid-utf8");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body(
+            "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nfirst answer\\n'",
+            "c1",
+        )),
+        Reply::ok(chat_tool_call_body(
+            "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nsecond answer\\n'",
+            "c2",
+        )),
+    ]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-chat-invalid"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig_bytes(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "chat"],
+        b"first question\n\xff\n/exit\n",
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let chat_stdout = stdout_of(&output);
+    assert!(chat_stdout.contains("first answer"), "stdout: {chat_stdout}");
+    assert!(chat_stdout.contains("second answer"), "session kept running after invalid bytes: {chat_stdout}");
+    let chat_stderr = stderr_of(&output);
+    assert!(
+        chat_stderr.contains("rig: input contained invalid UTF-8; invalid bytes replaced"),
+        "stderr: {chat_stderr}"
+    );
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2, "the lossy line runs as the second turn");
+    let second_messages = serde_json::to_string(&requests[1].body["messages"]).expect("serialize");
+    assert!(second_messages.contains("first question"), "history is kept: {second_messages}");
+    assert!(second_messages.contains('\u{fffd}'), "lossy replacement reaches the model: {second_messages}");
+}
+
+#[test]
+fn run_omits_cache_hit_when_prompt_tokens_are_zero() {
+    let project = temp_dir("run-zero-prompt");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body_with_usage(
+        "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nzero\\n'",
+        "c1",
+        0,
+        1,
+        0,
+    ))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-zero"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "run", "--task", "hello"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let run_stdout = stdout_of(&output);
+    assert!(run_stdout.contains("cost_usd:"), "stdout: {run_stdout}");
+    assert!(!run_stdout.contains("cache_hit:"), "zero prompt tokens omit the cache line: {run_stdout}");
+}
+
+#[test]
+fn run_prints_one_decimal_cache_percentage() {
+    let project = temp_dir("run-cache-decimal");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body_with_usage(
+        "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nthird\\n'",
+        "c1",
+        3,
+        1,
+        1,
+    ))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-decimal"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "run", "--task", "hello"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let run_stdout = stdout_of(&output);
+    assert!(
+        run_stdout.contains("cache_hit: 33.3% (1/3 prompt tokens)"),
+        "stdout: {run_stdout}"
+    );
+}
+
+#[test]
+fn chat_corrupted_slash_command_warns_and_keeps_the_session_open() {
+    let project = temp_dir("chat-corrupt-slash");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body("echo should-not-run", "c1"))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-corrupt-slash"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig_bytes(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "chat"],
+        b"/ex\xffit\n/quit\n",
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let chat_stdout = stdout_of(&output);
+    assert!(chat_stdout.contains("unknown command"), "stdout: {chat_stdout}");
+    let chat_stderr = stderr_of(&output);
+    assert!(
+        chat_stderr.contains("rig: input contained invalid UTF-8; invalid bytes replaced"),
+        "stderr: {chat_stderr}"
+    );
+    assert_eq!(server.requests().len(), 0, "the corrupted command never reaches the model");
+}
+
+#[test]
+fn chat_stdin_read_error_still_fails_naming_cannot_read_stdin() {
+    let project = temp_dir("chat-read-error");
+    let home = fixture_harness(&project);
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", "http://127.0.0.1:9/v1"),
+        ("RIG_API_KEY", "sk-read-error"),
+        ("RIG_HOME", home.to_str().unwrap()),
+    ];
+    let mut command = rig_command(&project, &envs, &["--cwd", project.to_str().unwrap(), "chat"]);
+    command
+        .stdin(Stdio::from(std::fs::File::open(&project).expect("open project directory")))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let output = command.output().expect("rig output");
+    assert_eq!(code_of(&output), 1, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let stderr = stderr_of(&output);
+    assert!(stderr.contains("cannot read stdin"), "stderr: {stderr}");
 }

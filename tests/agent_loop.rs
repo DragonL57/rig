@@ -58,6 +58,23 @@ fn bash_output(output: &str, returncode: i32) -> EnvOutput {
     }
 }
 
+fn cached_reply(command: &str, id: &str, prompt: u64, completion: u64, cached: u64) -> QueryResult {
+    let call = ToolCall {
+        id: id.to_string(),
+        kind: "function".to_string(),
+        function: ToolFunction {
+            name: "bash".to_string(),
+            arguments: json!({"command": command}).to_string(),
+        },
+    };
+    let extra = json!({
+        "actions": [{"tool_call_id": id, "kind": {"tool": "bash", "command": command}}],
+        "cost": 0.0,
+        "usage": {"prompt_tokens": prompt, "completion_tokens": completion, "cached_tokens": cached}
+    });
+    QueryResult::Message(Message::assistant(Some("running".to_string()), vec![call], extra))
+}
+
 fn completed(output: &str, returncode: i32) -> ExecOutcome {
     ExecOutcome::Completed(bash_output(output, returncode))
 }
@@ -559,7 +576,21 @@ impl rig::model::Model for WaitForRequestModel {
 fn summary(text: &str, prompt_tokens: u64, completion_tokens: u64, cost_usd: f64) -> SummaryCompletion {
     SummaryCompletion {
         text: text.to_string(),
-        usage: Usage { prompt_tokens, completion_tokens },
+        usage: Usage { prompt_tokens, completion_tokens, cached_tokens: 0 },
+        cost_usd,
+    }
+}
+
+fn summary_cached(
+    text: &str,
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    cached_tokens: u64,
+    cost_usd: f64,
+) -> SummaryCompletion {
+    SummaryCompletion {
+        text: text.to_string(),
+        usage: Usage { prompt_tokens, completion_tokens, cached_tokens },
         cost_usd,
     }
 }
@@ -1468,8 +1499,8 @@ fn split_turn_compaction_merges_history_and_turn_prefix_summaries() {
         tool_reply("submit", "c3"),
     ])
     .with_summaries(vec![
-        Ok(summary("HISTORY-SUMMARY", 10, 5, 0.1)),
-        Ok(summary("TURN-PREFIX-SUMMARY", 8, 4, 0.05)),
+        Ok(summary_cached("HISTORY-SUMMARY", 10, 5, 6, 0.1)),
+        Ok(summary_cached("TURN-PREFIX-SUMMARY", 8, 4, 1, 0.05)),
     ]);
     let model = SteeringModel::new(inner, control.clone());
     let env = RecordingEnv::new(vec![
@@ -1500,6 +1531,9 @@ fn split_turn_compaction_merges_history_and_turn_prefix_summaries() {
     assert!(summary.contains("**Turn Context (split turn):**"), "summary: {summary}");
     assert!(summary.contains("TURN-PREFIX-SUMMARY"), "summary: {summary}");
     assert_eq!(compactions[0]["usage"]["prompt_tokens"], 18);
+    assert_eq!(compactions[0]["usage"]["cached_tokens"], 7);
+    assert_eq!(outcome.prompt_tokens, 18, "compaction usage contributes to token stats");
+    assert_eq!(outcome.cached_tokens, 7);
     assert_eq!(compactions[0]["usage"]["completion_tokens"], 9);
     assert!((compactions[0]["cost_usd"].as_f64().unwrap() - 0.15).abs() < 1e-9);
     assert_eq!(trajectory["info"]["stats"]["compactions"], 1);
@@ -1920,4 +1954,80 @@ fn reset_session_clears_compaction_and_total_calls() {
     assert!(trajectory["compactions"].as_array().unwrap().is_empty());
     assert_eq!(trajectory["info"]["stats"]["compactions"], 0);
     assert_eq!(trajectory["info"]["stats"]["model_calls"], 1);
+}
+
+
+#[test]
+fn token_stats_accumulate_across_turns_format_errors_and_clear_on_reset() {
+    let mut format_error = Message::user("format error");
+    format_error.extra = Some(json!({
+        "usage": {"prompt_tokens": 30, "completion_tokens": 0, "cached_tokens": 10}
+    }));
+
+    let dir = temp_dir("token-stats");
+    let model = ScriptedModel::new(vec![
+        cached_reply("submit", "c1", 100, 10, 80),
+        QueryResult::FormatError(format_error),
+        cached_reply("submit", "c2", 50, 5, 40),
+        cached_reply("submit", "c3", 20, 2, 0),
+    ]);
+    let env = RecordingEnv::new(vec![
+        ExecOutcome::Submitted {
+            submission: "first".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nfirst", 0),
+        },
+        ExecOutcome::Submitted {
+            submission: "second".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nsecond", 0),
+        },
+        ExecOutcome::Submitted {
+            submission: "third".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nthird", 0),
+        },
+    ]);
+    let mut agent = Agent::new(model, env, config_for(&dir, Limits::default()));
+    let first = agent.run_turn("first task", &base_vars("first task")).expect("first turn");
+    assert_eq!(first.prompt_tokens, 100);
+    assert_eq!(first.completion_tokens, 10);
+    assert_eq!(first.cached_tokens, 80);
+    let trajectory = read_trajectory(&dir);
+    assert_eq!(trajectory["info"]["stats"]["prompt_tokens"], 100);
+    assert_eq!(trajectory["info"]["stats"]["completion_tokens"], 10);
+    assert_eq!(trajectory["info"]["stats"]["cached_tokens"], 80);
+
+    let second = agent.run_turn("second task", &base_vars("second task")).expect("second turn");
+    assert_eq!(second.prompt_tokens, 180, "format error and second reply add to the first turn");
+    assert_eq!(second.completion_tokens, 15);
+    assert_eq!(second.cached_tokens, 130);
+    let trajectory = read_trajectory(&dir);
+    assert_eq!(trajectory["info"]["stats"]["completion_tokens"], 15);
+    assert_eq!(trajectory["info"]["stats"]["cached_tokens"], 130);
+
+    agent.reset_session();
+    let third = agent.run_turn("third task", &base_vars("third task")).expect("third turn");
+    assert_eq!(third.prompt_tokens, 20);
+    assert_eq!(third.completion_tokens, 2);
+    assert_eq!(third.cached_tokens, 0);
+    let trajectory = read_trajectory(&dir);
+    assert_eq!(trajectory["info"]["stats"]["prompt_tokens"], 20);
+    assert_eq!(trajectory["info"]["stats"]["completion_tokens"], 2);
+    assert_eq!(trajectory["info"]["stats"]["cached_tokens"], 0);
+}
+
+#[test]
+fn token_stats_are_kept_on_a_step_limit_outcome() {
+    let dir = temp_dir("token-step-limit");
+    let model = ScriptedModel::new(vec![cached_reply("echo 1", "c1", 20, 5, 10)]);
+    let env = RecordingEnv::new(vec![completed("1", 0)]);
+    let limits = Limits { max_steps: 1, ..Limits::default() };
+    let mut agent = Agent::new(model, env, config_for(&dir, limits));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "LimitsExceeded");
+    assert_eq!(outcome.prompt_tokens, 20);
+    assert_eq!(outcome.completion_tokens, 5);
+    assert_eq!(outcome.cached_tokens, 10);
+    let trajectory = read_trajectory(&dir);
+    assert_eq!(trajectory["info"]["stats"]["prompt_tokens"], 20);
+    assert_eq!(trajectory["info"]["stats"]["completion_tokens"], 5);
+    assert_eq!(trajectory["info"]["stats"]["cached_tokens"], 10);
 }

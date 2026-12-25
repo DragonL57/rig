@@ -439,3 +439,66 @@ fn role_allowed_subagents_parses_variants_and_rejects_bad_values_naming_path() {
         );
     }
 }
+
+
+#[test]
+fn reasoning_effort_and_cache_price_env_rules() {
+    let cwd = temp_dir("reasoning-cache");
+    let mut env = base_env(&cwd);
+    let config = Config::from_map(&env, &Overrides::default(), &cwd).expect("defaults");
+    assert_eq!(config.limits.reasoning_effort, None);
+    assert_eq!(config.limits.cache_read_cost_per_mtok, None);
+
+    env.insert("RIG_REASONING_EFFORT".to_string(), " MAX ".to_string());
+    env.insert("RIG_CACHE_READ_COST_PER_MTOK".to_string(), "0.003".to_string());
+    let config = Config::from_map(&env, &Overrides::default(), &cwd).expect("valid values");
+    assert_eq!(config.limits.reasoning_effort.as_deref(), Some("max"));
+    assert_eq!(config.limits.cache_read_cost_per_mtok, Some(0.003));
+
+    env.insert("RIG_REASONING_EFFORT".to_string(), "   ".to_string());
+    env.remove("RIG_CACHE_READ_COST_PER_MTOK");
+    let config = Config::from_map(&env, &Overrides::default(), &cwd).expect("blank is unset");
+    assert_eq!(config.limits.reasoning_effort, None);
+
+    for valid in ["off", "low", "medium", "high", "xhigh", "max", " MAX "] {
+        env.insert("RIG_REASONING_EFFORT".to_string(), valid.to_string());
+        let config = Config::from_map(&env, &Overrides::default(), &cwd).expect("valid effort");
+        let expected = valid.trim().to_ascii_lowercase();
+        assert_eq!(config.limits.reasoning_effort.as_deref(), Some(expected.as_str()));
+    }
+
+    env.insert("RIG_REASONING_EFFORT".to_string(), "turbo".to_string());
+    let err = Config::from_map(&env, &Overrides::default(), &cwd).unwrap_err().to_string();
+    assert!(err.contains("RIG_REASONING_EFFORT"), "error: {err}");
+    assert!(
+        err.contains("must be one of off, low, medium, high, xhigh, max"),
+        "error lists allowed values: {err}"
+    );
+
+    env.insert("RIG_REASONING_EFFORT".to_string(), "off".to_string());
+    for blank in ["", "   "] {
+        env.insert("RIG_CACHE_READ_COST_PER_MTOK".to_string(), blank.to_string());
+        let config = Config::from_map(&env, &Overrides::default(), &cwd).expect("blank cache price is unset");
+        assert_eq!(config.limits.cache_read_cost_per_mtok, None);
+    }
+    env.insert("RIG_CACHE_READ_COST_PER_MTOK".to_string(), " 0.003 ".to_string());
+    let config = Config::from_map(&env, &Overrides::default(), &cwd).expect("trimmed cache price");
+        assert_eq!(config.limits.cache_read_cost_per_mtok, Some(0.003));
+    for bad in ["-1", "nope", "NaN", "inf", "-inf"] {
+        env.insert("RIG_CACHE_READ_COST_PER_MTOK".to_string(), bad.to_string());
+        let err = Config::from_map(&env, &Overrides::default(), &cwd).unwrap_err().to_string();
+        assert!(err.contains("RIG_CACHE_READ_COST_PER_MTOK"), "error: {err}");
+    }
+}
+
+#[test]
+fn cost_limit_does_not_require_cache_read_price() {
+    let cwd = temp_dir("cost-limit-no-cache-price");
+    let mut env = base_env(&cwd);
+    env.insert("RIG_INPUT_COST_PER_MTOK".to_string(), "1".to_string());
+    env.insert("RIG_OUTPUT_COST_PER_MTOK".to_string(), "2".to_string());
+    env.insert("RIG_COST_LIMIT".to_string(), "5".to_string());
+    let config = Config::from_map(&env, &Overrides::default(), &cwd).expect("cost limit config loads");
+    assert_eq!(config.limits.cost_limit_usd, Some(5.0));
+    assert_eq!(config.limits.cache_read_cost_per_mtok, None);
+}

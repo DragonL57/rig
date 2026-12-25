@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### TASK-4 feat: add reasoning effort, prompt cache support, and resilient REPL input
+
+- `RIG_REASONING_EFFORT` (blank unset; `off`, `low`, `medium`, `high`, `xhigh`, `max`) adds `reasoning_effort` to query and summarize request bodies, is recorded in `Limits` and trajectory limits, and is inherited by subagents.
+- `OpenAiModel` generates one 36-character UUID v4 `CommandCode-Session-Id` per conversation, sends it as a header on every query and summarize request, records it in `info.model.session_id`, and rotates it on `/clear` through `Model::rotate_session_id`.
+- `usage.prompt_tokens_details.cached_tokens` is validated and tracked as `Usage.cached_tokens`, priced with optional `RIG_CACHE_READ_COST_PER_MTOK` (defaulting to the input price), accumulated in `Agent`, reported in trajectory stats and `RunOutcome`, and printed as `cache_hit: <pct>% (<cached>/<prompt> prompt tokens)`; `RoleReport` and `result.json` add `prompt_tokens` and `cached_tokens`.
+- Interactive stdin is decoded lossily: invalid UTF-8 prints `rig: input contained invalid UTF-8; invalid bytes replaced` and runs the lossy line as a task instead of ending the session; real read errors still fail with `cannot read stdin`.
+- Decision `decision-8` records the request controls, session-id lifecycle, cache pricing, and lossy REPL input.
+
 ### TASK-3 feat: add one-command installer and interactive rig mode
 
 - `install.sh` downloads `rig-<version>-<target>.tar.gz` and `SHA256SUMS` from GitHub Releases, verifies the selected asset checksum, rejects unsafe tar members, and installs `rig` to `$RIG_INSTALL_DIR/bin/rig` and the harness to `$RIG_INSTALL_DIR/share/rig/harness` (default `$HOME/.local`); `RIG_VERSION`, `RIG_INSTALL_DIR`, `RIG_DOWNLOAD_BASE`, and `RIG_NO_MODIFY_PATH` control it, `latest` follows the fixed `https://github.com/DragonL57/rig/releases/latest` URL, the shell PATH edit is idempotent, success output names the binary and harness paths, an edited shell config prints the file and `source <file>` next step, an already-on-PATH bin dir prints `PATH already contains <dir>`, and a skipped edit prints the PATH line for the detected shell (`export ...` or `fish_add_path ...`).

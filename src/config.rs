@@ -19,6 +19,7 @@ pub const DEFAULT_COMPACT_RESERVE_TOKENS: u64 = 16_384;
 pub const DEFAULT_COMPACT_KEEP_TOKENS: u64 = 20_000;
 pub const DEFAULT_MAX_SUBAGENTS: usize = 8;
 pub const DEFAULT_SUBAGENT_DEPTH: u32 = 2;
+pub const REASONING_EFFORTS: &[&str] = &["off", "low", "medium", "high", "xhigh", "max"];
 
 /// Every limit the run obeys. Config::load is its single owner.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +35,7 @@ pub struct Limits {
     pub cost_limit_usd: Option<f64>,
     pub input_cost_per_mtok: Option<f64>,
     pub output_cost_per_mtok: Option<f64>,
+    pub cache_read_cost_per_mtok: Option<f64>,
     pub keep_runs: usize,
     pub context_window_tokens: u64,
     pub compact_reserve_tokens: u64,
@@ -41,6 +43,7 @@ pub struct Limits {
     pub compact_model: Option<String>,
     pub max_subagents: usize,
     pub subagent_depth: u32,
+    pub reasoning_effort: Option<String>,
 }
 
 impl Default for Limits {
@@ -57,6 +60,7 @@ impl Default for Limits {
             cost_limit_usd: None,
             input_cost_per_mtok: None,
             output_cost_per_mtok: None,
+            cache_read_cost_per_mtok: None,
             keep_runs: DEFAULT_KEEP_RUNS,
             context_window_tokens: DEFAULT_CONTEXT_WINDOW_TOKENS,
             compact_reserve_tokens: DEFAULT_COMPACT_RESERVE_TOKENS,
@@ -64,6 +68,7 @@ impl Default for Limits {
             compact_model: None,
             max_subagents: DEFAULT_MAX_SUBAGENTS,
             subagent_depth: DEFAULT_SUBAGENT_DEPTH,
+            reasoning_effort: None,
         }
     }
 }
@@ -214,6 +219,16 @@ impl Config {
             limits.compact_keep_tokens = v;
         }
         limits.compact_model = env_string(env, "RIG_COMPACT_MODEL");
+        if let Some(raw) = env_string(env, "RIG_REASONING_EFFORT") {
+            let value = raw.to_ascii_lowercase();
+            if !REASONING_EFFORTS.contains(&value.as_str()) {
+                return Err(RigError::Config(format!(
+                    "RIG_REASONING_EFFORT must be one of {}, got {raw:?}",
+                    REASONING_EFFORTS.join(", ")
+                )));
+            }
+            limits.reasoning_effort = Some(value);
+        }
         if let Some(v) = env_u64(env, "RIG_MAX_SUBAGENTS")? {
             if !(1..=32).contains(&v) {
                 return Err(RigError::Config(format!("RIG_MAX_SUBAGENTS must be between 1 and 32, got {v}")));
@@ -241,6 +256,7 @@ impl Config {
         }
         limits.input_cost_per_mtok = env_f64(env, "RIG_INPUT_COST_PER_MTOK")?;
         limits.output_cost_per_mtok = env_f64(env, "RIG_OUTPUT_COST_PER_MTOK")?;
+        limits.cache_read_cost_per_mtok = env_f64(env, "RIG_CACHE_READ_COST_PER_MTOK")?;
         limits.cost_limit_usd = overrides.cost_limit_usd.or(env_f64(env, "RIG_COST_LIMIT")?);
         if let Some(limit) = limits.cost_limit_usd {
             if limit <= 0.0 {

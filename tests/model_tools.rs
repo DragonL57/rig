@@ -21,6 +21,7 @@ fn model_for(server: &FakeServer, limits: Limits, allowed: ToolSet) -> OpenAiMod
         api_base: server.url(),
         api_key: "sk-secret-key-123".to_string(),
         limits,
+        session_id: "test-session-id".to_string(),
     };
     OpenAiModel::new(config).expect("model").with_allowed_tools(allowed)
 }
@@ -47,6 +48,31 @@ fn summary_body(content: &str, finish_reason: &str, usage: (u64, u64)) -> String
             "message": {"role": "assistant", "content": content}
         }],
         "usage": {"prompt_tokens": usage.0, "completion_tokens": usage.1}
+    })
+    .to_string()
+}
+
+fn summary_body_cached(
+    content: &str,
+    finish_reason: &str,
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    cached_tokens: u64,
+) -> String {
+    json!({
+        "id": "chatcmpl-summary",
+        "object": "chat.completion",
+        "model": "test-model",
+        "choices": [{
+            "index": 0,
+            "finish_reason": finish_reason,
+            "message": {"role": "assistant", "content": content}
+        }],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "prompt_tokens_details": {"cached_tokens": cached_tokens}
+        }
     })
     .to_string()
 }
@@ -389,5 +415,35 @@ fn format_error_wording_follows_the_toolset() {
     assert!(second_text.contains("Agent"), "text: {second_text}");
     assert!(second_text.contains("get_subagent_result"), "text: {second_text}");
     assert!(second_text.contains("steer_subagent"), "text: {second_text}");
+}
+
+#[test]
+fn summarize_sends_session_header_and_reasoning_effort_and_counts_cached_tokens() {
+    let server = FakeServer::start(vec![Reply::ok(summary_body_cached(
+        "summary text",
+        "stop",
+        100,
+        50,
+        80,
+    ))]);
+    let limits = Limits {
+        reasoning_effort: Some("max".to_string()),
+        input_cost_per_mtok: Some(1.0),
+        output_cost_per_mtok: Some(2.0),
+        cache_read_cost_per_mtok: Some(0.25),
+        ..Limits::default()
+    };
+    let model = model_for(&server, limits, ToolSet::all());
+    let summary = model
+        .summarize(None, "system prompt", "user prompt", None)
+        .expect("summary");
+    assert_eq!(summary.usage.prompt_tokens, 100);
+    assert_eq!(summary.usage.completion_tokens, 50);
+    assert_eq!(summary.usage.cached_tokens, 80);
+    assert!((summary.cost_usd - 0.00014).abs() < 1e-9, "cost {}", summary.cost_usd);
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].header("CommandCode-Session-Id"), Some("test-session-id"));
+    assert_eq!(requests[0].body["reasoning_effort"], "max");
 }
 

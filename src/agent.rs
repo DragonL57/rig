@@ -19,7 +19,7 @@ use crate::harness::AllowedSubagents;
 use crate::message::{
     redact_json, Action, ActionKind, AgentRequest, CompactionRecord, CompactionState, EnvOutput,
     GetSubagentResultRequest, Message, ObservationDetail, SessionSnapshot, SteerSubagentRequest,
-    SubagentObservation,
+    SubagentObservation, Usage,
 };
 use crate::model::{Model, QueryResult, OFFLOAD_THRESHOLD_BYTES};
 use crate::render::render;
@@ -240,6 +240,9 @@ pub struct RunOutcome {
     pub exit_status: String,
     pub submission: String,
     pub cost_usd: f64,
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub cached_tokens: u64,
     pub steps: u32,
     pub messages: usize,
     pub trajectory_path: Option<String>,
@@ -251,6 +254,9 @@ pub struct Agent<M: Model, E: Environment> {
     config: AgentConfig,
     messages: Vec<Message>,
     cost_usd: f64,
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    cached_tokens: u64,
     n_calls: u32,
     total_calls: u32,
     compaction: Option<CompactionState>,
@@ -281,11 +287,13 @@ fn limits_value(limits: &Limits) -> Value {
         "cost_limit_usd": limits.cost_limit_usd,
         "input_cost_per_mtok": limits.input_cost_per_mtok,
         "output_cost_per_mtok": limits.output_cost_per_mtok,
+        "cache_read_cost_per_mtok": limits.cache_read_cost_per_mtok,
         "keep_runs": limits.keep_runs,
         "context_window_tokens": limits.context_window_tokens,
         "compact_reserve_tokens": limits.compact_reserve_tokens,
         "compact_keep_tokens": limits.compact_keep_tokens,
         "compact_model": limits.compact_model,
+        "reasoning_effort": limits.reasoning_effort,
         "max_subagents": limits.max_subagents,
         "subagent_depth": limits.subagent_depth,
     })
@@ -335,6 +343,9 @@ impl<M: Model, E: Environment> Agent<M, E> {
             config,
             messages: Vec::new(),
             cost_usd: 0.0,
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            cached_tokens: 0,
             n_calls: 0,
             total_calls: 0,
             compaction: None,
@@ -397,11 +408,15 @@ impl<M: Model, E: Environment> Agent<M, E> {
                 let _ = manager.cancel_all_and_join();
             }
         }
+        self.model.rotate_session_id();
         self.messages = vec![Message::system(self.config.system_text.clone())];
         self.compaction = None;
         self.compactions.clear();
         self.compaction_cost_usd = 0.0;
         self.cost_usd = 0.0;
+        self.prompt_tokens = 0;
+        self.completion_tokens = 0;
+        self.cached_tokens = 0;
         self.n_calls = 0;
         self.total_calls = 0;
         self.subagent_calls = 0;
@@ -448,6 +463,9 @@ impl<M: Model, E: Environment> Agent<M, E> {
             submission: submission.to_string(),
             cost_usd: self.cost_usd,
             steps: self.n_calls,
+            prompt_tokens: self.prompt_tokens,
+            completion_tokens: self.completion_tokens,
+            cached_tokens: self.cached_tokens,
             messages: self.messages.len(),
             trajectory_path: self
                 .config
@@ -470,6 +488,12 @@ impl<M: Model, E: Environment> Agent<M, E> {
             self.subagent_cost_usd += item.cost_usd;
             self.cost_usd += item.cost_usd;
         }
+    }
+
+    fn record_usage(&mut self, usage: &Usage) {
+        self.prompt_tokens = self.prompt_tokens.saturating_add(usage.prompt_tokens);
+        self.completion_tokens = self.completion_tokens.saturating_add(usage.completion_tokens);
+        self.cached_tokens = self.cached_tokens.saturating_add(usage.cached_tokens);
     }
 
     fn fatal_finish(&mut self, exit_status: &str, content: String, is_root: bool) -> Result<RunOutcome> {
@@ -578,6 +602,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
             .model
             .summarize(limits.compact_model.as_deref(), &prompt.system, &prompt.user, remaining)
             .map_err(|error| error.to_string())?;
+        self.record_usage(&first.usage);
         let mut summary = first.text;
         let mut usage = first.usage;
         let mut cost = first.cost_usd;
@@ -591,6 +616,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
                     remaining,
                 )
                 .map_err(|error| error.to_string())?;
+            self.record_usage(&second.usage);
             summary = format!(
                 "{summary}\n\n---\n\n**Turn Context (split turn):**\n\n{}",
                 second.text
@@ -599,6 +625,9 @@ impl<M: Model, E: Environment> Agent<M, E> {
             usage.completion_tokens = usage
                 .completion_tokens
                 .saturating_add(second.usage.completion_tokens);
+            usage.cached_tokens = usage
+                .cached_tokens
+                .saturating_add(second.usage.cached_tokens);
             cost += second.cost_usd;
         }
         let summary = self.model.redact(&summary);
@@ -862,6 +891,8 @@ impl<M: Model, E: Environment> Agent<M, E> {
         consecutive: &mut u32,
         is_root: bool,
     ) -> Result<Option<RunOutcome>> {
+        let usage = message.extra_usage();
+        self.record_usage(&usage);
         if let Some(cost) = message.extra_f64("cost") {
             self.cost_usd += cost;
         }
@@ -1007,6 +1038,8 @@ impl<M: Model, E: Environment> Agent<M, E> {
         let parent_projection = self.parent_projection(&actions);
         self.n_calls += 1;
         self.total_calls = self.total_calls.saturating_add(1);
+        let usage = message.extra_usage();
+        self.record_usage(&usage);
         if let Some(cost) = message.extra_f64("cost") {
             self.cost_usd += cost;
         }
@@ -1085,6 +1118,9 @@ impl<M: Model, E: Environment> Agent<M, E> {
     ) -> Result<RunOutcome> {
         let user_prompt = self.task_prompt(task, vars)?;
         self.cost_usd = 0.0;
+        self.prompt_tokens = 0;
+        self.completion_tokens = 0;
+        self.cached_tokens = 0;
         self.n_calls = 0;
         self.total_calls = 0;
         self.compaction_cost_usd = 0.0;
@@ -1160,6 +1196,9 @@ impl<M: Model, E: Environment> Agent<M, E> {
                     "subagent_calls": self.subagent_calls,
                     "subagent_steps": self.subagent_steps,
                     "subagent_cost_usd": self.subagent_cost_usd,
+                    "prompt_tokens": self.prompt_tokens,
+                    "completion_tokens": self.completion_tokens,
+                    "cached_tokens": self.cached_tokens,
                 },
                 "agent": {
                     "config": {

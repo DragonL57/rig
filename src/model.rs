@@ -1,5 +1,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io::Read;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
@@ -26,6 +29,7 @@ pub struct ModelConfig {
     pub api_base: String,
     pub api_key: String,
     pub limits: Limits,
+    pub session_id: String,
 }
 
 impl fmt::Debug for ModelConfig {
@@ -49,6 +53,7 @@ impl ModelConfig {
             "request_timeout_secs": self.limits.request_timeout_secs,
             "retries": self.limits.retries,
             "max_response_bytes": self.limits.max_response_bytes,
+
         })
     }
 }
@@ -77,6 +82,72 @@ pub trait Model: Send + Sync {
     fn format_observation_messages(&self, actions: &[Action], outputs: &[EnvOutput]) -> Vec<Message>;
     fn redact(&self, text: &str) -> String;
     fn serialize_info(&self) -> Value;
+    fn rotate_session_id(&self) {}
+}
+
+pub fn new_session_id() -> String {
+    let mut bytes = [0u8; 16];
+    let from_os = std::fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .is_ok();
+    if from_os {
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        return format!(
+            "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+        );
+    }
+    fallback_session_id()
+}
+
+fn fallback_session_id() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let counter = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let mut state = (std::process::id() as u128).rotate_left(64)
+        ^ nanos.rotate_left(21)
+        ^ (counter as u128).rotate_left(97);
+    let mut bytes = [0u8; 16];
+    for chunk in bytes.chunks_mut(8) {
+        state = state
+            .wrapping_mul(0x2360ed051fc65da44385df649fccf645)
+            .wrapping_add(0x9e3779b97f4a7c15);
+        let word = (state >> 64) as u64 ^ state as u64;
+        chunk.copy_from_slice(&word.to_le_bytes());
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fallback_session_ids_are_unique_uuid_v4_and_bounded() {
+        let first = fallback_session_id();
+        let second = fallback_session_id();
+        assert_ne!(first, second);
+        for id in [&first, &second] {
+            assert_eq!(id.len(), 36, "id: {id}");
+            assert_eq!(id.as_bytes()[14], b'4', "version nibble: {id}");
+            assert!(
+                matches!(id.as_bytes()[19], b'8' | b'9' | b'a' | b'b'),
+                "variant nibble: {id}"
+            );
+            assert!(id.bytes().all(|byte| (0x20..=0x7e).contains(&byte)), "not printable ASCII: {id}");
+        }
+    }
 }
 
 pub fn now_unix_secs() -> f64 {
@@ -504,6 +575,7 @@ pub struct OpenAiModel {
     config: ModelConfig,
     allowed_tools: ToolSet,
     agent: ureq::Agent,
+    session_id: Mutex<String>,
 }
 
 enum AttemptOutcome {
@@ -601,9 +673,25 @@ fn parse_usage(value: Option<&Value>) -> std::result::Result<Usage, String> {
     };
     let prompt_tokens = parse_token_field(map.get("prompt_tokens"), "prompt_tokens")?;
     let completion_tokens = parse_token_field(map.get("completion_tokens"), "completion_tokens")?;
+    let cached_tokens = match map.get("prompt_tokens_details") {
+        None | Some(Value::Null) => 0,
+        Some(Value::Object(details)) => parse_token_field(
+            details.get("cached_tokens"),
+            "prompt_tokens_details.cached_tokens",
+        )?,
+        Some(_) => {
+            return Err("Model response usage.prompt_tokens_details must be an object.".to_string())
+        }
+    };
+    if cached_tokens > prompt_tokens {
+        return Err(format!(
+            "Model response usage.prompt_tokens_details.cached_tokens must not exceed prompt_tokens ({cached_tokens} > {prompt_tokens})."
+        ));
+    }
     Ok(Usage {
         prompt_tokens,
         completion_tokens,
+        cached_tokens,
     })
 }
 
@@ -611,6 +699,7 @@ fn usage_json(usage: &Usage) -> Value {
     json!({
         "prompt_tokens": usage.prompt_tokens,
         "completion_tokens": usage.completion_tokens,
+        "cached_tokens": usage.cached_tokens,
     })
 }
 
@@ -658,7 +747,17 @@ impl OpenAiModel {
         // echoing headers; certificate verification stays at ureq's rustls default.
         let config_builder = ureq::Agent::config_builder().http_status_as_error(false);
         let agent = ureq::Agent::new_with_config(config_builder.build());
-        Ok(OpenAiModel { config, allowed_tools: ToolSet::bash_only(), agent })
+        let session_id = if config.session_id.is_empty() {
+            new_session_id()
+        } else {
+            config.session_id.clone()
+        };
+        Ok(OpenAiModel {
+            config,
+            allowed_tools: ToolSet::bash_only(),
+            agent,
+            session_id: Mutex::new(session_id),
+        })
     }
 
     pub fn with_allowed_tools(mut self, allowed: ToolSet) -> Self {
@@ -697,13 +796,21 @@ impl OpenAiModel {
             .into_iter()
             .map(ToolSpec::schema)
             .collect();
-        json!({
+        let mut body = json!({
             "model": self.config.model,
             "messages": api_messages,
             "tools": tools,
             "max_tokens": self.config.limits.max_output_tokens,
             "temperature": 0,
-        })
+        });
+        self.apply_reasoning_effort(&mut body);
+        body
+    }
+
+    fn apply_reasoning_effort(&self, body: &mut Value) {
+        if let Some(effort) = &self.config.limits.reasoning_effort {
+            body["reasoning_effort"] = json!(effort);
+        }
     }
 
     fn transport_failure(&self, error: ureq::Error) -> AttemptOutcome {
@@ -734,10 +841,16 @@ impl OpenAiModel {
         max_response_bytes: usize,
     ) -> AttemptOutcome {
         let authorization = format!("Bearer {}", self.config.api_key);
+        let session_id = self
+            .session_id
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
         let request = self
             .agent
             .post(url)
             .header("Authorization", authorization.as_str())
+            .header("CommandCode-Session-Id", session_id.as_str())
             .config()
             .timeout_global(Some(timeout))
             .timeout_connect(Some(timeout))
@@ -808,6 +921,7 @@ impl OpenAiModel {
         let cost = usage.cost_usd(
             self.config.limits.input_cost_per_mtok,
             self.config.limits.output_cost_per_mtok,
+            self.config.limits.cache_read_cost_per_mtok,
         );
         let choice = value
             .get("choices")
@@ -859,6 +973,7 @@ impl OpenAiModel {
         let cost = usage.cost_usd(
             self.config.limits.input_cost_per_mtok,
             self.config.limits.output_cost_per_mtok,
+            self.config.limits.cache_read_cost_per_mtok,
         );
         let Some(choices) = value.get("choices").and_then(Value::as_array) else {
             return format_error_result(
@@ -1020,7 +1135,7 @@ impl Model for OpenAiModel {
             .filter(|value| !value.is_empty())
             .unwrap_or(&self.config.model)
             .to_string();
-        let body = json!({
+        let mut body = json!({
             "model": model,
             "messages": [
                 {"role": "system", "content": system},
@@ -1029,6 +1144,7 @@ impl Model for OpenAiModel {
             "max_tokens": self.config.limits.max_output_tokens,
             "temperature": 0,
         });
+        self.apply_reasoning_effort(&mut body);
         let url = self.endpoint();
         let timeout = self.effective_timeout(remaining);
         let max_response_bytes = self.config.limits.max_response_bytes;
@@ -1072,6 +1188,23 @@ impl Model for OpenAiModel {
     }
 
     fn serialize_info(&self) -> Value {
-        self.config.redacted()
+        let mut info = self.config.redacted();
+        if let Some(map) = info.as_object_mut() {
+            let session_id = self
+                .session_id
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            map.insert("session_id".to_string(), json!(session_id));
+        }
+        info
+    }
+
+    fn rotate_session_id(&self) {
+        let mut session_id = self
+            .session_id
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *session_id = new_session_id();
     }
 }

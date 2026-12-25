@@ -301,6 +301,8 @@ fn run_command(cmd: RunCmd, cwd: &Path) -> Result<i32> {
         &outcome.submission,
         outcome.steps,
         outcome.cost_usd,
+        outcome.prompt_tokens,
+        outcome.cached_tokens,
         outcome.trajectory_path.as_deref().map(Path::new),
     );
     Ok(if outcome.exit_status == "Submitted" { 0 } else { 1 })
@@ -331,6 +333,7 @@ fn role_command(cmd: RoleCmd, cwd: &Path) -> Result<i32> {
     println!("exit: {}", report.exit_status);
     println!("steps: {}", report.steps);
     println!("cost_usd: {:.6}", report.cost_usd);
+    interactive::print_cache_hit(report.prompt_tokens, report.cached_tokens);
     if let Some(path) = &report.trajectory {
         println!("trajectory: {path}");
     }

@@ -179,13 +179,24 @@ pub struct Usage {
     pub prompt_tokens: u64,
     #[serde(default)]
     pub completion_tokens: u64,
+    #[serde(default)]
+    pub cached_tokens: u64,
 }
 
 impl Usage {
-    pub fn cost_usd(&self, input_per_mtok: Option<f64>, output_per_mtok: Option<f64>) -> f64 {
+    pub fn cost_usd(
+        &self,
+        input_per_mtok: Option<f64>,
+        output_per_mtok: Option<f64>,
+        cache_read_per_mtok: Option<f64>,
+    ) -> f64 {
         let input = input_per_mtok.unwrap_or(0.0);
         let output = output_per_mtok.unwrap_or(0.0);
-        (self.prompt_tokens as f64 * input + self.completion_tokens as f64 * output) / 1_000_000.0
+        let cache_read = cache_read_per_mtok.unwrap_or(input);
+        let cached = self.cached_tokens.min(self.prompt_tokens);
+        let uncached = self.prompt_tokens.saturating_sub(cached);
+        (uncached as f64 * input + cached as f64 * cache_read + self.completion_tokens as f64 * output)
+            / 1_000_000.0
     }
 }
 
@@ -280,6 +291,17 @@ impl Message {
 
     pub fn extra_f64(&self, key: &str) -> Option<f64> {
         self.extra.as_ref()?.get(key)?.as_f64()
+    }
+
+    pub fn extra_usage(&self) -> Usage {
+        let Some(usage) = self.extra.as_ref().and_then(|extra| extra.get("usage")) else {
+            return Usage::default();
+        };
+        Usage {
+            prompt_tokens: usage.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0),
+            completion_tokens: usage.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0),
+            cached_tokens: usage.get("cached_tokens").and_then(Value::as_u64).unwrap_or(0),
+        }
     }
 
     /// Validate `extra.actions` before an action is executed or formatted.

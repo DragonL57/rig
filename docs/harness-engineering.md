@@ -133,7 +133,7 @@ Arrows are module dependencies from [design.md](design.md); the Agency and Runti
 
 ## Harness decisions
 
-The accepted decisions are recorded as Backlog decisions `decision-1` through `decision-7` under `backlog/decisions/`.
+The accepted decisions are recorded as Backlog decisions `decision-1` through `decision-8` under `backlog/decisions/`.
 
 | Decision | Choice | Reason or source |
 |---|---|---|
@@ -141,6 +141,7 @@ The accepted decisions are recorded as Backlog decisions `decision-1` through `d
 | Tool surface | `bash` plus native `Agent`, `get_subagent_result`, and `steer_subagent` from one `ToolSpec` table; linear message list, independent subprocess actions, exception-driven exit flow, trajectory saved every step | One general-purpose tool covers commands without building a tool per action (LangChain, https://www.langchain.com/blog/the-anatomy-of-an-agent-harness); native subagents add in-process delegation (`decision-6`) |
 | Context compaction | Automatic threshold compaction in `src/compact.rs` with structured `compaction-1` summaries, raw messages kept in the trajectory, `rig-1.1` additive records | LangChain context-rot primitive (https://www.langchain.com/blog/the-anatomy-of-an-agent-harness); `decision-5` |
 | Model transport | Synchronous HTTP through ureq with rustls certificate verification; request and body read caps; bounded retries | The loop is synchronous and has no measured concurrency need; TASK-1 plan |
+| Model request controls | `RIG_REASONING_EFFORT` body field, one `CommandCode-Session-Id` header per conversation rotated on `/clear`, cached token usage and optional cache-read pricing, lossy REPL stdin decoding | Provider prompt-cache affinity and token accounting; `decision-8`; TASK-4 plan |
 | Trust boundary | Model commands run with the owner's shell privileges in the project cwd | Local-shell trust recorded in `decision-2`; matches mini-swe-agent execution model cited by HARNESS-DB (`docs/faq.md@a83fcae` in the HARNESS-DB example cell, https://github.com/harness-db/harness-db) |
 | Ledger | Per-project `.rig/ledger.jsonl` with `schema: 1`, exclusive `flock` around read-validate-append, `RIG_LEDGER` override | A host-global XDG ledger hides the audit trail from the project; `decision-3` |
 | Versioned records | Ledger `schema: 1`, trajectory `trajectory_format: "rig-1.1"`, observation TOML `version = 1`, harness asset front matter `version: 1` | Loaders reject unknown or missing versions; `decision-3`, `decision-5`; `src/harness.rs`, `src/observe.rs`, `src/workflow.rs` |

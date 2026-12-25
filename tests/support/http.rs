@@ -26,7 +26,18 @@ impl Reply {
 #[derive(Clone, Debug)]
 pub struct RequestRecord {
     pub authorization: Option<String>,
+    pub headers: Vec<(String, String)>,
     pub body: Value,
+}
+
+impl RequestRecord {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let wanted = name.to_ascii_lowercase();
+        self.headers
+            .iter()
+            .find(|(key, _)| key == &wanted)
+            .map(|(_, value)| value.as_str())
+    }
 }
 
 pub struct FakeServer {
@@ -129,11 +140,13 @@ fn read_request(stream: &mut TcpStream) -> Option<RequestRecord> {
     let mut lines = head.split("\r\n");
     lines.next()?;
     let mut authorization = None;
+    let mut headers = Vec::new();
     let mut content_length = 0usize;
     for line in lines {
         if let Some((key, value)) = line.split_once(':') {
             let key = key.trim().to_ascii_lowercase();
             let value = value.trim();
+            headers.push((key.clone(), value.to_string()));
             if key == "authorization" {
                 authorization = Some(value.to_string());
             } else if key == "content-length" {
@@ -150,7 +163,7 @@ fn read_request(stream: &mut TcpStream) -> Option<RequestRecord> {
     }
     let body_bytes = &buf[header_end..buf.len().min(header_end + content_length)];
     let body = serde_json::from_slice(body_bytes).unwrap_or(Value::Null);
-    Some(RequestRecord { authorization, body })
+    Some(RequestRecord { authorization, headers, body })
 }
 
 fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {

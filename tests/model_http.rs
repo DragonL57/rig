@@ -17,8 +17,8 @@ use time::OffsetDateTime;
 use rig::agent::{Agent, AgentConfig, TrajectoryWriter};
 use rig::config::Limits;
 use rig::env::ExecOutcome;
-use rig::message::{Action, ActionKind, EnvOutput, ObservationDetail, ToolCall, ToolFunction, ToolSet};
-use rig::model::{parse_actions, ModelConfig, OpenAiModel};
+use rig::message::{Action, ActionKind, EnvOutput, Message, ObservationDetail, ToolCall, ToolFunction, ToolSet};
+use rig::model::{new_session_id, parse_actions, Model, ModelConfig, OpenAiModel};
 use bodies_model::*;
 use http::*;
 use recording_env::*;
@@ -54,12 +54,47 @@ fn chat_tool_call_body_usage(command: &str, id: &str, prompt_tokens: u64, comple
     .to_string()
 }
 
+fn chat_tool_call_body_cached(
+    command: &str,
+    id: &str,
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    cached_tokens: u64,
+) -> String {
+    json!({
+        "id": "chatcmpl-test",
+        "object": "chat.completion",
+        "model": "test-model",
+        "choices": [{
+            "index": 0,
+            "finish_reason": "tool_calls",
+            "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [{
+                    "id": id,
+                    "type": "function",
+                    "function": {"name": "bash", "arguments": json!({"command": command}).to_string()}
+                }]
+            }
+        }],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+            "prompt_tokens_details": {"cached_tokens": cached_tokens}
+        }
+    })
+    .to_string()
+}
+
 fn model_for(server: &FakeServer, limits: Limits, secret: &str) -> OpenAiModel {
     let config = ModelConfig {
         model: "test-model".to_string(),
         api_base: server.url(),
         api_key: secret.to_string(),
         limits,
+        session_id: "test-session-id".to_string(),
     };
     OpenAiModel::new(config).expect("model")
 }
@@ -104,7 +139,7 @@ fn unknown_tool_body(tool_name: &str, command: &str, id: &str) -> String {
                 }]
             }
         }],
-        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15, "prompt_tokens_details": {"cached_tokens": 4}}
     })
     .to_string()
 }
@@ -443,6 +478,8 @@ fn usage_tokens_are_costed_with_configured_prices() {
     let mut agent = Agent::new(model, env, agent_config(&dir, limits));
     let outcome = agent.run("demo", &base_vars("demo")).expect("run");
     assert_eq!(outcome.cost_usd, 0.00006);
+    assert_eq!(outcome.prompt_tokens, 10);
+    assert_eq!(outcome.cached_tokens, 0, "missing prompt_tokens_details means zero cached tokens");
     let trajectory: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory"),
     )
@@ -534,6 +571,9 @@ fn unknown_tool_call_is_a_format_error_and_ends_repeated_format_error() {
     let outcome = agent.run("demo", &base_vars("demo")).expect("run");
     assert_eq!(outcome.exit_status, "RepeatedFormatError");
     assert_eq!(server.requests().len(), 3);
+    assert_eq!(outcome.prompt_tokens, 30);
+    assert_eq!(outcome.completion_tokens, 15);
+    assert_eq!(outcome.cached_tokens, 12);
     assert!(
         agent.messages().iter().all(|m| m.role != "tool"),
         "an unknown tool never executes"
@@ -558,4 +598,226 @@ fn unknown_tool_call_is_a_format_error_and_ends_repeated_format_error() {
         trajectory["messages"].as_array().unwrap().last().unwrap()["extra"]["exit_status"],
         "RepeatedFormatError"
     );
+}
+
+#[test]
+fn requests_send_session_header_and_reasoning_effort() {
+    let dir = temp_dir("request-settings");
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body("echo 1", "c1")),
+        Reply::ok(chat_tool_call_body(
+            "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\ndone\\n'",
+            "c2",
+        )),
+    ]);
+    let limits = Limits {
+        reasoning_effort: Some("max".to_string()),
+        ..Limits::default()
+    };
+    let model = model_for(&server, limits.clone(), "sk-secret");
+    let env = RecordingEnv::new(vec![
+        completed("1\n"),
+        ExecOutcome::Submitted {
+            submission: "done".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\ndone"),
+        },
+    ]);
+    let mut agent = Agent::new(model, env, agent_config(&dir, limits));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "Submitted");
+    let trajectory: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory"),
+    )
+    .expect("json");
+    assert_eq!(trajectory["info"]["model"]["session_id"], "test-session-id");
+    assert_eq!(trajectory["info"]["agent"]["config"]["limits"]["reasoning_effort"], "max");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert_eq!(request.header("CommandCode-Session-Id"), Some("test-session-id"));
+        assert_eq!(request.body["reasoning_effort"], "max");
+    }
+}
+
+#[test]
+fn session_id_rotates_and_unset_effort_is_omitted() {
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body("echo 1", "c1")),
+        Reply::ok(chat_tool_call_body("echo 2", "c2")),
+    ]);
+    let model = model_for(&server, Limits::default(), "sk-secret");
+    model
+        .query(&[Message::user("one")], None)
+        .expect("first query");
+    model.rotate_session_id();
+    let rotated = model.serialize_info()["session_id"]
+        .as_str()
+        .expect("serialized session id")
+        .to_string();
+    assert_ne!(rotated, "test-session-id");
+    model
+        .query(&[Message::user("two")], None)
+        .expect("second query");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2);
+    let first = requests[0].header("CommandCode-Session-Id").expect("first header");
+    let second = requests[1].header("CommandCode-Session-Id").expect("second header");
+    assert_eq!(first, "test-session-id");
+    assert_ne!(second, first);
+    assert_eq!(second, rotated);
+    assert!(!second.is_empty());
+    for request in &requests {
+        assert!(request.body.get("reasoning_effort").is_none(), "unset effort is absent");
+    }
+    let generated = new_session_id();
+    assert_ne!(generated, new_session_id());
+    assert!(generated.len() <= 256);
+    assert!(generated.bytes().all(|byte| (0x20..=0x7e).contains(&byte)));
+}
+
+#[test]
+fn cached_tokens_are_costed_and_recorded() {
+    let dir = temp_dir("cached-cost");
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body_cached(
+        "submit",
+        "c1",
+        100,
+        10,
+        80,
+    ))]);
+    let limits = Limits {
+        input_cost_per_mtok: Some(1.0),
+        output_cost_per_mtok: Some(2.0),
+        cache_read_cost_per_mtok: Some(0.25),
+        ..Limits::default()
+    };
+    let model = model_for(&server, limits.clone(), "sk-secret");
+    let env = RecordingEnv::new(vec![ExecOutcome::Submitted {
+        submission: "done".to_string(),
+        output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\ndone"),
+    }]);
+    let mut agent = Agent::new(model, env, agent_config(&dir, limits));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "Submitted");
+    assert_eq!(outcome.prompt_tokens, 100);
+    assert_eq!(outcome.completion_tokens, 10);
+    assert_eq!(outcome.cached_tokens, 80);
+    assert!((outcome.cost_usd - 0.00006).abs() < 1e-9, "cost {}", outcome.cost_usd);
+    let usage = rig::message::Usage {
+        prompt_tokens: 100,
+        completion_tokens: 10,
+        cached_tokens: 80,
+    };
+    assert!((usage.cost_usd(Some(1.0), Some(2.0), None) - 0.00012).abs() < 1e-9);
+    assert!((usage.cost_usd(Some(1.0), Some(2.0), Some(0.0)) - 0.00004).abs() < 1e-9);
+    let trajectory: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory"),
+    )
+    .expect("json");
+    assert_eq!(trajectory["info"]["stats"]["prompt_tokens"], 100);
+    assert_eq!(trajectory["info"]["stats"]["completion_tokens"], 10);
+    assert_eq!(trajectory["info"]["stats"]["cached_tokens"], 80);
+    assert_eq!(trajectory["info"]["stats"]["cost_usd"].as_f64(), Some(0.00006));
+    assert_eq!(
+        trajectory["info"]["agent"]["config"]["limits"]["cache_read_cost_per_mtok"].as_f64(),
+        Some(0.25)
+    );
+    let assistant = trajectory["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|message| message["role"] == "assistant")
+        .expect("assistant message");
+    assert_eq!(assistant["extra"]["usage"]["cached_tokens"], 80);
+}
+
+#[test]
+fn cached_token_usage_validation_is_a_format_error() {
+    let cases = [
+        (
+            json!({"prompt_tokens": 10, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": "bad"}}),
+            "usage.prompt_tokens_details.cached_tokens must be a non-negative integer",
+        ),
+        (
+            json!({"prompt_tokens": 10, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": 20}}),
+            "usage.prompt_tokens_details.cached_tokens must not exceed prompt_tokens",
+        ),
+        (
+            json!({"prompt_tokens": 10, "completion_tokens": 5, "prompt_tokens_details": "bad"}),
+            "usage.prompt_tokens_details must be an object",
+        ),
+        (
+            json!({"prompt_tokens": 10, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": -1}}),
+            "usage.prompt_tokens_details.cached_tokens must be a non-negative integer",
+        ),
+        (
+            json!({"prompt_tokens": 10, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": 1.5}}),
+            "usage.prompt_tokens_details.cached_tokens must be a non-negative integer",
+        ),
+    ];
+    for (index, (usage, expected)) in cases.into_iter().enumerate() {
+        let dir = temp_dir(&format!("cached-invalid-{index}"));
+        let server = FakeServer::start(vec![Reply::ok(json!({"usage": usage}).to_string())]);
+        let limits = Limits::default();
+        let model = model_for(&server, limits.clone(), "sk-secret");
+        let env = RecordingEnv::new(Vec::new());
+        let mut config = agent_config(&dir, limits);
+        config.max_consecutive_format_errors = 1;
+        let mut agent = Agent::new(model, env, config);
+        let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+        assert_eq!(outcome.exit_status, "RepeatedFormatError", "case {index}");
+        let content = agent
+            .messages()
+            .iter()
+            .filter_map(|message| message.content.as_deref())
+            .find(|content| content.contains(expected))
+            .unwrap_or("")
+            .to_string();
+        assert!(content.contains(expected), "case {index}: {content}");
+    }
+}
+
+#[test]
+fn null_cached_token_fields_count_as_zero() {
+    let usages = [
+        json!({"prompt_tokens": 10, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": null}}),
+        json!({"prompt_tokens": 10, "completion_tokens": 5, "prompt_tokens_details": null}),
+        json!({"prompt_tokens": 10, "completion_tokens": 5}),
+    ];
+    for (index, usage) in usages.into_iter().enumerate() {
+        let dir = temp_dir(&format!("cached-null-{index}"));
+        let body = json!({
+            "id": "chatcmpl-test",
+            "object": "chat.completion",
+            "model": "test-model",
+            "choices": [{
+                "index": 0,
+                "finish_reason": "tool_calls",
+                "message": {
+                    "role": "assistant",
+                    "content": null,
+                    "tool_calls": [{
+                        "id": "c1",
+                        "type": "function",
+                        "function": {"name": "bash", "arguments": json!({"command": "submit"}).to_string()}
+                    }]
+                }
+            }],
+            "usage": usage
+        })
+        .to_string();
+        let server = FakeServer::start(vec![Reply::ok(body)]);
+        let limits = Limits::default();
+        let model = model_for(&server, limits.clone(), "sk-secret");
+        let env = RecordingEnv::new(vec![ExecOutcome::Submitted {
+            submission: "done".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\ndone"),
+        }]);
+        let mut agent = Agent::new(model, env, agent_config(&dir, limits));
+        let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+        assert_eq!(outcome.exit_status, "Submitted", "case {index}");
+        assert_eq!(outcome.prompt_tokens, 10, "case {index}");
+        assert_eq!(outcome.completion_tokens, 5, "case {index}");
+        assert_eq!(outcome.cached_tokens, 0, "case {index}");
+    }
 }

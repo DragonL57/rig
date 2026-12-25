@@ -19,14 +19,14 @@ fn repl_loop(session: &mut roles::Session, terminal: bool) -> Result<i32> {
     let mut read_error = None;
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
-    let mut line = String::new();
+    let mut bytes = Vec::new();
     loop {
         if terminal {
             print!("rig> ");
             flush_stdout()?;
         }
-        line.clear();
-        match input.read_line(&mut line) {
+        bytes.clear();
+        match input.read_until(b'\n', &mut bytes) {
             Ok(0) => break,
             Ok(_) => {}
             Err(error) => {
@@ -35,9 +35,13 @@ fn repl_loop(session: &mut roles::Session, terminal: bool) -> Result<i32> {
                 break;
             }
         }
-        let trimmed = line.trim();
+        let lossy = String::from_utf8_lossy(&bytes);
+        let trimmed = lossy.trim();
         if trimmed.is_empty() {
             continue;
+        }
+        if std::str::from_utf8(&bytes).is_err() {
+            eprintln!("rig: input contained invalid UTF-8; invalid bytes replaced");
         }
         if trimmed.starts_with('/') {
             if !handle_slash_command(trimmed, session) {
@@ -88,6 +92,8 @@ fn run_turn(session: &mut roles::Session, task: &str, terminal: bool) -> Result<
                 &outcome.submission,
                 outcome.steps,
                 outcome.cost_usd,
+                outcome.prompt_tokens,
+                outcome.cached_tokens,
                 Some(session.trajectory_path()),
             );
             Ok(outcome.exit_status == "Submitted")
@@ -104,6 +110,8 @@ pub fn print_outcome(
     submission: &str,
     steps: u32,
     cost_usd: f64,
+    prompt_tokens: u64,
+    cached_tokens: u64,
     trajectory: Option<&Path>,
 ) {
     println!("exit: {exit_status}");
@@ -113,9 +121,18 @@ pub fn print_outcome(
     }
     println!("steps: {steps}");
     println!("cost_usd: {cost_usd:.6}");
+    print_cache_hit(prompt_tokens, cached_tokens);
     if let Some(path) = trajectory {
         println!("trajectory: {}", path.display());
     }
+}
+
+pub fn print_cache_hit(prompt_tokens: u64, cached_tokens: u64) {
+    if prompt_tokens == 0 {
+        return;
+    }
+    let percent = cached_tokens as f64 / prompt_tokens as f64 * 100.0;
+    println!("cache_hit: {percent:.1}% ({cached_tokens}/{prompt_tokens} prompt tokens)");
 }
 
 fn flush_stdout() -> Result<()> {
