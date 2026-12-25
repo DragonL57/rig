@@ -7,7 +7,7 @@ Notes for rig's native harness: open gaps, out-of-scope v1 items, sensitive path
 
 ## Open gaps and out-of-scope v1 items
 
-V1 does not include sandbox or container isolation, network policy, MCP tools, browser or web search tools, UI skills, context compaction beyond observation truncation, a workspace manager, remote git operations, tool-layer enforcement of read-only reviewer roles, or Windows.
+Rig does not include sandbox or container isolation, network policy, MCP tools, browser or web search tools, UI skills, a workspace manager, remote git operations, tool-layer enforcement of read-only reviewer roles, scheduled or RPC subagents, persistent subagent memory, a manual compaction command, or Windows. Context compaction and native in-process subagents (`Agent`, `get_subagent_result`, `steer_subagent`) are implemented; see `docs/knowledge.md` for settings and stores.
 
 ## Sensitive paths
 

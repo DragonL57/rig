@@ -4,7 +4,7 @@ pub fn fixture_harness(root: &Path) -> PathBuf {
     let home = root.join("harness");
     write_fixture_file(
         &home.join("contract.md"),
-        "---\nversion: 1\n---\n# Rig contract\n\nWork in {{RIG_HOME}} with one bash tool.\n\n## Git hygiene\n\nKeep changes local.\n",
+        "---\nversion: 1\n---\n# Rig contract\n\nWork in {{RIG_HOME}}.\n\n## Git hygiene\n\nKeep changes local.\n",
     );
     write_fixture_file(
         &home.join("templates").join("task.md"),
@@ -21,6 +21,10 @@ pub fn fixture_harness(root: &Path) -> PathBuf {
     write_fixture_file(
         &home.join("agents").join("model-pinned.md"),
         "---\nversion: 1\ndescription: Pinned role\nmodel: pinned-model\n---\nYou are pinned.\n",
+    );
+    write_fixture_file(
+        &home.join("agents").join("delegator.md"),
+        "---\nversion: 1\ndescription: Delegator role\nallowed_subagents: all\nmax_turns: 5\n---\nYou are the delegator.\n",
     );
     write_fixture_file(
         &home.join("skills").join("foo").join("SKILL.md"),

@@ -2,7 +2,7 @@
 
 A harness is the software around a language model that turns model output into work. HARNESS-DB defines the harness as "the software between a language model and a task environment that assembles the model's input, runs the actions it chooses, and decides whether to continue" ([HARNESS-DB](https://github.com/harness-db/harness-db)). LangChain states the same idea as `Agent = Model + Harness` and adds "If you're not the model, you're the harness" ([LangChain](https://www.langchain.com/blog/the-anatomy-of-an-agent-harness), March 2026).
 
-This document records the external sources rig v1 is designed against, maps rig's modules to their layer names, and lists the accepted and rejected harness decisions. The source code and current behavior live in [design.md](design.md).
+This document records the external sources rig is designed against, maps rig's modules to their layer names, and lists the accepted and rejected harness decisions. The source code and current behavior live in [design.md](design.md).
 
 ## Sources and scope
 
@@ -33,14 +33,14 @@ The nine layers as HARNESS-DB names them, with their dimensions and field-weight
 
 Rig maps to these layers as follows. The mapping is our application of the taxonomy. HARNESS-DB has no coded entry for rig, so the mapping carries no HARNESS-DB evidence cells.
 
-- A. Context assembly: `harness::contract` and role front matter build the system prompt; `harness::task_template` plus render variables build the user prompt; `model::format_observation_messages` builds each observation message (`src/harness.rs`, `src/model.rs`).
-- B. Tool interface: one `bash` function tool with a required string `command`; OpenAI-compatible tool calls are parsed in `model::parse_actions` (`src/model.rs`).
-- C. Control loop: linear message list and single-threaded loop in `src/agent.rs`; run-graph enforcement in `src/workflow.rs`.
-- D. Memory and state: trajectory JSON with every message, ledger, observation store, task files, and harness assets (`src/agent.rs`, `src/workflow.rs`, `src/observe.rs`).
-- E. Verification and repair: plan `Done when:` gate in `workflow::check_plan`, workflow `review` and `verify` phases, format-error retry and model HTTP retry policy, no rollback mechanism.
-- F. Budget and termination: `Limits` in `src/config.rs` plus step, wall-time, cost, and format-error caps in `src/agent.rs`.
-- G. Sandbox and environment: `LocalEnvironment` runs `/bin/sh -c` in the project cwd with the owner's shell privileges, output caps, and process-group kill on timeout (`src/env.rs`). No sandbox or network policy exists in v1.
-- H. Observability and governance: `TrajectoryWriter` writes `trajectory.json` every step and offloads large output under `outputs/`; ledger marks, observations, and `rig` CLI validation cover governance (`src/agent.rs`, `src/workflow.rs`, `src/observe.rs`).
+- A. Context assembly: `harness::contract` and role front matter build the system prompt; `harness::task_template` plus render variables build the user prompt; `compact::project_messages` builds the compacted history; `model::format_observation_messages` builds each observation message (`src/harness.rs`, `src/compact.rs`, `src/model.rs`).
+- B. Tool interface: `bash` plus the subagent tools `Agent`, `get_subagent_result`, and `steer_subagent`, all driven by one `ToolSpec` table and a `ToolSet`; OpenAI-compatible tool calls are parsed in `model::parse_actions` (`src/model.rs`).
+- C. Control loop: linear message list and single-threaded loop in `src/agent.rs`; in-process subagent manager with a fixed worker pool in `src/subagent.rs`; run-graph enforcement in `src/workflow.rs`.
+- D. Memory and state: trajectory JSON with every message and compaction records, subagent trajectories and results, ledger, observation store, task files, and harness assets (`src/agent.rs`, `src/subagent.rs`, `src/workflow.rs`, `src/observe.rs`).
+- E. Verification and repair: plan `Done when:` gate in `workflow::check_plan`, workflow `review` and `verify` phases, format-error retry, model HTTP retry policy, compaction failure path, no rollback mechanism.
+- F. Budget and termination: `Limits` in `src/config.rs` plus step, wall-time, cost, format-error, subagent depth, and subagent worker caps in `src/agent.rs` and `src/subagent.rs`.
+- G. Sandbox and environment: `LocalEnvironment` runs `/bin/sh -c` in the project cwd with the owner's shell privileges, output caps, and process-group kill on timeout (`src/env.rs`). Subagents share the parent working directory and shared checkout. No sandbox or network policy exists.
+- H. Observability and governance: `TrajectoryWriter` writes `trajectory.json` (`rig-1.1`) every step and offloads large output under `outputs/`; subagent files live under `subagents/<agent-id>/`; ledger marks, observations, and `rig` CLI validation cover governance (`src/agent.rs`, `src/subagent.rs`, `src/workflow.rs`, `src/observe.rs`).
 - M. Meta: `Cargo.toml` and `Cargo.lock` pin dependencies; `rust-toolchain.toml` pins Rust 1.101.0; the crate is unpublished (`publish = false`) and MIT licensed.
 
 ## LangChain: anatomy of an agent harness
@@ -52,10 +52,10 @@ The article lists five harness components:
 | Component | Source wording and summary | Rig v1 |
 |---|---|---|
 | System prompts | Starting instructions injected at agent start | `harness/contract.md` plus role body in `src/roles.rs`; task template in `src/agent.rs` |
-| Tools, skills, MCPs and descriptions | Callable tools and their descriptions; skills with progressive disclosure | One `bash` tool in `src/model.rs`; skills under `harness/skills/`; MCP out of scope |
+| Tools, skills, MCPs and descriptions | Callable tools and their descriptions; skills with progressive disclosure | `bash` plus `Agent`, `get_subagent_result`, and `steer_subagent` from one `ToolSpec` table in `src/model.rs`; skills under `harness/skills/`; MCP out of scope |
 | Bundled infrastructure | Filesystem, sandbox, browser | Project filesystem via `/bin/sh -c` in `src/env.rs`; no sandbox or browser |
-| Orchestration logic | Subagent spawning, handoffs, model routing | `rig role <name>` in `src/roles.rs`; workflow ledger in `src/workflow.rs`; no automatic model routing |
-| Hooks and middleware | Deterministic steps such as compaction, continuation, lint checks | Format-error feedback, HTTP retry, and output offloading in `src/model.rs` and `src/agent.rs`; compaction and continuation are out of scope |
+| Orchestration logic | Subagent spawning, handoffs, model routing | Native in-process `SubagentManager` in `src/subagent.rs` with foreground and background children; `rig role <name>` in `src/roles.rs`; workflow ledger in `src/workflow.rs`; no automatic model routing |
+| Hooks and middleware | Deterministic steps such as compaction, continuation, lint checks | Automatic compaction in `src/compact.rs` and `src/agent.rs`; format-error feedback, HTTP retry, and output offloading in `src/model.rs` and `src/agent.rs`; continuation is out of scope |
 
 The article then derives six primitives from work a model cannot do out of the box:
 
@@ -63,7 +63,7 @@ The article then derives six primitives from work a model cannot do out of the b
 2. **Bash and code as a general-purpose tool.** The ReAct pattern reasons, acts through a tool call, observes the result, and repeats; bash lets the model solve problems by writing and executing code (LangChain, same URL). Rig implements this with one `bash` tool, one command string per call, and a linear message list.
 3. **Sandboxes and tools to execute and verify work.** Sandboxes isolate agent-generated code and let a harness create environments on demand across many tasks; default tooling such as test runners, logs, screenshots, and browsers enables self-verification loops (LangChain, same URL). Rig runs commands on the host without sandbox isolation and has no browser tool; verification relies on project commands and the workflow gates.
 4. **Memory and search for continual learning.** Harnesses inject a memory file such as `AGENTS.md` into context on start, and web search or MCP tools supply knowledge past the model cutoff (LangChain, same URL). Rig injects `harness/contract.md` and the role body on start and persists observations, ledger marks, and task files; web search and MCP tools are out of scope.
-5. **Battling context rot.** Compaction summarizes a near-full window, tool-call offloading moves large outputs to the filesystem while keeping head and tail in context, and skills use progressive disclosure to avoid loading every tool description at start (LangChain, same URL). Rig offloads large output to `outputs/` and keeps 10,000 bytes in the observation message; compaction and progressive skill loading are out of scope for v1 (`src/agent.rs` has no compaction path).
+5. **Battling context rot.** Compaction summarizes a near-full window, tool-call offloading moves large outputs to the filesystem while keeping head and tail in context, and skills use progressive disclosure to avoid loading every tool description at start (LangChain, same URL). Rig offloads large output to `outputs/` and keeps 10,000 bytes in the observation message, and compacts automatically when the estimated context exceeds the window minus the reserve (`src/compact.rs`, `src/agent.rs`); progressive skill loading is out of scope.
 6. **Long-horizon autonomous execution.** Durable state, planning, observation, and verification compound across context windows; Ralph loops intercept an exit and reinject the prompt in a clean context window (LangChain, same URL). Rig persists state to disk across runs and has no loop-continuation hook.
 
 ## Anthropic: effective harnesses for long-running agents
@@ -77,7 +77,7 @@ Anthropic describes the long-running problem: an agent works in discrete session
 | Progress file and descriptive git history | Coding agents write summaries to a progress file (`claude-progress.txt`) and commit with descriptive messages so the next session can read state and recover working code (Anthropic, URL above) | Partial. Rig handoff artifacts are the task file, `.rig/runs/<utc>-<run-id>/trajectory.json`, offloaded `outputs/`, `.rig/ledger.jsonl`, and `observations/`. Rig does not write commit messages or commits; the workflow `commit` phase is a mark. |
 | `init.sh` | The initializer writes an `init.sh` script that starts the development server so each session can reproduce the run setup (Anthropic, URL above) | Deferred. Rig has no `init.sh` convention; the model runs project commands through bash, and the plan `Done when:` command is the checked gate. |
 | Self-verification | Agents must test end to end and only mark a feature passing after verification; in the demo, browser automation through Puppeteer MCP caught bugs that code inspection missed (Anthropic, URL above) | Partial. Harness playbooks and roles instruct verification; `workflow::check_plan` requires a concrete `Done when:` command and workflow phases add `review` and `verify`. Browser verification is out of scope in v1. |
-| Handoff across context windows | The progress file, git history, feature list, and structured updates let the next session get up to speed instead of guessing (Anthropic, URL above) | Covered by files. Each `rig run` or `rig role` starts a new context from contract, role body, task template, and brief; persisted task, trajectory, ledger, and observation files carry state across process windows. Compaction inside a single run is out of scope. |
+| Handoff across context windows | The progress file, git history, feature list, and structured updates let the next session get up to speed instead of guessing (Anthropic, URL above) | Covered by files and compaction. Each `rig run` or `rig role` starts a new context from contract, role body, task template, and brief; persisted task, trajectory, ledger, and observation files carry state across process windows, and automatic compaction keeps a single long run inside the window (`src/compact.rs`). |
 
 ## CAR split: control, agency, runtime
 
@@ -85,9 +85,9 @@ The Awesome Harness Engineering Foundations list cites "Harness Engineering for 
 
 | CAR layer | What it decides or does | Rig modules and files |
 |---|---|---|
-| Control | What the model sees, when to query, what to run, when to stop, and which workflow move is legal | `src/config.rs` limits and credentials; `src/harness.rs` contract and roles; `src/render.rs` template variables; `src/message.rs` records; `src/agent.rs` loop; `src/model.rs` request, retry, and action parsing; `src/workflow.rs` run graph; `src/roles.rs` wiring; `src/cli.rs` dispatch; `src/error.rs` error types and exit codes |
-| Agency | The action surface the model can invoke and the actors that carry a task | The `bash` tool schema and `parse_actions` in `src/model.rs`; role definitions in `harness/agents/` run by `src/roles.rs`; playbooks in `harness/playbooks/` and skills in `harness/skills/` |
-| Runtime | Where commands execute and where state persists | `src/env.rs` (`LocalEnvironment`, `/bin/sh -c`, timeout kill, output cap); `TrajectoryWriter` in `src/agent.rs` (`.rig/runs/`, `outputs/`); ledger writes in `src/workflow.rs` (`.rig/ledger.jsonl`); observation store in `src/observe.rs` (`observations/`); task files in `backlog/tasks/` owned by the Backlog CLI and read by `src/workflow.rs` |
+| Control | What the model sees, when to query, what to run, when to stop, and which workflow move is legal | `src/config.rs` limits and credentials; `src/harness.rs` contract and roles; `src/render.rs` template variables; `src/message.rs` records; `src/agent.rs` loop; `src/compact.rs` compaction planning; `src/model.rs` request, retry, and action parsing; `src/workflow.rs` run graph; `src/roles.rs` wiring; `src/cli.rs` dispatch; `src/error.rs` error types and exit codes |
+| Agency | The action surface the model can invoke and the actors that carry a task | The `bash` and subagent tool schemas and `parse_actions` in `src/model.rs`; `SubagentManager` in `src/subagent.rs`; role definitions in `harness/agents/` run by `src/roles.rs`; playbooks in `harness/playbooks/` and skills in `harness/skills/` |
+| Runtime | Where commands execute and where state persists | `src/env.rs` (`LocalEnvironment`, `/bin/sh -c`, timeout kill, output cap); `TrajectoryWriter` in `src/agent.rs` (`.rig/runs/`, `outputs/`); subagent files under `subagents/<agent-id>/`; ledger writes in `src/workflow.rs` (`.rig/ledger.jsonl`); observation store in `src/observe.rs` (`observations/`); task files in `backlog/tasks/` owned by the Backlog CLI and read by `src/workflow.rs` |
 
 ```mermaid
 flowchart LR
@@ -96,17 +96,18 @@ flowchart LR
     roles["roles.rs wiring"]
     cfg["config.rs limits and key"]
     assets["harness.rs and harness assets"]
-    loop["agent.rs loop and limits"]
+    loop["agent.rs loop, limits, compaction"]
     api["model.rs HTTP call and action parser"]
     wf["workflow.rs run graph"]
   end
   subgraph Agency["Agency"]
-    tool["bash tool schema, one command"]
+    tool["bash and subagent tool schemas"]
     actors["role actors in harness/agents"]
     skills["skills and playbooks"]
   end
   subgraph Runtime["Runtime"]
     shell["env.rs LocalEnvironment /bin/sh -c"]
+    subs["subagent.rs worker pool"]
     obs["observe.rs observation store"]
     files["ledger.jsonl, loops/, runs/, outputs/, observations/, backlog/tasks/"]
   end
@@ -121,6 +122,7 @@ flowchart LR
   roles --> assets
   loop --> api
   loop --> shell
+  loop --> subs
   loop --> cfg
   api --> cfg
   shell --> cfg
@@ -131,28 +133,30 @@ Arrows are module dependencies from [design.md](design.md); the Agency and Runti
 
 ## Harness decisions
 
-The accepted decisions are recorded as Backlog decisions `decision-1` through `decision-4` under `backlog/decisions/`.
+The accepted decisions are recorded as Backlog decisions `decision-1` through `decision-6` under `backlog/decisions/`.
 
 | Decision | Choice | Reason or source |
 |---|---|---|
 | Native harness | Native Rust CLI owns the loop, model adapter, bash environment, role runner, workflow ledger, observation store, and harness asset home | Rejected pi rendering and the Python mini-swe-agent runtime; `decision-1`; TASK-1 plan |
-| Tool surface | One `bash` tool on the mini-swe-agent design: linear message list, independent subprocess actions, exception-driven exit flow, trajectory saved every step | One general-purpose tool covers commands without building a tool per action (LangChain, https://www.langchain.com/blog/the-anatomy-of-an-agent-harness); TASK-1 plan |
+| Tool surface | `bash` plus native `Agent`, `get_subagent_result`, and `steer_subagent` from one `ToolSpec` table; linear message list, independent subprocess actions, exception-driven exit flow, trajectory saved every step | One general-purpose tool covers commands without building a tool per action (LangChain, https://www.langchain.com/blog/the-anatomy-of-an-agent-harness); native subagents add in-process delegation (`decision-6`) |
+| Context compaction | Automatic threshold compaction in `src/compact.rs` with structured `compaction-1` summaries, raw messages kept in the trajectory, `rig-1.1` additive records | LangChain context-rot primitive (https://www.langchain.com/blog/the-anatomy-of-an-agent-harness); `decision-5` |
 | Model transport | Synchronous HTTP through ureq with rustls certificate verification; request and body read caps; bounded retries | The loop is synchronous and has no measured concurrency need; TASK-1 plan |
 | Trust boundary | Model commands run with the owner's shell privileges in the project cwd | Local-shell trust recorded in `decision-2`; matches mini-swe-agent execution model cited by HARNESS-DB (`docs/faq.md@a83fcae` in the HARNESS-DB example cell, https://github.com/harness-db/harness-db) |
 | Ledger | Per-project `.rig/ledger.jsonl` with `schema: 1`, exclusive `flock` around read-validate-append, `RIG_LEDGER` override | A host-global XDG ledger hides the audit trail from the project; `decision-3` |
-| Versioned records | Ledger `schema: 1`, trajectory `trajectory_format: "rig-1.0"`, observation TOML `version = 1`, harness asset front matter `version: 1` | Loaders reject unknown or missing versions; `decision-3`; `src/harness.rs`, `src/observe.rs`, `src/workflow.rs` |
+| Versioned records | Ledger `schema: 1`, trajectory `trajectory_format: "rig-1.1"`, observation TOML `version = 1`, harness asset front matter `version: 1` | Loaders reject unknown or missing versions; `decision-3`, `decision-5`; `src/harness.rs`, `src/observe.rs`, `src/workflow.rs` |
 | Observation store | `observations/` with TOML header, `observations/local/` untracked, due threshold 10 open entries or 14 days, archive moves | `src/observe.rs`; TASK-1 plan |
 | At-rest data | Conversation data, observations, and trajectories stay unencrypted on the single-owner local host; retention and deletion paths are documented | `decision-4`; TASK-1 plan |
 | Rejected alternatives | pi rendering; Python mini-swe-agent shell-out; async HTTP stack; host-global XDG ledger; chrono for timestamps (`RUSTSEC-2026-0543` unmaintained, replaced by time 0.3.55); more than one owner for limits | TASK-1 plan; `docs/design.md` carries the detailed rejection reasons |
 
-Out of scope for rig v1, from the TASK-1 plan:
+Out of scope for rig:
 
 - Sandbox or container isolation and network policy.
 - MCP tools and browser or web search tools.
 - UI skills (`apple-design`, `browser-sessions`).
-- Context compaction and continuation hooks.
+- Loop continuation hooks (Ralph-style reinjection).
+- Scheduled subagents, workflow scripting, `@agent` mentions, cross-extension RPC, UI views, persistent subagent memory, and worktree or container isolation for subagents.
 - The workspace manager; `tools/state.py` and `tools/workspace.py` are not ported, and worktrees use plain git.
 - Remote git operations and tool-layer read-only enforcement for reviewer roles.
 - Windows support.
 
-Out-of-scope and deferred items are labeled as such: the LangChain compaction, Ralph continuation, sandbox isolation, MCP, web search, and progressive skill loading items are out of scope for rig v1, and the Anthropic feature list with `passes`, `init.sh`, and browser verification are deferred. Only the CAR paper's detailed definitions are UNVERIFIED from the Awesome Harness Engineering list entry alone; the CAR mapping is our organizing frame. Current rig behavior is in [design.md](design.md).
+Out-of-scope and deferred items are labeled as such: the Ralph continuation, sandbox isolation, MCP, web search, and progressive skill loading items are out of scope, and the Anthropic feature list with `passes`, `init.sh`, and browser verification are deferred. Context compaction and native subagents are implemented (`decision-5`, `decision-6`). Only the CAR paper's detailed definitions are UNVERIFIED from the Awesome Harness Engineering list entry alone; the CAR mapping is our organizing frame. Current rig behavior is in [design.md](design.md).

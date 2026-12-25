@@ -14,6 +14,11 @@ pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 4_194_304;
 pub const DEFAULT_RETRIES: u32 = 3;
 pub const DEFAULT_RETRY_BASE_MS: u64 = 1000;
 pub const DEFAULT_KEEP_RUNS: usize = 20;
+pub const DEFAULT_CONTEXT_WINDOW_TOKENS: u64 = 200_000;
+pub const DEFAULT_COMPACT_RESERVE_TOKENS: u64 = 16_384;
+pub const DEFAULT_COMPACT_KEEP_TOKENS: u64 = 20_000;
+pub const DEFAULT_MAX_SUBAGENTS: usize = 8;
+pub const DEFAULT_SUBAGENT_DEPTH: u32 = 2;
 
 /// Every limit the run obeys. Config::load is its single owner.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,6 +35,12 @@ pub struct Limits {
     pub input_cost_per_mtok: Option<f64>,
     pub output_cost_per_mtok: Option<f64>,
     pub keep_runs: usize,
+    pub context_window_tokens: u64,
+    pub compact_reserve_tokens: u64,
+    pub compact_keep_tokens: u64,
+    pub compact_model: Option<String>,
+    pub max_subagents: usize,
+    pub subagent_depth: u32,
 }
 
 impl Default for Limits {
@@ -47,6 +58,12 @@ impl Default for Limits {
             input_cost_per_mtok: None,
             output_cost_per_mtok: None,
             keep_runs: DEFAULT_KEEP_RUNS,
+            context_window_tokens: DEFAULT_CONTEXT_WINDOW_TOKENS,
+            compact_reserve_tokens: DEFAULT_COMPACT_RESERVE_TOKENS,
+            compact_keep_tokens: DEFAULT_COMPACT_KEEP_TOKENS,
+            compact_model: None,
+            max_subagents: DEFAULT_MAX_SUBAGENTS,
+            subagent_depth: DEFAULT_SUBAGENT_DEPTH,
         }
     }
 }
@@ -185,6 +202,41 @@ impl Config {
         }
         if let Some(v) = env_u64(env, "RIG_KEEP_RUNS")? {
             limits.keep_runs = usize::try_from(v).map_err(|_| RigError::Config("RIG_KEEP_RUNS is too large".into()))?;
+        }
+        if let Some(v) = env_u64(env, "RIG_CONTEXT_WINDOW_TOKENS")? {
+            limits.context_window_tokens = v;
+        }
+        if let Some(v) = env_u64(env, "RIG_COMPACT_RESERVE_TOKENS")? {
+            limits.compact_reserve_tokens = v;
+        }
+        if let Some(v) = env_u64(env, "RIG_COMPACT_KEEP_TOKENS")? {
+            limits.compact_keep_tokens = v;
+        }
+        limits.compact_model = env_string(env, "RIG_COMPACT_MODEL");
+        if let Some(v) = env_u64(env, "RIG_MAX_SUBAGENTS")? {
+            if !(1..=32).contains(&v) {
+                return Err(RigError::Config(format!("RIG_MAX_SUBAGENTS must be between 1 and 32, got {v}")));
+            }
+            limits.max_subagents = usize::try_from(v).map_err(|_| RigError::Config("RIG_MAX_SUBAGENTS is too large".into()))?;
+        }
+        if let Some(v) = env_u64(env, "RIG_SUBAGENT_DEPTH")? {
+            if !(1..=32).contains(&v) {
+                return Err(RigError::Config(format!("RIG_SUBAGENT_DEPTH must be between 1 and 32, got {v}")));
+            }
+            limits.subagent_depth = u32::try_from(v).map_err(|_| RigError::Config("RIG_SUBAGENT_DEPTH is too large".into()))?;
+        }
+        if limits.context_window_tokens > 0 {
+            if limits.compact_keep_tokens == 0 {
+                return Err(RigError::Config(
+                    "RIG_COMPACT_KEEP_TOKENS must be above 0 when RIG_CONTEXT_WINDOW_TOKENS is enabled".into(),
+                ));
+            }
+            if limits.context_window_tokens <= limits.compact_reserve_tokens.saturating_add(limits.compact_keep_tokens) {
+                return Err(RigError::Config(format!(
+                    "RIG_CONTEXT_WINDOW_TOKENS must be greater than RIG_COMPACT_RESERVE_TOKENS + RIG_COMPACT_KEEP_TOKENS, got window {} reserve {} keep {}; set RIG_CONTEXT_WINDOW_TOKENS=0 to disable compaction",
+                    limits.context_window_tokens, limits.compact_reserve_tokens, limits.compact_keep_tokens
+                )));
+            }
         }
         limits.input_cost_per_mtok = env_f64(env, "RIG_INPUT_COST_PER_MTOK")?;
         limits.output_cost_per_mtok = env_f64(env, "RIG_OUTPUT_COST_PER_MTOK")?;

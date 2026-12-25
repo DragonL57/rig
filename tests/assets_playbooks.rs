@@ -115,6 +115,22 @@ fn every_playbook_passes_asset_check_and_has_a_unique_non_empty_body() {
 
     let prune = texts.get("prune.md").expect("prune.md checked");
     assert!(!prune.contains("state.py"), "prune.md must not reference the pi-only state tool");
+
+    let parallel = texts.get("parallel.md").expect("parallel.md checked");
+    assert!(parallel.contains("Agent"), "parallel.md must name the native Agent tool");
+    assert!(parallel.contains("RIG_MAX_SUBAGENTS"), "parallel.md must name the subagent cap");
+    assert!(!parallel.contains("one bash tool"), "parallel.md must not claim one bash tool");
+    assert!(!parallel.contains("no queued launcher"), "parallel.md must not claim there is no queue");
+    for (name, text) in &texts {
+        assert!(
+            !text.contains("one bash tool"),
+            "{name}: must not claim the agent has one bash tool"
+        );
+        assert!(
+            !text.contains("Parallel recon roles are out of scope"),
+            "{name}: must not claim parallel recon roles are out of scope"
+        );
+    }
 }
 
 #[test]

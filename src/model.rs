@@ -5,12 +5,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc2822;
 use time::OffsetDateTime;
+
 use crate::config::Limits;
 use crate::error::{RigError, Result};
-use crate::message::{Action, EnvOutput, Message, ToolCall, Usage};
+use crate::message::{
+    redact_json, Action, ActionKind, AgentRequest, EnvOutput, GetSubagentResultRequest, Message,
+    ObservationDetail, SteerSubagentRequest, ToolCall, ToolSet, Usage, TOOL_AGENT, TOOL_BASH,
+    TOOL_GET_RESULT, TOOL_STEER,
+};
 use crate::render::render;
 
-pub const FORMAT_ERROR_TEMPLATE: &str = "Tool call error:\n\n<error>\n{{error}}\n</error>\n\nEvery response must call the bash tool with one command argument. To finish, issue `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT` as the only command.";
 
 pub const OFFLOAD_THRESHOLD_BYTES: usize = 10_000;
 
@@ -54,9 +58,23 @@ pub enum QueryResult {
     FormatError(Message),
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct SummaryCompletion {
+    pub text: String,
+    pub usage: Usage,
+    pub cost_usd: f64,
+}
+
 pub trait Model: Send + Sync {
     fn query(&self, messages: &[Message], remaining: Option<Duration>) -> Result<QueryResult>;
-    fn format_observation_messages(&self, assistant: &Message, outputs: &[EnvOutput]) -> Vec<Message>;
+    fn summarize(
+        &self,
+        model_override: Option<&str>,
+        system: &str,
+        user: &str,
+        remaining: Option<Duration>,
+    ) -> Result<SummaryCompletion>;
+    fn format_observation_messages(&self, actions: &[Action], outputs: &[EnvOutput]) -> Vec<Message>;
     fn redact(&self, text: &str) -> String;
     fn serialize_info(&self) -> Value;
 }
@@ -75,43 +93,244 @@ pub fn redact_secret(text: &str, secret: Option<&str>) -> String {
     }
 }
 
-fn parse_one_action(tool_call: &ToolCall) -> std::result::Result<Action, String> {
-    let mut error = String::new();
-    if tool_call.function.name != "bash" {
-        error.push_str(&format!("Unknown tool '{}'.", tool_call.function.name));
-    }
-    let parsed = serde_json::from_str::<Value>(&tool_call.function.arguments);
-    if let Err(parse_error) = &parsed {
-        error.push_str(&format!("Error parsing tool call arguments: {parse_error}."));
-    }
-    let mut command = None;
-    match &parsed {
-        Ok(Value::Object(map)) => match map.get("command") {
-            Some(Value::String(value)) if !value.is_empty() => command = Some(value.clone()),
-            Some(Value::String(_)) => {
-                error.push_str("Bash tool call 'command' must be a non-empty string.")
+fn bash_parameters() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "command": {
+                "type": "string",
+                "description": "The bash command to execute"
             }
-            Some(_) => error.push_str("Bash tool call 'command' must be a string."),
-            None => error.push_str("Missing 'command' argument in bash tool call."),
         },
-        Ok(_) => error.push_str("Tool call arguments must be a JSON object."),
-        Err(_) => {}
+        "required": ["command"],
+        "additionalProperties": false
+    })
+}
+
+fn agent_parameters() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "prompt": {"type": "string", "description": "The task prompt for the subagent"},
+            "description": {"type": "string", "description": "A short description of the work"},
+            "subagent_type": {"type": "string", "description": "The role name to run"},
+            "name": {"type": "string", "description": "Optional unique name for the subagent"},
+            "model": {"type": "string", "description": "Optional model override"},
+            "max_turns": {"type": "integer", "minimum": 1, "description": "Optional turn limit for the child"},
+            "run_in_background": {"type": "boolean", "default": true, "description": "Run without waiting inline"},
+            "resume": {"type": "string", "description": "Finished agent id or name to resume"},
+            "inherit_context": {"type": "boolean", "default": false, "description": "Seed the child with projected parent context"}
+        },
+        "required": ["prompt", "description", "subagent_type"],
+        "additionalProperties": false
+    })
+}
+
+fn get_result_parameters() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "agent_id": {"type": "string", "description": "Agent id or name"},
+            "wait": {"type": "boolean", "default": false, "description": "Wait for the subagent to finish"},
+            "verbose": {"type": "boolean", "default": false, "description": "Include the subagent's messages"}
+        },
+        "required": ["agent_id"],
+        "additionalProperties": false
+    })
+}
+
+fn steer_parameters() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "agent_id": {"type": "string", "description": "Agent id or name"},
+            "message": {"type": "string", "description": "Steering message to queue"}
+        },
+        "required": ["agent_id", "message"],
+        "additionalProperties": false
+    })
+}
+
+fn parse_bash_arguments(value: &Value) -> std::result::Result<ActionKind, String> {
+    let map = value
+        .as_object()
+        .ok_or_else(|| "Tool call arguments must be a JSON object.".to_string())?;
+    if let Some(extra) = map.keys().find(|key| key.as_str() != "command") {
+        return Err(format!("Unknown argument '{extra}' in bash tool call."));
     }
-    if !error.is_empty() {
-        return Err(error.trim().to_string());
-    }
-    match command {
-        Some(command) => Ok(Action {
-            command,
-            tool_call_id: Some(tool_call.id.clone()),
-        }),
+    match map.get("command") {
+        Some(Value::String(command)) if !command.is_empty() => {
+            Ok(ActionKind::Bash { command: command.clone() })
+        }
+        Some(Value::String(_)) => {
+            Err("Bash tool call 'command' must be a non-empty string.".to_string())
+        }
+        Some(_) => Err("Bash tool call 'command' must be a string.".to_string()),
         None => Err("Missing 'command' argument in bash tool call.".to_string()),
     }
+}
+
+fn parse_arguments<T: serde::de::DeserializeOwned>(
+    value: &Value,
+    tool: &str,
+) -> std::result::Result<T, String> {
+    serde_json::from_value(value.clone())
+        .map_err(|error| format!("Invalid arguments for tool '{tool}': {error}."))
+}
+
+fn parse_agent_arguments(value: &Value) -> std::result::Result<ActionKind, String> {
+    let request: AgentRequest = parse_arguments(value, TOOL_AGENT)?;
+    for (name, text) in [
+        ("prompt", &request.prompt),
+        ("description", &request.description),
+        ("subagent_type", &request.subagent_type),
+    ] {
+        if text.is_empty() {
+            return Err(format!("Agent tool call '{name}' must be a non-empty string."));
+        }
+    }
+    for (name, text) in [
+        ("name", &request.name),
+        ("model", &request.model),
+        ("resume", &request.resume),
+    ] {
+        if let Some(text) = text {
+            if text.is_empty() {
+                return Err(format!(
+                    "Agent tool call '{name}' must be a non-empty string when provided."
+                ));
+            }
+        }
+    }
+    if request.max_turns == Some(0) {
+        return Err("Agent tool call 'max_turns' must be at least 1.".to_string());
+    }
+    Ok(ActionKind::Agent(request))
+}
+
+fn parse_get_arguments(value: &Value) -> std::result::Result<ActionKind, String> {
+    let request: GetSubagentResultRequest = parse_arguments(value, TOOL_GET_RESULT)?;
+    if request.agent_id.is_empty() {
+        return Err("get_subagent_result tool call 'agent_id' must be a non-empty string.".to_string());
+    }
+    Ok(ActionKind::GetSubagentResult(request))
+}
+
+fn parse_steer_arguments(value: &Value) -> std::result::Result<ActionKind, String> {
+    let request: SteerSubagentRequest = parse_arguments(value, TOOL_STEER)?;
+    if request.agent_id.is_empty() {
+        return Err("steer_subagent tool call 'agent_id' must be a non-empty string.".to_string());
+    }
+    if request.message.is_empty() {
+        return Err("steer_subagent tool call 'message' must be a non-empty string.".to_string());
+    }
+    Ok(ActionKind::SteerSubagent(request))
+}
+
+struct ToolSpec {
+    name: &'static str,
+    description: &'static str,
+    parameters: fn() -> Value,
+    requires_subagents: bool,
+    parse: fn(&Value) -> std::result::Result<ActionKind, String>,
+}
+
+impl ToolSpec {
+    fn allowed(&self, allowed: &ToolSet) -> bool {
+        !self.requires_subagents || allowed.subagents
+    }
+
+    fn schema(&self) -> Value {
+        json!({
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": (self.parameters)()
+            }
+        })
+    }
+
+    fn parse_kind(&self, arguments: &Value) -> std::result::Result<ActionKind, String> {
+        (self.parse)(arguments)
+    }
+}
+
+static TOOL_SPECS: [ToolSpec; 4] = [
+    ToolSpec {
+        name: TOOL_BASH,
+        description: "Run one bash command in the project working directory",
+        parameters: bash_parameters,
+        requires_subagents: false,
+        parse: parse_bash_arguments,
+    },
+    ToolSpec {
+        name: TOOL_AGENT,
+        description: "Run a typed role subagent, optionally in the background",
+        parameters: agent_parameters,
+        requires_subagents: true,
+        parse: parse_agent_arguments,
+    },
+    ToolSpec {
+        name: TOOL_GET_RESULT,
+        description: "Get the status or final result of a subagent",
+        parameters: get_result_parameters,
+        requires_subagents: true,
+        parse: parse_get_arguments,
+    },
+    ToolSpec {
+        name: TOOL_STEER,
+        description: "Queue a steering message for a running subagent",
+        parameters: steer_parameters,
+        requires_subagents: true,
+        parse: parse_steer_arguments,
+    },
+];
+
+fn tool_specs(allowed: &ToolSet) -> Vec<&'static ToolSpec> {
+    TOOL_SPECS.iter().filter(|spec| spec.allowed(allowed)).collect()
+}
+
+fn must_call_tools(allowed: &ToolSet) -> String {
+    let names: Vec<&str> = tool_specs(allowed).iter().map(|spec| spec.name).collect();
+    if names.len() == 1 {
+        format!("the {} tool with one command argument", names[0])
+    } else {
+        format!("at least one available tool: {}", names.join(", "))
+    }
+}
+
+fn format_error_template(allowed: &ToolSet) -> String {
+    let mut template = String::from("Tool call error:\n\n<error>\n");
+    template.push_str("{{error}}");
+    template.push_str("\n</error>\n\nEvery response must call ");
+    template.push_str(&must_call_tools(allowed));
+    template.push_str(
+        ". To finish, issue `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT` as the only command.",
+    );
+    template
+}
+
+fn parse_one_action(tool_call: &ToolCall, allowed: &ToolSet) -> std::result::Result<Action, String> {
+    let Some(spec) = TOOL_SPECS.iter().find(|spec| spec.name == tool_call.function.name) else {
+        return Err(format!("Unknown tool '{}'.", tool_call.function.name));
+    };
+    if !spec.allowed(allowed) {
+        return Err(format!("Tool '{}' is not available in this session.", spec.name));
+    }
+    let value = serde_json::from_str::<Value>(&tool_call.function.arguments)
+        .map_err(|error| format!("Error parsing tool call arguments: {error}."))?;
+    if !value.is_object() {
+        return Err("Tool call arguments must be a JSON object.".to_string());
+    }
+    let kind = spec.parse_kind(&value)?;
+    Ok(Action { tool_call_id: Some(tool_call.id.clone()), kind })
 }
 
 pub fn parse_actions(
     tool_calls: &[ToolCall],
     finish_reason: Option<&str>,
+    allowed: &ToolSet,
 ) -> std::result::Result<Vec<crate::message::Action>, String> {
     if tool_calls.is_empty() {
         return Err(match finish_reason {
@@ -123,7 +342,7 @@ pub fn parse_actions(
     }
     let mut actions = Vec::with_capacity(tool_calls.len());
     for tool_call in tool_calls {
-        actions.push(parse_one_action(tool_call)?);
+        actions.push(parse_one_action(tool_call, allowed)?);
     }
     Ok(actions)
 }
@@ -139,54 +358,151 @@ fn truncate_head(text: &str, max_bytes: usize) -> (&str, usize) {
     (&text[..end], text[end..].chars().count())
 }
 
+fn insert_optional_string(
+    content: &mut serde_json::Map<String, Value>,
+    key: &str,
+    value: &Option<String>,
+    secret: Option<&str>,
+) {
+    if let Some(text) = value {
+        content.insert(key.to_string(), Value::String(redact_secret(text, secret)));
+    }
+}
+
 pub fn format_observation_messages(
-    assistant: &Message,
+    actions: &[Action],
     outputs: &[EnvOutput],
     secret: Option<&str>,
 ) -> Vec<Message> {
-    // Observation formatting only sees assistant messages Agent::run validated with try_actions.
-    let actions = assistant.actions();
     let mut messages = Vec::with_capacity(outputs.len());
     for (index, output) in outputs.iter().enumerate() {
         let action = actions.get(index);
-        let command = redact_secret(action.map(|action| action.command.as_str()).unwrap_or(""), secret);
         let tool_call_id = action
             .and_then(|action| action.tool_call_id.clone())
             .unwrap_or_default();
         let redacted_output = redact_secret(&output.output, secret);
         let (visible_output, elided_chars) = truncate_head(&redacted_output, OFFLOAD_THRESHOLD_BYTES);
-        let exception_info = redact_secret(&output.exception_info, secret);
+        let offload_path = output
+            .offload_path
+            .as_deref()
+            .map(|path| redact_secret(path, secret));
         let timestamp = now_unix_secs();
-
-        let mut content = serde_json::Map::new();
-        content.insert("command".to_string(), Value::String(command));
-        content.insert("returncode".to_string(), json!(output.returncode));
-        content.insert("output".to_string(), Value::String(visible_output.to_string()));
-        content.insert(
-            "exception_info".to_string(),
-            Value::String(exception_info.clone()),
-        );
-        content.insert("timestamp".to_string(), json!(timestamp));
-        if elided_chars > 0 {
-            content.insert("elided_chars".to_string(), json!(elided_chars));
-        }
-        if let Some(path) = &output.offload_path {
-            content.insert("offloaded_path".to_string(), Value::String(path.clone()));
-        }
-        let content_json = Value::Object(content).to_string();
-        let extra = json!({
-            "raw_output": redacted_output,
-            "returncode": output.returncode,
-            "exception_info": exception_info,
-            "timestamp": timestamp,
-        });
-        messages.push(Message::tool(tool_call_id, content_json, extra));
+        let (content, extra) = match &output.detail {
+            ObservationDetail::Bash { returncode, exception_info } => {
+                let command = match action.map(|action| &action.kind) {
+                    Some(ActionKind::Bash { command }) => redact_secret(command, secret),
+                    _ => String::new(),
+                };
+                let exception_info = redact_secret(exception_info, secret);
+                let mut content = serde_json::Map::new();
+                content.insert("command".to_string(), Value::String(command));
+                content.insert("returncode".to_string(), json!(returncode));
+                content.insert("output".to_string(), Value::String(visible_output.to_string()));
+                content.insert("exception_info".to_string(), Value::String(exception_info.clone()));
+                content.insert("timestamp".to_string(), json!(timestamp));
+                if elided_chars > 0 {
+                    content.insert("elided_chars".to_string(), json!(elided_chars));
+                }
+                if let Some(path) = &offload_path {
+                    content.insert("offloaded_path".to_string(), Value::String(path.clone()));
+                }
+                let extra = json!({
+                    "raw_output": redacted_output,
+                    "returncode": returncode,
+                    "exception_info": exception_info,
+                    "timestamp": timestamp,
+                });
+                (Value::Object(content), extra)
+            }
+            ObservationDetail::Subagent(observation) => {
+                let tool = action.map(|action| action.kind.tool_name()).unwrap_or("");
+                let mut content = serde_json::Map::new();
+                content.insert("tool".to_string(), Value::String(tool.to_string()));
+                insert_optional_string(&mut content, "agent_id", &observation.agent_id, secret);
+                insert_optional_string(&mut content, "name", &observation.name, secret);
+                insert_optional_string(&mut content, "role", &observation.role, secret);
+                content.insert(
+                    "status".to_string(),
+                    Value::String(redact_secret(&observation.status, secret)),
+                );
+                insert_optional_string(&mut content, "exit_status", &observation.exit_status, secret);
+                if let Some(steps) = observation.steps {
+                    content.insert("steps".to_string(), json!(steps));
+                }
+                if let Some(cost) = observation.cost_usd {
+                    if let Some(number) = serde_json::Number::from_f64(cost) {
+                        content.insert("cost_usd".to_string(), Value::Number(number));
+                    }
+                }
+                insert_optional_string(&mut content, "trajectory", &observation.trajectory, secret);
+                insert_optional_string(&mut content, "message", &observation.message, secret);
+                if let Some(verbose) = &observation.verbose_messages {
+                    let value = serde_json::to_value(verbose).unwrap_or(Value::Null);
+                    let redact = |text: &str| redact_secret(text, secret);
+                    content.insert("messages".to_string(), redact_json(value, &redact));
+                }
+                match observation.status.as_str() {
+                    "finished" => {
+                        content.insert(
+                            "result".to_string(),
+                            Value::String(visible_output.to_string()),
+                        );
+                    }
+                    "error" | "rejected" => {
+                        if !visible_output.is_empty() {
+                            content.insert(
+                                "error".to_string(),
+                                Value::String(visible_output.to_string()),
+                            );
+                        }
+                    }
+                    _ => {
+                        if !visible_output.is_empty() && !content.contains_key("message") {
+                            content.insert(
+                                "message".to_string(),
+                                Value::String(visible_output.to_string()),
+                            );
+                        }
+                    }
+                }
+                if elided_chars > 0 {
+                    content.insert("elided_chars".to_string(), json!(elided_chars));
+                }
+                if let Some(path) = &offload_path {
+                    content.insert("offloaded_path".to_string(), Value::String(path.clone()));
+                }
+                let mut extra_map = serde_json::Map::new();
+                if !redacted_output.is_empty() {
+                    extra_map.insert("raw_output".to_string(), Value::String(redacted_output));
+                }
+                extra_map.insert("tool".to_string(), Value::String(tool.to_string()));
+                extra_map.insert("timestamp".to_string(), json!(timestamp));
+                (Value::Object(content), Value::Object(extra_map))
+            }
+            ObservationDetail::Skipped { tool: detail_tool, reason } => {
+                let tool = action
+                    .map(|action| action.kind.tool_name().to_string())
+                    .unwrap_or_else(|| detail_tool.clone());
+                let tool = redact_secret(&tool, secret);
+                let mut content = serde_json::Map::new();
+                content.insert("tool".to_string(), Value::String(tool.clone()));
+                content.insert("status".to_string(), Value::String("skipped".to_string()));
+                content.insert(
+                    "reason".to_string(),
+                    Value::String(redact_secret(reason, secret)),
+                );
+                let extra = json!({"tool": tool, "timestamp": timestamp});
+                (Value::Object(content), extra)
+            }
+        };
+        messages.push(Message::tool(tool_call_id, content.to_string(), extra));
     }
     messages
 }
 
 pub struct OpenAiModel {
     config: ModelConfig,
+    allowed_tools: ToolSet,
     agent: ureq::Agent,
 }
 
@@ -303,11 +619,13 @@ fn format_error_result(
     cost: f64,
     usage: &Usage,
     response: Option<Value>,
+    allowed: &ToolSet,
 ) -> QueryResult {
     let mut vars = BTreeMap::new();
     vars.insert("error".to_string(), reason.to_string());
-    let content = render(FORMAT_ERROR_TEMPLATE, &vars)
-        .expect("FORMAT_ERROR_TEMPLATE only uses the error variable");
+    let template = format_error_template(allowed);
+    let content = render(&template, &vars)
+        .expect("format error template only uses the error variable");
     let mut extra = serde_json::Map::new();
     extra.insert("interrupt_type".to_string(), Value::String("FormatError".to_string()));
     extra.insert("cost".to_string(), json!(cost));
@@ -340,7 +658,12 @@ impl OpenAiModel {
         // echoing headers; certificate verification stays at ureq's rustls default.
         let config_builder = ureq::Agent::config_builder().http_status_as_error(false);
         let agent = ureq::Agent::new_with_config(config_builder.build());
-        Ok(OpenAiModel { config, agent })
+        Ok(OpenAiModel { config, allowed_tools: ToolSet::bash_only(), agent })
+    }
+
+    pub fn with_allowed_tools(mut self, allowed: ToolSet) -> Self {
+        self.allowed_tools = allowed;
+        self
     }
 
     fn endpoint(&self) -> String {
@@ -370,23 +693,10 @@ impl OpenAiModel {
             .filter(|message| message.role != "exit")
             .map(Message::api_value)
             .collect();
-        let tools = json!([{
-            "type": "function",
-            "function": {
-                "name": "bash",
-                "description": "Run one bash command in the project working directory",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "command": {
-                            "type": "string",
-                            "description": "The bash command to execute"
-                        }
-                    },
-                    "required": ["command"]
-                }
-            }
-        }]);
+        let tools: Vec<Value> = tool_specs(&self.allowed_tools)
+            .into_iter()
+            .map(ToolSpec::schema)
+            .collect();
         json!({
             "model": self.config.model,
             "messages": api_messages,
@@ -490,6 +800,45 @@ impl OpenAiModel {
         Duration::from_millis(delay_ms.max(retry_after_ms))
     }
 
+    fn parse_summary(&self, bytes: &[u8]) -> Result<SummaryCompletion> {
+        let value: Value = serde_json::from_slice(bytes)
+            .map_err(|error| self.model_error(format!("Invalid JSON in summarization response: {error}")))?;
+        let usage = parse_usage(value.get("usage"))
+            .map_err(|reason| self.model_error(reason))?;
+        let cost = usage.cost_usd(
+            self.config.limits.input_cost_per_mtok,
+            self.config.limits.output_cost_per_mtok,
+        );
+        let choice = value
+            .get("choices")
+            .and_then(Value::as_array)
+            .and_then(|choices| choices.first())
+            .ok_or_else(|| self.model_error("Summarization response has no choices."))?;
+        if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
+            if reason == "length" {
+                return Err(self.model_error("Summarization response stopped at the length limit."));
+            }
+        }
+        let message = choice
+            .get("message")
+            .and_then(Value::as_object)
+            .ok_or_else(|| self.model_error("Summarization response has no message object."))?;
+        if let Some(calls) = message.get("tool_calls").and_then(Value::as_array) {
+            if !calls.is_empty() {
+                return Err(self.model_error("Summarization response must not contain tool calls."));
+            }
+        }
+        let text = match message.get("content") {
+            Some(Value::String(text)) => text.trim().to_string(),
+            Some(Value::Null) | None => String::new(),
+            Some(_) => return Err(self.model_error("Summarization response content must be a string.")),
+        };
+        if text.is_empty() {
+            return Err(self.model_error("Summarization response content is empty."));
+        }
+        Ok(SummaryCompletion { text, usage, cost_usd: cost })
+    }
+
     fn parse_response(&self, bytes: &[u8]) -> QueryResult {
         let value: Value = match serde_json::from_slice(bytes) {
             Ok(value) => value,
@@ -499,12 +848,13 @@ impl OpenAiModel {
                     0.0,
                     &Usage::default(),
                     None,
+                    &self.allowed_tools,
                 )
             }
         };
         let usage = match parse_usage(value.get("usage")) {
             Ok(usage) => usage,
-            Err(reason) => return format_error_result(&reason, 0.0, &Usage::default(), Some(value)),
+            Err(reason) => return format_error_result(&reason, 0.0, &Usage::default(), Some(value), &self.allowed_tools),
         };
         let cost = usage.cost_usd(
             self.config.limits.input_cost_per_mtok,
@@ -516,6 +866,7 @@ impl OpenAiModel {
                 cost,
                 &usage,
                 Some(value),
+                &self.allowed_tools,
             );
         };
         let Some(choice) = choices.first() else {
@@ -524,6 +875,7 @@ impl OpenAiModel {
                 cost,
                 &usage,
                 Some(value),
+                &self.allowed_tools,
             );
         };
         let Some(message_value) = choice.get("message") else {
@@ -532,6 +884,7 @@ impl OpenAiModel {
                 cost,
                 &usage,
                 Some(value),
+                &self.allowed_tools,
             );
         };
         if !message_value.is_object() {
@@ -540,6 +893,7 @@ impl OpenAiModel {
                 cost,
                 &usage,
                 Some(value),
+                &self.allowed_tools,
             );
         }
         let finish_reason = match choice.get("finish_reason") {
@@ -551,6 +905,7 @@ impl OpenAiModel {
                     cost,
                     &usage,
                     Some(value),
+                    &self.allowed_tools,
                 )
             }
         };
@@ -563,6 +918,7 @@ impl OpenAiModel {
                     cost,
                     &usage,
                     Some(value),
+                    &self.allowed_tools,
                 )
             }
         };
@@ -578,6 +934,7 @@ impl OpenAiModel {
                             cost,
                             &usage,
                             Some(value),
+                            &self.allowed_tools,
                         )
                     }
                 }
@@ -588,24 +945,25 @@ impl OpenAiModel {
                     cost,
                     &usage,
                     Some(value),
+                    &self.allowed_tools,
                 )
             }
         };
         if tool_calls.is_empty() {
             let reason = match finish_reason {
                 Some("stop") => {
-                    "Model stopped without calling a tool; every response must call the bash tool with one command argument.".to_string()
+                    format!("Model stopped without calling a tool; every response must call {}.", must_call_tools(&self.allowed_tools))
                 }
                 Some(reason) => {
                     format!("No tool calls found in the response (finish_reason: {reason}).")
                 }
                 None => "No tool calls found in the response.".to_string(),
             };
-            return format_error_result(&reason, cost, &usage, Some(value));
+            return format_error_result(&reason, cost, &usage, Some(value), &self.allowed_tools);
         }
-        let actions = match parse_actions(&tool_calls, finish_reason) {
+        let actions = match parse_actions(&tool_calls, finish_reason, &self.allowed_tools) {
             Ok(actions) => actions,
-            Err(reason) => return format_error_result(&reason, cost, &usage, Some(value)),
+            Err(reason) => return format_error_result(&reason, cost, &usage, Some(value), &self.allowed_tools),
         };
         let extra = json!({
             "actions": actions,
@@ -650,8 +1008,63 @@ impl Model for OpenAiModel {
         )))
     }
 
-    fn format_observation_messages(&self, assistant: &Message, outputs: &[EnvOutput]) -> Vec<Message> {
-        format_observation_messages(assistant, outputs, Some(&self.config.api_key))
+    fn summarize(
+        &self,
+        model_override: Option<&str>,
+        system: &str,
+        user: &str,
+        remaining: Option<Duration>,
+    ) -> Result<SummaryCompletion> {
+        let model = model_override
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(&self.config.model)
+            .to_string();
+        let body = json!({
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "max_tokens": self.config.limits.max_output_tokens,
+            "temperature": 0,
+        });
+        let url = self.endpoint();
+        let timeout = self.effective_timeout(remaining);
+        let max_response_bytes = self.config.limits.max_response_bytes;
+        let mut last_error = String::new();
+        let mut bytes = None;
+        for attempt in 0..=self.config.limits.retries {
+            match self.attempt(&url, &body, timeout, max_response_bytes) {
+                AttemptOutcome::Body(body) => {
+                    bytes = Some(body);
+                    break;
+                }
+                AttemptOutcome::Retryable { message, retry_after } => {
+                    last_error = message;
+                    if attempt >= self.config.limits.retries {
+                        break;
+                    }
+                    let delay = self.retry_delay(attempt, retry_after);
+                    if !delay.is_zero() {
+                        std::thread::sleep(delay);
+                    }
+                }
+                AttemptOutcome::Fatal(message) => return Err(self.model_error(message)),
+            }
+        }
+        let Some(bytes) = bytes else {
+            return Err(self.model_error(format!(
+                "summarization request failed after {} attempt(s): {}",
+                self.config.limits.retries + 1,
+                last_error
+            )));
+        };
+        self.parse_summary(&bytes)
+    }
+
+    fn format_observation_messages(&self, actions: &[Action], outputs: &[EnvOutput]) -> Vec<Message> {
+        format_observation_messages(actions, outputs, Some(&self.config.api_key))
     }
 
     fn redact(&self, text: &str) -> String {

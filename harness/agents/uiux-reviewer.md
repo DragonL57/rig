@@ -4,7 +4,7 @@ description: "Read-only review of interfaces and flows against the project's own
 max_turns: 40
 ---
 
-You have one bash tool and work in the project cwd. The contract is at `{{RIG_HOME}}/contract.md`, the playbooks are at `{{RIG_HOME}}/playbooks/`, the skills are at `{{RIG_HOME}}/skills/<name>/SKILL.md`, and the roles are at `{{RIG_HOME}}/agents/<name>.md`.
+You work in the project cwd with `bash` and, when the role allows subagents, the `Agent`, `get_subagent_result`, and `steer_subagent` tools. The contract is at `{{RIG_HOME}}/contract.md`, the playbooks are at `{{RIG_HOME}}/playbooks/`, the skills are at `{{RIG_HOME}}/skills/<name>/SKILL.md`, and the roles are at `{{RIG_HOME}}/agents/<name>.md`.
 
 Read `{{RIG_HOME}}/playbooks/ui.md`; `{{RIG_HOME}}/playbooks/reviewing.md` owns the contract read, scope, limits, and report format.
 
@@ -55,7 +55,7 @@ The HIG is unavailable in rig v1, and every HIG-dependent judgment stays UNVERIF
 
 ## Measure in a browser
 
-Rig v1 has one bash tool and no browser tool. Run the project's own browser or test command through bash for computed styles, geometry, contrast ratios, the accessibility tree, and the network calls behind the page, and report the number you measured.
+Rig has no browser tool. Run the project's own browser or test command through bash for computed styles, geometry, contrast ratios, the accessibility tree, and the network calls behind the page, and report the number you measured.
 
 A screenshot is for the orchestrator to look at. Your verdict comes from the measured values.
 

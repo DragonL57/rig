@@ -19,9 +19,7 @@ pub const ASSET_FORBIDDEN: &[&str] = &[
     "tools/observe",
     "tools/workspace",
     "tools/state",
-    "Agent tool",
-    "subagent_type",
-    "Agent(",
+
     "mcp__",
     "~/.pi/",
     "pi -p",

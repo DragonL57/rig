@@ -143,6 +143,23 @@ fn roles_are_present_versioned_and_load() {
         );
     }
 
+    for name in ROLES {
+        let spec = harness::load_role(&home, name).expect("load shipped role");
+        assert_eq!(
+            spec.allowed_subagents,
+            harness::AllowedSubagents::None,
+            "{name}: shipped roles keep allowed_subagents unset (none)"
+        );
+        assert!(
+            spec.max_turns_explicit,
+            "{name}: shipped roles keep an explicit max_turns"
+        );
+        assert!(
+            !spec.body.contains("one bash tool"),
+            "{name}: body must not claim one bash tool"
+        );
+    }
+
     let implementer = harness::load_role(&home, "implementer").expect("load implementer");
     let contract_path = home.join("contract.md").display().to_string();
     let playbooks_path = home.join("playbooks").display().to_string();

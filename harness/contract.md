@@ -13,14 +13,17 @@ Research a factual, conceptual, or theoretical question before answering it. Nam
 
 ## Harness facts
 
-- One tool: `bash`. Every response must call the bash tool with one `command` argument. A reply with no bash call gets a format-error message appended; three consecutive format errors end the run with `RepeatedFormatError`.
-- Every command runs from the project working directory shown in the task prompt, through `/bin/sh -c`, with the command timeout. The harness appends the command's exit code and output as the observation.
+- Tools: `bash` always; `Agent`, `get_subagent_result`, and `steer_subagent` when the session allows subagents. Every response must call at least one available tool. A reply with no tool call gets a format-error message appended; three consecutive format errors end the run with `RepeatedFormatError`.
+- `bash` takes one `command` argument and runs it from the project working directory through `/bin/sh -c` with the command timeout; the harness appends the exit code and output as the observation.
+- `Agent` runs a typed role subagent from `{{RIG_HOME}}/agents/<subagent_type>.md` with `prompt`, `description`, `subagent_type`, and optional `name`, `model`, `max_turns`, `run_in_background` (default true), `resume`, and `inherit_context` (default false). A foreground call returns the child result inline; a background call returns an agent id and runs on a fixed worker pool of `RIG_MAX_SUBAGENTS` threads with a FIFO queue capped at four times that count. A role gets subagent tools only when its front matter sets `allowed_subagents` to `all`, `*`, or a role list, and the depth cap `RIG_SUBAGENT_DEPTH` is not reached.
+- `get_subagent_result` takes `agent_id` (id or name) with optional `wait` and `verbose`; `steer_subagent` queues a steering message for a queued or running child. Background results arrive as a `Background subagent results:` message before the next query, and a submit marker waits for pending background work before the run can finish.
+- Context compaction runs automatically when the estimated context exceeds the window minus the reserve (`RIG_CONTEXT_WINDOW_TOKENS`, `RIG_COMPACT_RESERVE_TOKENS`, `RIG_COMPACT_KEEP_TOKENS`, optional `RIG_COMPACT_MODEL`). The raw message list stays complete in the trajectory; the model sees a structured summary plus the kept suffix. A summarization failure ends the run with `ModelError` and content `compaction failed: ...`.
 - Harness home: `{{RIG_HOME}}`. It holds `contract.md` (this file), `playbooks/<name>.md`, `agents/<name>.md`, `skills/<name>/SKILL.md`, and `templates/task.md`. Read those files with bash, for example `cat {{RIG_HOME}}/playbooks/workflow.md`.
 - When a file you read through bash contains `{{RIG_HOME}}`, treat it as this same harness home path. Playbooks are read in place; role bodies render with the home path already substituted.
 - This harness is self-contained. It has no host extension loader, no MCP client, no browser tool, no web search tool, and no skill loader. Read a skill directly from `{{RIG_HOME}}/skills/<name>/SKILL.md` with bash.
 - The harness reads `RIG_API_KEY` or `RIG_API_KEY_FILE` once at process start and removes both variables from the environment of every child command. The API key is redacted in observations, offloaded output, trajectory content, stored errors, and the model config block. Do not print, copy, or write the key yourself.
-- Every step saves the trajectory under the project's `.rig/runs/<utc>-<run-id>/trajectory.json`, keeping the newest 20 run directories. Long tool output is offloaded under that run's `outputs/` directory, and the observation keeps the truncated output plus the offloaded path.
-- Worktrees are plain git: `git worktree add`, `git worktree list`, `git worktree remove`, and `git worktree prune`. `git worktree list` is read-only. Adding, removing, or pruning a worktree needs the owner's explicit go-ahead in the current turn naming each worktree.
+- Every step saves the trajectory under the project's `.rig/runs/<utc>-<run-id>/trajectory.json` (`trajectory_format: "rig-1.1"`), keeping the newest 20 run directories. Long tool output is offloaded under that run's `outputs/` directory, and the observation keeps the truncated output plus the offloaded path. Each subagent writes `<run-dir>/subagents/<agent-id>/trajectory.json` and `result.json`.
+- Worktrees are plain git: `git worktree add`, `git worktree list`, `git worktree remove`, and `git worktree prune`. `git worktree list` is read-only. Adding, removing, or pruning a worktree needs the owner's explicit go-ahead in the current turn naming each worktree. Subagents share the parent's working directory and the shared checkout; there is no worktree or container isolation for subagents.
 
 ## Workflow tracking
 
@@ -56,7 +59,7 @@ Plan lint reads the task's `## Implementation Plan` section and never writes the
 
 The main session is the orchestrator: it plans, briefs, judges findings, verifies, and reports, and it writes a change with no parallel unit itself. It is the only actor that talks to the user and the only one that decides what lands.
 
-Delegate to a fresh role subprocess from bash:
+Delegate with the native `Agent` tool when the session allows subagents, or run a fresh role subprocess from bash:
 
 `rig role <name> --brief <file|-> [--task-id TASK-N] [--out result.json]`
 
@@ -64,7 +67,7 @@ Delegate to a fresh role subprocess from bash:
 
 Roles live under `{{RIG_HOME}}/agents/`: `implementer`, `spec-reviewer`, `taste-reviewer`, `test-reviewer`, `docs-reviewer`, `uiux-reviewer`, and `fallback-runner`. The implementer is the only editing role. Give `fallback-runner` an explicit model different from the writer's. Role names match `^[a-z0-9][a-z0-9-]*$`; an invalid or traversal name fails before any file open.
 
-Run several roles in parallel as background shell jobs in one bash step, then wait for them. Redirect each job's output to a log file so the shell's output pipes close, for example:
+Run several roles in parallel with background `Agent` calls in one response, or as background shell jobs in one bash step, then collect their results. Redirect each shell job's output to a log file so the output pipes close, for example:
 
 ```sh
 rig role spec-reviewer --brief /tmp/spec.md --out /tmp/spec.json >/tmp/spec.log 2>&1 &

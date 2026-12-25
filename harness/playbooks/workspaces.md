@@ -4,11 +4,11 @@ version: 1
 
 # Workspaces
 
-Use this playbook for a unit that runs a server, database, containers, or service-backed tests, or for a task that changes worktrees. In rig v1 a workspace is a plain git worktree with its own branch and the project's documented setup and check commands. `{{RIG_HOME}}/playbooks/workflow.md` routes this playbook at plan step 1 and handoff step 5. `{{RIG_HOME}}/playbooks/parallel.md` sets how a runtime unit is briefed.
+Use this playbook for a unit that runs a server, database, containers, or service-backed tests, or for a task that changes worktrees. A workspace is a plain git worktree with its own branch and the project's documented setup and check commands. `{{RIG_HOME}}/playbooks/workflow.md` routes this playbook at plan step 1 and handoff step 5. `{{RIG_HOME}}/playbooks/parallel.md` sets how a runtime unit is briefed.
 
-Rig v1 runs roles in the shared checkout (`isolation=shared`). Plain `git worktree` with the owner's go-ahead covers isolated worktrees; a role runs in a worktree with `--cwd <path>` or from inside the worktree directory.
+Roles run in the shared checkout (`isolation=shared`). Plain `git worktree` with the owner's go-ahead covers isolated worktrees; a role runs in a worktree with `--cwd <path>` or from inside the worktree directory.
 
-The workspace manager is out of scope in rig v1; worktrees use plain git.
+The workspace manager is out of scope; worktrees use plain git.
 
 ## Commands
 

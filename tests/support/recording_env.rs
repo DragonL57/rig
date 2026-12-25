@@ -1,23 +1,23 @@
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use rig::env::{Environment, ExecOutcome};
 use rig::error::Result;
-use rig::message::{Action, EnvOutput};
+use rig::message::{Action, EnvOutput, ObservationDetail};
 
 pub struct RecordingEnv {
     outcomes: Mutex<VecDeque<ExecOutcome>>,
-    pub actions: Mutex<Vec<Action>>,
+    pub actions: Arc<Mutex<Vec<Action>>>,
 }
 
 impl RecordingEnv {
     pub fn new(outcomes: Vec<ExecOutcome>) -> Self {
         RecordingEnv {
             outcomes: Mutex::new(outcomes.into()),
-            actions: Mutex::new(Vec::new()),
+            actions: Arc::new(Mutex::new(Vec::new())),
         }
     }
 }
@@ -32,9 +32,8 @@ impl Environment for RecordingEnv {
             .pop_front()
             .unwrap_or(ExecOutcome::Completed(EnvOutput {
                 output: String::new(),
-                returncode: 0,
-                exception_info: String::new(),
                 offload_path: None,
+                detail: ObservationDetail::Bash { returncode: 0, exception_info: String::new() },
             })))
     }
 

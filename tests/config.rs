@@ -5,10 +5,13 @@ mod write_file;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
 
 use fixture_harness::fixture_harness;
 use rig::config::{Config, Overrides};
 use write_file::write_file;
+use rig::error::RigError;
+use rig::harness::{self, AllowedSubagents};
 
 fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rig-config-{name}-{}", std::process::id()));
@@ -168,6 +171,11 @@ fn non_numeric_env_values_name_the_variable() {
         ("RIG_INPUT_COST_PER_MTOK", "cheap"),
         ("RIG_OUTPUT_COST_PER_MTOK", "cheap"),
         ("RIG_COST_LIMIT", "none"),
+        ("RIG_CONTEXT_WINDOW_TOKENS", "many"),
+        ("RIG_COMPACT_RESERVE_TOKENS", "many"),
+        ("RIG_COMPACT_KEEP_TOKENS", "many"),
+        ("RIG_MAX_SUBAGENTS", "many"),
+        ("RIG_SUBAGENT_DEPTH", "deep"),
     ];
     for (name, value) in cases {
         let cwd = temp_dir(&format!("nonnumeric-{name}"));
@@ -238,4 +246,196 @@ fn harness_home_must_be_a_directory_and_debug_redacts_key() {
     let debug = format!("{config:?}");
     assert!(debug.contains("<redacted>"), "Debug marks the key as redacted: {debug}");
     assert!(!debug.contains("sk-test-key"), "Debug must not print the key: {debug}");
+}
+
+#[test]
+fn compaction_and_subagent_limits_default_and_override() {
+    let cwd = temp_dir("limits-new");
+    let env = base_env(&cwd);
+    let config = Config::from_map(&env, &Overrides::default(), &cwd).expect("default limits");
+    assert_eq!(config.limits.context_window_tokens, 200_000);
+    assert_eq!(config.limits.compact_reserve_tokens, 16_384);
+    assert_eq!(config.limits.compact_keep_tokens, 20_000);
+    assert_eq!(config.limits.compact_model, None);
+    assert_eq!(config.limits.max_subagents, 8);
+    assert_eq!(config.limits.subagent_depth, 2);
+
+    let mut env = base_env(&cwd);
+    env.insert("RIG_CONTEXT_WINDOW_TOKENS".to_string(), "120000".to_string());
+    env.insert("RIG_COMPACT_RESERVE_TOKENS".to_string(), "8000".to_string());
+    env.insert("RIG_COMPACT_KEEP_TOKENS".to_string(), "12000".to_string());
+    env.insert("RIG_COMPACT_MODEL".to_string(), "  fast-model  ".to_string());
+    env.insert("RIG_MAX_SUBAGENTS".to_string(), "32".to_string());
+    env.insert("RIG_SUBAGENT_DEPTH".to_string(), "1".to_string());
+    let config = Config::from_map(&env, &Overrides::default(), &cwd).expect("override limits");
+    assert_eq!(config.limits.context_window_tokens, 120_000);
+    assert_eq!(config.limits.compact_reserve_tokens, 8_000);
+    assert_eq!(config.limits.compact_keep_tokens, 12_000);
+    assert_eq!(config.limits.compact_model.as_deref(), Some("fast-model"));
+    assert_eq!(config.limits.max_subagents, 32);
+    assert_eq!(config.limits.subagent_depth, 1);
+
+    env.insert("RIG_MAX_SUBAGENTS".to_string(), "1".to_string());
+    env.insert("RIG_SUBAGENT_DEPTH".to_string(), "32".to_string());
+    env.insert("RIG_COMPACT_MODEL".to_string(), "   ".to_string());
+    let config = Config::from_map(&env, &Overrides::default(), &cwd).expect("boundary limits");
+    assert_eq!(config.limits.max_subagents, 1);
+    assert_eq!(config.limits.subagent_depth, 32);
+    assert_eq!(config.limits.compact_model, None, "blank compact model is unset");
+}
+
+#[test]
+fn zero_context_window_disables_compaction_and_skips_window_checks() {
+    let cwd = temp_dir("window-zero");
+    let mut env = base_env(&cwd);
+    env.insert("RIG_CONTEXT_WINDOW_TOKENS".to_string(), "0".to_string());
+    env.insert("RIG_COMPACT_RESERVE_TOKENS".to_string(), "500000".to_string());
+    env.insert("RIG_COMPACT_KEEP_TOKENS".to_string(), "0".to_string());
+    let config = Config::from_map(&env, &Overrides::default(), &cwd).expect("window 0 disables compaction");
+    assert_eq!(config.limits.context_window_tokens, 0);
+    assert_eq!(config.limits.compact_reserve_tokens, 500_000);
+    assert_eq!(config.limits.compact_keep_tokens, 0);
+
+    env.insert("RIG_MAX_SUBAGENTS".to_string(), "0".to_string());
+    let err = Config::from_map(&env, &Overrides::default(), &cwd).unwrap_err();
+    assert!(matches!(err, RigError::Config(_)), "config error: {err}");
+    assert!(err.to_string().contains("RIG_MAX_SUBAGENTS"), "error names variable: {err}");
+
+    env.insert("RIG_MAX_SUBAGENTS".to_string(), "8".to_string());
+    env.insert("RIG_SUBAGENT_DEPTH".to_string(), "33".to_string());
+    let err = Config::from_map(&env, &Overrides::default(), &cwd).unwrap_err();
+    assert!(matches!(err, RigError::Config(_)), "config error: {err}");
+    assert!(err.to_string().contains("RIG_SUBAGENT_DEPTH"), "error names variable: {err}");
+}
+
+#[test]
+fn invalid_compaction_and_subagent_limits_name_the_variables() {
+    let cwd = temp_dir("limits-invalid");
+
+    let mut env = base_env(&cwd);
+    env.insert("RIG_CONTEXT_WINDOW_TOKENS".to_string(), "30000".to_string());
+    let err = Config::from_map(&env, &Overrides::default(), &cwd).unwrap_err();
+    assert!(matches!(err, RigError::Config(_)), "config error: {err}");
+    let text = err.to_string();
+    assert!(text.contains("RIG_CONTEXT_WINDOW_TOKENS"), "error names window: {text}");
+    assert!(text.contains("RIG_COMPACT_RESERVE_TOKENS"), "error names reserve: {text}");
+    assert!(text.contains("RIG_COMPACT_KEEP_TOKENS"), "error names keep: {text}");
+
+    env.insert("RIG_CONTEXT_WINDOW_TOKENS".to_string(), "36384".to_string());
+    let err = Config::from_map(&env, &Overrides::default(), &cwd).unwrap_err();
+    assert!(err.to_string().contains("RIG_CONTEXT_WINDOW_TOKENS"), "equal boundary rejected: {err}");
+
+    env.insert("RIG_CONTEXT_WINDOW_TOKENS".to_string(), "100000".to_string());
+    env.insert("RIG_COMPACT_RESERVE_TOKENS".to_string(), "1000".to_string());
+    env.insert("RIG_COMPACT_KEEP_TOKENS".to_string(), "0".to_string());
+    let err = Config::from_map(&env, &Overrides::default(), &cwd).unwrap_err();
+    assert!(matches!(err, RigError::Config(_)), "config error: {err}");
+    let text = err.to_string();
+    assert!(text.contains("RIG_COMPACT_KEEP_TOKENS"), "error names keep: {text}");
+
+    let cases = [
+        ("RIG_MAX_SUBAGENTS", "0"),
+        ("RIG_MAX_SUBAGENTS", "33"),
+        ("RIG_SUBAGENT_DEPTH", "0"),
+        ("RIG_SUBAGENT_DEPTH", "33"),
+    ];
+    for (name, value) in cases {
+        let mut env = base_env(&cwd);
+        env.insert(name.to_string(), value.to_string());
+        let err = Config::from_map(&env, &Overrides::default(), &cwd).unwrap_err();
+        assert!(matches!(err, RigError::Config(_)), "config error for {name}={value}: {err}");
+        assert!(
+            err.to_string().contains(name),
+            "{name}={value} error must name the variable: {err}"
+        );
+    }
+}
+
+fn write_role(home: &Path, name: &str, content: &str) -> PathBuf {
+    let path = home.join("agents").join(format!("{name}.md"));
+    write_file(&path, content);
+    path
+}
+
+#[test]
+fn fixture_roles_track_max_turns_explicit_and_allowed_subagents() {
+    let cwd = temp_dir("roles-fixture");
+    let home = fixture_harness(&cwd);
+
+    let implementer = harness::load_role(&home, "implementer").expect("load implementer");
+    assert_eq!(implementer.max_turns, 7);
+    assert!(implementer.max_turns_explicit);
+    assert_eq!(implementer.allowed_subagents, AllowedSubagents::None);
+
+    let plain = harness::load_role(&home, "plain").expect("load plain");
+    assert_eq!(plain.max_turns, 20, "omitted max_turns defaults to 20");
+    assert!(!plain.max_turns_explicit);
+    assert_eq!(plain.allowed_subagents, AllowedSubagents::None);
+
+    let pinned = harness::load_role(&home, "model-pinned").expect("load model-pinned");
+    assert_eq!(pinned.model.as_deref(), Some("pinned-model"));
+    assert_eq!(pinned.max_turns, 20);
+    assert!(!pinned.max_turns_explicit);
+    assert_eq!(pinned.allowed_subagents, AllowedSubagents::None);
+
+    let delegator = harness::load_role(&home, "delegator").expect("load delegator");
+    assert_eq!(delegator.max_turns, 5);
+    assert!(delegator.max_turns_explicit);
+    assert_eq!(delegator.allowed_subagents, AllowedSubagents::All);
+}
+
+#[test]
+fn role_allowed_subagents_parses_variants_and_rejects_bad_values_naming_path() {
+    let cwd = temp_dir("roles-allowed");
+    let home = fixture_harness(&cwd);
+
+    let variants: Vec<(&str, &str, AllowedSubagents)> = vec![
+        ("explicit-none", "allowed_subagents: none", AllowedSubagents::None),
+        ("all-role", "allowed_subagents: all", AllowedSubagents::All),
+        ("star-role", "allowed_subagents: *", AllowedSubagents::All),
+        (
+            "list-role",
+            "allowed_subagents: implementer, plain, implementer",
+            AllowedSubagents::List(BTreeSet::from(["implementer".to_string(), "plain".to_string()])),
+        ),
+    ];
+    for (name, line, expected) in variants {
+        write_role(
+            &home,
+            name,
+            &format!("---\nversion: 1\ndescription: Allowed role\n{line}\n---\nBody.\n"),
+        );
+        let spec = harness::load_role(&home, name).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(spec.allowed_subagents, expected, "{name} allowed_subagents");
+        assert!(!spec.max_turns_explicit, "{name} omits max_turns");
+        assert_eq!(spec.max_turns, 20);
+    }
+
+    let cases = [
+        ("mixed-all", "allowed_subagents: all,implementer"),
+        ("mixed-none", "allowed_subagents: none,plain"),
+        ("empty-quoted", "allowed_subagents: \"\""),
+        ("bad-name", "allowed_subagents: Bad"),
+        ("trailing-comma", "allowed_subagents: plain,"),
+        ("empty-token", "allowed_subagents: plain,,implementer"),
+        ("escape", "allowed_subagents: ../escape"),
+    ];
+    for (name, line) in cases {
+        let path = write_role(
+            &home,
+            name,
+            &format!("---\nversion: 1\ndescription: Bad allowed role\n{line}\n---\nBody.\n"),
+        );
+        let err = harness::load_role(&home, name).expect_err("invalid allowed_subagents must fail");
+        assert!(matches!(err, RigError::Role(_)), "{name}: role error, got {err:?}");
+        let text = err.to_string();
+        assert!(
+            text.contains(&path.display().to_string()),
+            "{name}: error names the role path: {text}"
+        );
+        assert!(
+            text.contains("allowed_subagents"),
+            "{name}: error names allowed_subagents: {text}"
+        );
+    }
 }

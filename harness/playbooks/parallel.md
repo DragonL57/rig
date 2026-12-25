@@ -8,11 +8,11 @@ Read this at plan time (workflow step 1) for any work that writes two or more fi
 
 ## The fan-out default
 
-When a task or batch has two or more units that write disjoint files, launch one role run per unit in one bash step. In rig v1 the agent has one bash tool, so a fan-out is a set of background shell jobs launched together (`rig role ... --out <file.json> & ... wait`) and read back from each JSON result file (`role`, `exit_status`, `submission`, `steps`, `cost_usd`, `trajectory`). A single serial implementer is the exception the plan justifies in one clause. Three moments carry the work:
+When a task or batch has two or more units that write disjoint files, launch one role run per unit in one step. A session with subagent tools launches background `Agent` calls in one response and collects them with `get_subagent_result`; a bash-only session launches background shell jobs together (`rig role ... --out <file.json> & ... wait`) and reads each JSON result file (`role`, `exit_status`, `submission`, `steps`, `cost_usd`, `trajectory`). A single serial implementer is the exception the plan justifies in one clause. Three moments carry the work:
 
-- Read-only recon: during plan drafting (workflow step 1), when the sweep spans two or more independent areas, split 2 to 4 read-only bash searches into background jobs in one bash step. Parallel recon roles are out of scope in rig v1. Read-only recon needs no isolation and no go-ahead; keep it within 25 turns.
-- Build units: after the plan, launch one `implementer` role per ready unit in one bash step; budget 50 turns per unit with `--max-turns 50`, and narrow the unit instead of raising the budget.
-- Review batches: after units land, launch every reviewer of a batch in one bash step (the review playbook owns the roles and budgets).
+- Read-only recon: during plan drafting (workflow step 1), when the sweep spans two or more independent areas, split 2 to 4 read-only searches into background jobs in one step. Read-only recon needs no isolation and no go-ahead; keep it within 25 turns.
+- Build units: after the plan, launch one `implementer` role per ready unit in one step; budget 50 turns per unit with `--max-turns 50` or `max_turns`, and narrow the unit instead of raising the budget.
+- Review batches: after units land, launch every reviewer of a batch in one step (the review playbook owns the roles and budgets).
 
 A feature stream is one ready Backlog task that runs its own plan, units, review, and verification on its own branch, worktree, or workspace. A task waits when a dependency is not done, when another active unit or stream writes one of its files, or when its reviewer has not closed the last must-fix. Work in two or more active streams that touch no shared file runs at the same time.
 
@@ -32,12 +32,12 @@ Pick the cheapest rung that fits the unit:
 
 - Read-only work: no isolation, no go-ahead.
 - Shared-checkout writers own disjoint files, run at most five in one checkout, run no git command, and regenerate no shared artifact: lockfile, codegen output, formatter output, snapshot, or shared test helper. Each check covers the unit's own files; a failure outside them is reported and left alone. The orchestrator commits only after the wave lands.
-- Worktree units: rig v1 runs roles in the shared checkout (`isolation=shared`). Plain `git worktree` with the owner's go-ahead covers isolated worktrees. Create the worktree (`git worktree add <path> -b <branch>`; see `{{RIG_HOME}}/playbooks/workspaces.md`) and run the role with `--cwd <path>` (or `cd <path> && rig role ...`), with its `model:` front matter or the backend's `RIG_MODEL` selecting the model. Use a worktree when the unit runs git, needs an isolated check, or the checkout already holds five writers.
+- Worktree units: roles run in the shared checkout (`isolation=shared`). Plain `git worktree` with the owner's go-ahead covers isolated worktrees. Create the worktree (`git worktree add <path> -b <branch>`; see `{{RIG_HOME}}/playbooks/workspaces.md`) and run the role with `--cwd <path>` (or `cd <path> && rig role ...`), with its `model:` front matter or the backend's `RIG_MODEL` selecting the model. Use a worktree when the unit runs git, needs an isolated check, or the checkout already holds five writers.
 - Runtime units: a server, database, containers, or service-backed tests use a plain git worktree with a documented project setup and check command, following `{{RIG_HOME}}/playbooks/workspaces.md`.
 
 ## Cap and concurrency
 
-Count implementers and reviewers together. The cap is eight active role runs by default; five is the recommended start when the split is uncertain. Launch every ready unit of a wave in one bash step as background shell jobs, at most the active cap at once, and read every JSON result file when the wave settles. A finished role run frees a slot. Raising the cap above eight takes a user go-ahead recorded in `{{RIG_HOME}}/contract.md`. Rig v1 has no queued launcher; wait for a slot before starting another background job.
+Count implementers and reviewers together. The cap is eight active role runs by default (`RIG_MAX_SUBAGENTS`); five is the recommended start when the split is uncertain. Launch every ready unit of a wave in one step, at most the active cap at once, and read every result when the wave settles. A finished role run frees a slot. Raising the cap above eight takes a user go-ahead recorded in `{{RIG_HOME}}/contract.md`. Background `Agent` calls queue on a fixed worker pool of `RIG_MAX_SUBAGENTS` threads with a FIFO queue capped at four times that count; a bash-only session waits for a slot before starting another background job.
 
 Persistent worktrees (`git worktree add`) and worktree removal keep the user's go-ahead: one explicit current-turn go-ahead names every planned worktree, and removal keeps its own go-ahead; `git worktree remove` follows the same rule.
 
@@ -87,13 +87,13 @@ When a unit makes a judgment call, the unit reports the call and its evidence; t
 
 ## Handle the tail
 
-Launch all units of a wave in one bash step as background shell jobs and do not poll while they run. When the wave settles (`wait`), check the result files missing by `--out` path, read each result JSON (`role`, `exit_status`, `submission`, `steps`, `cost_usd`, `trajectory`) and the trajectory path when a result is truncated or failed, then rerun or steer the straggler, or finish its unit with a deterministic script. One straggler does not block validating the finished units. A worktree straggler is recovered from its branch and outputs with `git apply`, not by resuming the role.
+Launch all units of a wave in one step and do not poll while they run. When the wave settles, check the results missing by `--out` path or agent id, read each result (`role`, `exit_status`, `submission`, `steps`, `cost_usd`, `trajectory`) and the trajectory path when a result is truncated or failed, then rerun or steer the straggler (`steer_subagent` or a new role run), or finish its unit with a deterministic script. One straggler does not block validating the finished units. A worktree straggler is recovered from its branch and outputs with `git apply`, not by resuming the role.
 
 Prefer per-file atomic edits or idempotent scripts. When a unit stops at its turn limit, apply its valid outputs instead of rerunning the batch; a new role run gets a fresh turn budget. Record each role name, task id, and result output path.
 
 ## A stream on its own branch
 
-Worktree units follow the isolation ladder above. Because rig v1 runs roles in the shared checkout (`isolation=shared`), a worktree stream is a plain `git worktree` created with the owner's go-ahead; its roles run with `--cwd <path>`. Before worktree units start, the orchestrator commits the session's foundation and verified first edit by owned path so `HEAD` is the launch base, and records the launch commit; no user approval is needed for that local commit. It commits no file the user changed and starts no worktree unit that depends on uncommitted user changes.
+Worktree units follow the isolation ladder above. Because roles run in the shared checkout (`isolation=shared`), a worktree stream is a plain `git worktree` created with the owner's go-ahead; its roles run with `--cwd <path>`. Before worktree units start, the orchestrator commits the session's foundation and verified first edit by owned path so `HEAD` is the launch base, and records the launch commit; no user approval is needed for that local commit. It commits no file the user changed and starts no worktree unit that depends on uncommitted user changes.
 
 After a worktree unit finishes, check that `git diff --name-only <launch>..<branch>` lists only owned files and report every extra file. Apply the owned files with `git diff <launch> <branch> -- <owned files> | git apply`; merge, cherry-pick, and push stay on the user's go-ahead. Integrate a worktree unit by its branch, never by `git status`.
 
@@ -105,12 +105,12 @@ When a stream runs a server, database, containers, or service-backed tests, give
 
 1. Collect the ready Backlog tasks in plan order. A task is ready when its plan is reviewed, its dependencies are done, and its files overlap no active stream.
 2. Give each stream its tree: the shared checkout or a worktree following `{{RIG_HOME}}/playbooks/workspaces.md`. Creating a persistent worktree takes one explicit go-ahead in the current turn that names every planned one; removal keeps its own go-ahead.
-3. Put each stream's brief together before the first launch, write each brief to a file, and launch the whole wave in one bash step as background `rig role implementer --brief <file> --task-id <TASK-id> --out <file.json> &` jobs, up to the active role-run cap; `wait`, then read each result file.
+3. Put each stream's brief together before the first launch, write each brief to a file, and launch the whole wave in one step as background `Agent` calls or background `rig role implementer --brief <file> --task-id <TASK-id> --out <file.json> &` jobs, up to the active role-run cap; wait, then read each result.
 4. When a unit or stream lands, review it under `{{RIG_HOME}}/playbooks/review.md` while other units and streams keep running. Read every diff as it lands; a change still being written stays out of review.
 
 ## Reviewing landed streams
 
-Review each landed unit or stream as soon as it is ready, while the others keep running. A batch whose combined diff stays within the 400-line cap in `{{RIG_HOME}}/playbooks/reviewing.md` gets one review round launched in one bash step as background `rig role` jobs, with one verdict per stream or tree and the brief naming each stream's revision and tree. When the batch is over the 400-line cap, split the diff into under-cap batches by unit and launch every batch's reviewers in the same bash step; mark a batch that cannot start within the active role-run cap `Unverified` until its own round. Never approve one tree from another tree's review.
+Review each landed unit or stream as soon as it is ready, while the others keep running. A batch whose combined diff stays within the 400-line cap in `{{RIG_HOME}}/playbooks/reviewing.md` gets one review round launched in one step as background `Agent` calls or background `rig role` jobs, with one verdict per stream or tree and the brief naming each stream's revision and tree. When the batch is over the 400-line cap, split the diff into under-cap batches by unit and launch every batch's reviewers in the same step; mark a batch that cannot start within the active role-run cap `Unverified` until its own round. Never approve one tree from another tree's review.
 
 After each merge, run the combined-tree build and test before the next merge or the batch report; a failure returns to that stream's implementer.
 
@@ -139,6 +139,6 @@ C | files=docs/schema.md | waits=F | check=cargo test | isolation=shared | turns
 
 Fan-out: F first; A, B, C after F in one message.
 
-The `Fan-out:` line follows the closing fence, outside the fenced `rig-graph` block. It lists every unit ID in a wait-consistent order, with a waited-on unit first; a single-unit plan may use the `Fan-out: one unit, because <the one file or key>` form from workflow step 1 instead. Units own disjoint files, waits name only defined units or none, isolation is one of `shared`, `worktree`, or `workspace`, and a check value never contains ` | `. In rig v1 `worktree` is a plain git worktree created with the owner's go-ahead, and `workspace` is accepted by the plan lint and uses the same worktree workflow.
+The `Fan-out:` line follows the closing fence, outside the fenced `rig-graph` block. It lists every unit ID in a wait-consistent order, with a waited-on unit first; a single-unit plan may use the `Fan-out: one unit, because <the one file or key>` form from workflow step 1 instead. Units own disjoint files, waits name only defined units or none, isolation is one of `shared`, `worktree`, or `workspace`, and a check value never contains ` | `. `worktree` is a plain git worktree created with the owner's go-ahead, and `workspace` is accepted by the plan lint and uses the same worktree workflow.
 
 Each ready task keeps its own plan and `Fan-out:` line. A batch is the set of ready tasks whose streams run together; it names each task's tree, files, and check before any launch.

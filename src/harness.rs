@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::error::{RigError, Result};
@@ -122,12 +122,55 @@ pub fn validate_role_name(name: &str) -> Result<()> {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AllowedSubagents {
+    None,
+    All,
+    List(BTreeSet<String>),
+}
+
+fn parse_allowed_subagents(value: &str, path: &Path) -> Result<AllowedSubagents> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(RigError::Role(format!("{}: allowed_subagents must not be empty", path.display())));
+    }
+    match trimmed {
+        "none" => return Ok(AllowedSubagents::None),
+        "all" | "*" => return Ok(AllowedSubagents::All),
+        _ => {}
+    }
+    let mut names = BTreeSet::new();
+    for raw in trimmed.split(',') {
+        let token = raw.trim();
+        if token.is_empty() {
+            return Err(RigError::Role(format!(
+                "{}: allowed_subagents {value:?} has an empty role name",
+                path.display()
+            )));
+        }
+        if matches!(token, "none" | "all" | "*") {
+            return Err(RigError::Role(format!(
+                "{}: allowed_subagents {value:?} mixes {token:?} with role names; use none, all, *, or a comma-separated list of role names",
+                path.display()
+            )));
+        }
+        validate_role_name(token).map_err(|error| match error {
+            RigError::Role(message) => RigError::Role(format!("{}: allowed_subagents: {message}", path.display())),
+            other => other,
+        })?;
+        names.insert(token.to_string());
+    }
+    Ok(AllowedSubagents::List(names))
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoleSpec {
     pub name: String,
     pub description: String,
     pub model: Option<String>,
     pub max_turns: u32,
+    pub max_turns_explicit: bool,
+    pub allowed_subagents: AllowedSubagents,
     pub body: String,
 }
 
@@ -150,6 +193,11 @@ pub fn load_role(home: &Path, name: &str) -> Result<RoleSpec> {
             .ok_or_else(|| RigError::Role(format!("{}: max_turns must be a positive integer", path.display())))?,
         None => 20,
     };
+    let max_turns_explicit = fields.contains_key("max_turns");
+    let allowed_subagents = match fields.get("allowed_subagents") {
+        Some(raw) => parse_allowed_subagents(raw, &path)?,
+        None => AllowedSubagents::None,
+    };
     let mut vars = BTreeMap::new();
     vars.insert("RIG_HOME".to_string(), home.display().to_string());
     let rendered = render::render(&body, &vars).map_err(|e| RigError::Role(format!("{}: {e}", path.display())))?;
@@ -158,6 +206,8 @@ pub fn load_role(home: &Path, name: &str) -> Result<RoleSpec> {
         description,
         model,
         max_turns,
+        max_turns_explicit,
+        allowed_subagents,
         body: rendered,
     })
 }

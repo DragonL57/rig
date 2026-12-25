@@ -49,6 +49,6 @@ Do not pause to ask whether to continue. Re-read the may-change files, combine t
 ## After the loop
 
 1. Run the repo's checks on the best kept commit: the loop scored one number. Report each clause of `Done when` met or not met, and end with one line naming what the checks did not cover.
-2. Review the loop branch once, with the roles `{{RIG_HOME}}/playbooks/review.md` step 1 names, launched as shell subprocesses with `rig role <name> --brief <file> --task-id <TASK-id> --out <file.json>`.
+2. Review the loop branch once, with the roles `{{RIG_HOME}}/playbooks/review.md` step 1 names, launched with the `Agent` tool or as shell subprocesses with `rig role <name> --brief <file> --task-id <TASK-id> --out <file.json>`.
 3. Report the baseline and best numbers with the best commit, the counts of kept, discarded, and crashed tries, the changes that helped most with their numbers, and `git diff --stat <start> <branch>`. The trail and the diff are the record.
 4. Merge nothing and push nothing: the user reviews and merges.

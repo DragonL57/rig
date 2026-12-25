@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::config::Limits;
 use crate::error::{RigError, Result};
-use crate::message::{Action, EnvOutput};
+use crate::message::{Action, ActionKind, EnvOutput, ObservationDetail};
 
 pub const SUBMIT_MARKER: &str = "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT";
 pub const OUTPUT_CAP_BYTES: usize = 1_048_576;
@@ -39,7 +39,7 @@ impl EnvConfig {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ExecOutcome {
     Completed(EnvOutput),
     Submitted { submission: String, output: EnvOutput },
@@ -86,6 +86,12 @@ impl LocalEnvironment {
 
 impl Environment for LocalEnvironment {
     fn execute(&self, action: &Action, remaining: Option<Duration>) -> Result<ExecOutcome> {
+        let ActionKind::Bash { command: script } = &action.kind else {
+            return Err(RigError::Workflow(format!(
+                "environment executes only bash actions, got {}",
+                action.kind.tool_name()
+            )));
+        };
         let timeout_secs = effective_timeout_secs(self.config.command_timeout_secs, remaining);
         let output_cap = self.config.output_cap_bytes;
         let inherited: BTreeMap<String, String> = std::env::vars().collect();
@@ -93,7 +99,7 @@ impl Environment for LocalEnvironment {
         let mut command = Command::new("/bin/sh");
         command
             .arg("-c")
-            .arg(&action.command)
+            .arg(script)
             .current_dir(&self.config.cwd)
             .env_clear()
             .envs(&child_environment)
@@ -205,9 +211,11 @@ impl Environment for LocalEnvironment {
         if timed_out {
             return Ok(ExecOutcome::Completed(EnvOutput {
                 output,
-                returncode: -1,
-                exception_info: format!("Command timed out after {timeout_secs} seconds"),
                 offload_path: None,
+                detail: ObservationDetail::Bash {
+                    returncode: -1,
+                    exception_info: format!("Command timed out after {timeout_secs} seconds"),
+                },
             }));
         }
 
@@ -226,15 +234,18 @@ impl Environment for LocalEnvironment {
             if let Some(submission) = submission_from_stdout(&stdout_text) {
                 return Ok(ExecOutcome::Submitted {
                     submission,
-                    output: EnvOutput { output, returncode, exception_info: String::new(), offload_path: None },
+                    output: EnvOutput {
+                        output,
+                        offload_path: None,
+                        detail: ObservationDetail::Bash { returncode, exception_info: String::new() },
+                    },
                 });
             }
         }
         Ok(ExecOutcome::Completed(EnvOutput {
             output,
-            returncode,
-            exception_info: String::new(),
             offload_path: None,
+            detail: ObservationDetail::Bash { returncode, exception_info: String::new() },
         }))
     }
 
@@ -327,9 +338,8 @@ fn resolve_reader(
 fn failed_outcome(exception_info: String) -> ExecOutcome {
     ExecOutcome::Completed(EnvOutput {
         output: String::new(),
-        returncode: -1,
-        exception_info,
         offload_path: None,
+        detail: ObservationDetail::Bash { returncode: -1, exception_info },
     })
 }
 

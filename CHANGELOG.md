@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### TASK-2 feat: add native context compaction and subagent tools
+
+- Automatic threshold compaction in `src/compact.rs` with structured `compaction-1` summaries, split-turn handling, summary projection, and `Model::summarize` in `src/model.rs`; settings `RIG_CONTEXT_WINDOW_TOKENS`, `RIG_COMPACT_RESERVE_TOKENS`, `RIG_COMPACT_KEEP_TOKENS`, and `RIG_COMPACT_MODEL`; a summarization failure ends the run with `ModelError` and content `compaction failed: ...`.
+- Native in-process subagents in `src/subagent.rs`: `Agent`, `get_subagent_result`, and `steer_subagent` tools alongside `bash`; foreground and background execution on a fixed worker pool of `RIG_MAX_SUBAGENTS` threads with a FIFO queue cap; role front matter `allowed_subagents`; depth cap `RIG_SUBAGENT_DEPTH`; steering, resume, inherited context, background notifications, submit gate with skipped observations, cancellation, and per-launch accounting.
+- Trajectory format `rig-1.1` with additive top-level `compactions` records and `info.stats` counters (`compactions`, `compaction_cost_usd`, `subagent_calls`, `subagent_steps`, `subagent_cost_usd`); subagent files under `<run-dir>/subagents/<agent-id>/`.
+- Harness contract, playbooks, and role bodies updated to the native tools; decisions `decision-5` and `decision-6`; docs updated with compaction and subagent architecture, settings, stores, and limits.
+
 ### TASK-1 feat: build the native Rust rig harness
 
 - Native Rust `rig` CLI with `run`, `role`, `mark`, `next`, `graph`, `check-plan`, `ledger check`, `observe new|list|brief|check|resolve`, and `info`.

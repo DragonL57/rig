@@ -37,6 +37,12 @@ const RIG_ENV_VARS: &[&str] = &[
     "RIG_RETRIES",
     "RIG_RETRY_BASE_MS",
     "RIG_KEEP_RUNS",
+    "RIG_CONTEXT_WINDOW_TOKENS",
+    "RIG_COMPACT_RESERVE_TOKENS",
+    "RIG_COMPACT_KEEP_TOKENS",
+    "RIG_COMPACT_MODEL",
+    "RIG_MAX_SUBAGENTS",
+    "RIG_SUBAGENT_DEPTH",
 ];
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -114,7 +120,7 @@ fn run_against_fake_server_saves_trajectory_and_hides_key() {
     assert!(!trajectory_text.contains("RIG_API_KEY"), "child env output must not expose RIG_API_KEY: {trajectory_text}");
     assert!(!trajectory_text.contains("RIG_API_KEY_FILE"));
     let trajectory: serde_json::Value = serde_json::from_str(&trajectory_text).expect("trajectory json");
-    assert_eq!(trajectory["trajectory_format"], "rig-1.0");
+    assert_eq!(trajectory["trajectory_format"], "rig-1.1");
     assert_eq!(trajectory["info"]["exit_status"], "Submitted");
     assert_eq!(trajectory["info"]["model"]["api_key"], "<redacted>");
     let messages = trajectory["messages"].as_array().unwrap();
@@ -572,7 +578,7 @@ fn role_wiring_model_turns_model_flag_and_output() {
         &std::fs::read_to_string(&custom_trajectory).expect("custom trajectory"),
     )
     .expect("custom trajectory json");
-    assert_eq!(custom["trajectory_format"], "rig-1.0");
+    assert_eq!(custom["trajectory_format"], "rig-1.1");
     let plain_run = std::fs::read_dir(project.join(".rig").join("runs"))
         .expect("runs dir")
         .map(|entry| entry.unwrap().path())
@@ -790,4 +796,310 @@ fn role_model_error_redacts_echoed_key_in_result_and_trajectory() {
     assert!(content.contains("401"), "exit content: {content}");
     assert!(content.contains("bad key"), "exit content: {content}");
     assert!(content.contains("<redacted>"), "exit content: {content}");
+}
+
+
+#[test]
+fn run_exposes_four_tools_and_spawns_foreground_and_background_subagents() {
+    let project = temp_dir("subagent-cli");
+    let home = fixture_harness(&project);
+    let secret = "sk-cli-subagent-secret";
+    let parent_calls = std::sync::Arc::new(std::sync::Mutex::new(0usize));
+    let handler_calls = parent_calls.clone();
+    let server = FakeServer::start_handler(move |request| {
+        let tools = request.body["tools"].as_array().cloned().unwrap_or_default();
+        if tools.len() == 1 {
+            let command = "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nchild done\\n'";
+            return Reply::ok(chat_tool_call_body(command, "child-call"));
+        }
+        let mut count = handler_calls.lock().unwrap();
+        *count += 1;
+        let body = match *count {
+            1 => json!({
+                "id": "chatcmpl-parent-1",
+                "object": "chat.completion",
+                "model": "test-model",
+                "choices": [{
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "role": "assistant",
+                        "content": null,
+                        "tool_calls": [
+                            {
+                                "id": "p1",
+                                "type": "function",
+                                "function": {
+                                    "name": "Agent",
+                                    "arguments": json!({
+                                        "prompt": "foreground work",
+                                        "description": "fg work",
+                                        "subagent_type": "implementer",
+                                        "run_in_background": false
+                                    }).to_string()
+                                }
+                            },
+                            {
+                                "id": "p2",
+                                "type": "function",
+                                "function": {
+                                    "name": "Agent",
+                                    "arguments": json!({
+                                        "prompt": "background work",
+                                        "description": "bg work",
+                                        "subagent_type": "implementer",
+                                        "name": "worker",
+                                        "run_in_background": true
+                                    }).to_string()
+                                }
+                            }
+                        ]
+                    }
+                }],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+            }).to_string(),
+            2 => json!({
+                "id": "chatcmpl-parent-2",
+                "object": "chat.completion",
+                "model": "test-model",
+                "choices": [{
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "role": "assistant",
+                        "content": null,
+                        "tool_calls": [{
+                            "id": "p3",
+                            "type": "function",
+                            "function": {
+                                "name": "get_subagent_result",
+                                "arguments": json!({"agent_id": "worker", "wait": true}).to_string()
+                            }
+                        }]
+                    }
+                }],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+            }).to_string(),
+            _ => chat_tool_call_body(
+                "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nparent done\\n'",
+                "p4",
+            ),
+        };
+        Reply::ok(body)
+    });
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", secret),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let trajectory_path = project.join("out").join("traj.json");
+    let output = rig(
+        &project,
+        &envs,
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "run", "--task", "delegate", "--task-id", "TASK-9",
+            "--output", trajectory_path.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let stdout = stdout_of(&output);
+    assert!(stdout.contains("Submitted"), "stdout: {stdout}");
+    assert!(stdout.contains("parent done"), "stdout: {stdout}");
+    assert!(!stdout.contains(secret), "stdout omits the key: {stdout}");
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 5, "two child calls plus three parent calls");
+    let parent_tools: Vec<&str> = requests[0].body["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .map(|tool| tool["function"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(parent_tools, vec!["bash", "Agent", "get_subagent_result", "steer_subagent"]);
+    let child_requests: Vec<&RequestRecord> = requests
+        .iter()
+        .filter(|request| request.body["tools"].as_array().map(|tools| tools.len() == 1).unwrap_or(false))
+        .collect();
+    assert_eq!(child_requests.len(), 2, "both children ran with bash only");
+    assert_eq!(child_requests[0].body["tools"][0]["function"]["name"], "bash");
+
+    let trajectory_text = std::fs::read_to_string(&trajectory_path).expect("trajectory");
+    assert!(!trajectory_text.contains(secret), "trajectory omits the key");
+    let trajectory: serde_json::Value = serde_json::from_str(&trajectory_text).expect("trajectory json");
+    assert_eq!(trajectory["trajectory_format"], "rig-1.1");
+    assert_eq!(trajectory["info"]["stats"]["subagent_calls"], 2);
+    assert!(trajectory["info"]["stats"]["subagent_steps"].as_u64().unwrap_or(0) >= 2);
+    let run_dir = std::fs::read_dir(project.join(".rig").join("runs"))
+        .expect("runs dir")
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.is_dir())
+        .expect("run directory");
+    let subagents_dir = run_dir.join("subagents");
+    let mut ids: Vec<String> = std::fs::read_dir(&subagents_dir)
+        .expect("subagents dir")
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    ids.sort();
+    assert_eq!(ids, vec!["implementer-1".to_string(), "implementer-2".to_string()]);
+    for id in &ids {
+        let dir = subagents_dir.join(id);
+        assert!(dir.join("trajectory.json").is_file(), "{id} trajectory exists");
+        let result_text = std::fs::read_to_string(dir.join("result.json")).expect("result.json");
+        assert!(!result_text.contains(secret), "result redacts the key");
+        let result: serde_json::Value = serde_json::from_str(&result_text).expect("result json");
+        assert_eq!(result["exit_status"], "Submitted");
+        assert_eq!(result["role"], "implementer");
+        assert!(result["trajectory"].is_string());
+    }
+    let fg_result: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(subagents_dir.join("implementer-1").join("result.json")).expect("fg result"),
+    )
+    .expect("json");
+    assert_eq!(fg_result["submission"], "child done");
+    let bg_result: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(subagents_dir.join("implementer-2").join("result.json")).expect("bg result"),
+    )
+    .expect("json");
+    assert_eq!(bg_result["name"], "worker");
+    assert_eq!(bg_result["submission"], "child done");
+}
+
+#[test]
+fn role_without_allowed_subagents_advertises_bash_only_and_delegator_advertises_four() {
+    let project = temp_dir("subagent-role-tools");
+    let home = fixture_harness(&project);
+    write_file(&project.join("brief.txt"), "Do the work.\n");
+    let submit_command = "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\ndone\\n'";
+
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body(submit_command, "call-1"))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-role-tools"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "role", "implementer", "--brief", "brief.txt"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    let tools = requests[0].body["tools"].as_array().expect("tools");
+    assert_eq!(tools.len(), 1, "implementer has no allowed_subagents");
+    assert_eq!(tools[0]["function"]["name"], "bash");
+
+    let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body(submit_command, "call-1"))]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-role-tools"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "role", "delegator", "--brief", "brief.txt"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    let names: Vec<&str> = requests[0].body["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .map(|tool| tool["function"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["bash", "Agent", "get_subagent_result", "steer_subagent"]);
+}
+
+#[test]
+fn role_allowlist_rejection_is_a_tool_observation() {
+    let project = temp_dir("subagent-allowlist");
+    let home = fixture_harness(&project);
+    write_file(
+        &home.join("agents").join("limited.md"),
+        "---\nversion: 1\ndescription: Limited delegator\nallowed_subagents: plain\n---\nYou are limited.\n",
+    );
+    write_file(&project.join("brief.txt"), "Delegate.\n");
+    let server = FakeServer::start(vec![
+        Reply::ok(json!({
+            "id": "chatcmpl-1",
+            "object": "chat.completion",
+            "model": "test-model",
+            "choices": [{
+                "index": 0,
+                "finish_reason": "tool_calls",
+                "message": {
+                    "role": "assistant",
+                    "content": null,
+                    "tool_calls": [{
+                        "id": "c1",
+                        "type": "function",
+                        "function": {
+                            "name": "Agent",
+                            "arguments": json!({
+                                "prompt": "work",
+                                "description": "work",
+                                "subagent_type": "implementer",
+                                "run_in_background": false
+                            }).to_string()
+                        }
+                    }]
+                }
+            }],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+        }).to_string()),
+        Reply::ok(chat_tool_call_body(
+            "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\ndone\\n'",
+            "c2",
+        )),
+    ]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-allowlist"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let trajectory_path = project.join("out").join("traj.json");
+    let output = rig(
+        &project,
+        &envs,
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "role", "limited", "--brief", "brief.txt",
+            "--output", trajectory_path.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let trajectory: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&trajectory_path).expect("trajectory"),
+    )
+    .expect("json");
+    let tool = trajectory["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "tool")
+        .expect("tool observation");
+    let content: serde_json::Value = serde_json::from_str(tool["content"].as_str().unwrap()).expect("json");
+    assert_eq!(content["status"], "error");
+    assert!(content["message"].as_str().unwrap().contains("not allowed"), "content: {content}");
+    let subagents_dir = trajectory_path.parent().unwrap().join("subagents");
+    assert!(!subagents_dir.exists() || std::fs::read_dir(&subagents_dir).unwrap().count() == 0, "rejected spawn creates no child directory");
 }

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use rig::config::Limits;
 use rig::env::{child_env, EnvConfig, Environment, ExecOutcome, LocalEnvironment, OUTPUT_CAP_BYTES, SUBMIT_MARKER};
-use rig::message::Action;
+use rig::message::{Action, ActionKind, ObservationDetail};
 
 fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rig-env-{name}-{}", std::process::id()));
@@ -18,7 +18,7 @@ fn temp_dir(name: &str) -> PathBuf {
 }
 
 fn action(command: &str) -> Action {
-    Action { command: command.to_string(), tool_call_id: None }
+    Action { tool_call_id: None, kind: ActionKind::Bash { command: command.to_string() } }
 }
 
 fn env_with(cwd: &std::path::Path, timeout_secs: u64) -> LocalEnvironment {
@@ -32,11 +32,12 @@ fn runs_command_in_cwd_and_captures_output() {
     let dir = temp_dir("capture");
     let outcome = env_with(&dir, 30).execute(&action("pwd; echo out; echo err >&2; exit 3"), None).expect("execute");
     let ExecOutcome::Completed(output) = outcome else { panic!("expected completed outcome") };
-    assert_eq!(output.returncode, 3);
+    let ObservationDetail::Bash { returncode, exception_info } = &output.detail else { panic!("bash detail") };
+    assert_eq!(*returncode, 3);
     assert!(output.output.contains(&dir.display().to_string()), "output: {}", output.output);
     assert!(output.output.contains("out"));
     assert!(output.output.contains("err"));
-    assert!(output.exception_info.is_empty());
+    assert!(exception_info.is_empty());
 }
 
 #[test]
@@ -56,7 +57,7 @@ fn submit_marker_with_nonzero_exit_is_not_submitted() {
     let command = format!("printf '{SUBMIT_MARKER}\\nanswer\\n'; exit 2");
     let outcome = env_with(&dir, 30).execute(&action(&command), None).expect("execute");
     match outcome {
-        ExecOutcome::Completed(output) => assert_eq!(output.returncode, 2),
+        ExecOutcome::Completed(output) => match &output.detail { ObservationDetail::Bash { returncode, .. } => assert_eq!(*returncode, 2), _ => panic!("bash detail") },
         other => panic!("rc 2 must not submit, got {other:?}"),
     }
 }
@@ -70,8 +71,9 @@ fn timeout_kills_process_group_and_is_reported() {
         .expect("execute");
     assert!(started.elapsed() < Duration::from_secs(5), "timeout returns promptly");
     let ExecOutcome::Completed(output) = outcome else { panic!("timeout must not submit") };
-    assert_ne!(output.returncode, 0);
-    assert!(output.exception_info.to_lowercase().contains("timed out") || output.exception_info.to_lowercase().contains("timeout"), "exception_info: {}", output.exception_info);
+    let ObservationDetail::Bash { returncode, exception_info } = &output.detail else { panic!("bash detail") };
+    assert_ne!(*returncode, 0);
+    assert!(exception_info.to_lowercase().contains("timed out") || exception_info.to_lowercase().contains("timeout"), "exception_info: {exception_info}");
     if let Ok(pid) = std::fs::read_to_string(dir.join("child.pid")) {
         let pid = pid.trim().to_string();
         if !pid.is_empty() {
@@ -90,7 +92,8 @@ fn remaining_wall_time_clamps_command_timeout() {
         .expect("execute");
     assert!(started.elapsed() < Duration::from_secs(3), "remaining wall time clamps the command timeout");
     let ExecOutcome::Completed(output) = outcome else { panic!("timeout must not submit") };
-    assert_ne!(output.returncode, 0);
+    let ObservationDetail::Bash { returncode, .. } = &output.detail else { panic!("bash detail") };
+    assert_ne!(*returncode, 0);
 }
 
 #[test]
@@ -155,7 +158,8 @@ fn runs_command_with_configured_environment_and_scrubs_key_names() {
         .execute(&action("printf '%s|%s' \"$RIG_TEST_VALUE\" \"${RIG_API_KEY:-missing}\""), None)
         .expect("execute");
     let ExecOutcome::Completed(output) = outcome else { panic!("expected completed") };
-    assert_eq!(output.returncode, 0);
+    let ObservationDetail::Bash { returncode, .. } = &output.detail else { panic!("bash detail") };
+    assert_eq!(*returncode, 0);
     assert_eq!(output.output, "configured|missing");
     assert!(!output.output.contains("sk-should-not-pass"));
 }
@@ -169,7 +173,8 @@ fn output_cap_truncates_on_utf8_character_boundary() {
     config.output_cap_bytes = 15;
     let outcome = LocalEnvironment::new(config).execute(&action("cat chars.txt"), None).expect("execute");
     let ExecOutcome::Completed(output) = outcome else { panic!("expected completed") };
-    assert_eq!(output.returncode, 0);
+    let ObservationDetail::Bash { returncode, .. } = &output.detail else { panic!("bash detail") };
+    assert_eq!(*returncode, 0);
     assert!(output.output.starts_with(&"é".repeat(7)), "multibyte text is kept up to a boundary: {:?}", output.output);
     assert!(!output.output.starts_with(&"é".repeat(8)), "output fits within the 15-byte cap");
     assert!(!output.output.contains('\u{FFFD}'), "truncation does not corrupt a character");
@@ -186,11 +191,11 @@ fn timeout_stays_armed_while_background_child_holds_pipes() {
         .expect("execute");
     assert!(started.elapsed() < Duration::from_secs(5), "timeout returns promptly even when a background child holds stdout/stderr open");
     let ExecOutcome::Completed(output) = outcome else { panic!("timeout must not submit") };
-    assert_eq!(output.returncode, -1);
+    let ObservationDetail::Bash { returncode, exception_info } = &output.detail else { panic!("bash detail") };
+    assert_eq!(*returncode, -1);
     assert!(
-        output.exception_info.to_lowercase().contains("timed out"),
-        "exception_info: {}",
-        output.exception_info
+        exception_info.to_lowercase().contains("timed out"),
+        "exception_info: {exception_info}"
     );
 }
 
@@ -210,6 +215,7 @@ fn configured_secret_scrubs_overrides_containing_it() {
         )
         .expect("execute");
     let ExecOutcome::Completed(output) = outcome else { panic!("expected completed") };
-    assert_eq!(output.returncode, 0);
+    let ObservationDetail::Bash { returncode, .. } = &output.detail else { panic!("bash detail") };
+    assert_eq!(*returncode, 0);
     assert_eq!(output.output, "configured|missing|missing");
 }

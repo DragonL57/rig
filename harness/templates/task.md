@@ -5,7 +5,7 @@ version: 1
 
 Work in `{{cwd}}` with the harness home at `{{rig_home}}`. You are running as role `{{role}}`.
 If your system prompt did not already include the contract, read `{{rig_home}}/contract.md` first.
-You have one tool: bash, and every response must call it with one command argument.
+Your tools are `bash`, and `Agent`, `get_subagent_result`, and `steer_subagent` when the session allows subagents. Every response must call at least one available tool.
 
 ## Task
 

@@ -1,6 +1,26 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+pub const TOOL_BASH: &str = "bash";
+pub const TOOL_AGENT: &str = "Agent";
+pub const TOOL_GET_RESULT: &str = "get_subagent_result";
+pub const TOOL_STEER: &str = "steer_subagent";
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ToolSet {
+    pub subagents: bool,
+}
+
+impl ToolSet {
+    pub fn bash_only() -> Self {
+        ToolSet { subagents: false }
+    }
+
+    pub fn all() -> Self {
+        ToolSet { subagents: true }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ToolFunction {
     pub name: String,
@@ -28,21 +48,129 @@ pub struct Message {
     pub extra: Option<Value>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Action {
-    pub command: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_call_id: Option<String>,
+fn default_true() -> bool {
+    true
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AgentRequest {
+    pub prompt: String,
+    pub description: String,
+    pub subagent_type: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub max_turns: Option<u32>,
+    #[serde(default = "default_true")]
+    pub run_in_background: bool,
+    #[serde(default)]
+    pub resume: Option<String>,
+    #[serde(default)]
+    pub inherit_context: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GetSubagentResultRequest {
+    pub agent_id: String,
+    #[serde(default)]
+    pub wait: bool,
+    #[serde(default)]
+    pub verbose: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SteerSubagentRequest {
+    pub agent_id: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "tool")]
+pub enum ActionKind {
+    #[serde(rename = "bash")]
+    Bash { command: String },
+    #[serde(rename = "Agent")]
+    Agent(AgentRequest),
+    #[serde(rename = "get_subagent_result")]
+    GetSubagentResult(GetSubagentResultRequest),
+    #[serde(rename = "steer_subagent")]
+    SteerSubagent(SteerSubagentRequest),
+}
+
+impl ActionKind {
+    pub fn tool_name(&self) -> &'static str {
+        match self {
+            ActionKind::Bash { .. } => TOOL_BASH,
+            ActionKind::Agent(_) => TOOL_AGENT,
+            ActionKind::GetSubagentResult(_) => TOOL_GET_RESULT,
+            ActionKind::SteerSubagent(_) => TOOL_STEER,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Action {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    pub kind: ActionKind,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
+pub struct SubagentObservation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trajectory: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verbose_messages: Option<Vec<Message>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub enum ObservationDetail {
+    Bash { returncode: i32, exception_info: String },
+    Subagent(SubagentObservation),
+    Skipped { tool: String, reason: String },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct EnvOutput {
     pub output: String,
-    pub returncode: i32,
-    #[serde(default)]
-    pub exception_info: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offload_path: Option<String>,
+    pub detail: ObservationDetail,
+}
+
+pub fn redact_json(value: Value, redact: &dyn Fn(&str) -> String) -> Value {
+    match value {
+        Value::String(text) => Value::String(redact(&text)),
+        Value::Array(items) => {
+            Value::Array(items.into_iter().map(|item| redact_json(item, redact)).collect())
+        }
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(key, item)| (key, redact_json(item, redact)))
+                .collect(),
+        ),
+        other => other,
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -59,6 +187,32 @@ impl Usage {
         let output = output_per_mtok.unwrap_or(0.0);
         (self.prompt_tokens as f64 * input + self.completion_tokens as f64 * output) / 1_000_000.0
     }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
+pub struct CompactionState {
+    pub summary: String,
+    pub first_kept_index: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
+pub struct CompactionRecord {
+    pub first_kept_index: usize,
+    pub summarized_end_index: usize,
+    pub tokens_before: u64,
+    pub summary: String,
+    pub usage: Usage,
+    pub cost_usd: f64,
+    pub model: String,
+    pub prompt_version: String,
+    pub split_turn: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
+pub struct SessionSnapshot {
+    pub messages: Vec<Message>,
+    pub compaction: Option<CompactionState>,
+    pub compactions: Vec<CompactionRecord>,
 }
 
 impl Message {
@@ -128,8 +282,7 @@ impl Message {
         self.extra.as_ref()?.get(key)?.as_f64()
     }
 
-    /// Validate `extra.actions` before an action is executed; callers that
-    /// format observations use the lenient `actions()` below.
+    /// Validate `extra.actions` before an action is executed or formatted.
     pub fn try_actions(&self) -> std::result::Result<Vec<Action>, String> {
         let Some(extra) = self.extra.as_ref() else {
             return Ok(Vec::new());
@@ -139,12 +292,6 @@ impl Message {
         };
         serde_json::from_value::<Vec<Action>>(actions.clone())
             .map_err(|error| format!("malformed extra.actions: {error}"))
-    }
-
-    /// Lenient view for observation formatting; callers validate with
-    /// `try_actions()` before executing anything.
-    pub fn actions(&self) -> Vec<Action> {
-        self.try_actions().unwrap_or_default()
     }
 
     /// Wire shape for the chat completions API: extra fields stay local.

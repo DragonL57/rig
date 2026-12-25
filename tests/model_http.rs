@@ -17,7 +17,7 @@ use time::OffsetDateTime;
 use rig::agent::{Agent, AgentConfig, TrajectoryWriter};
 use rig::config::Limits;
 use rig::env::ExecOutcome;
-use rig::message::{Action, EnvOutput, ToolCall, ToolFunction};
+use rig::message::{Action, ActionKind, EnvOutput, ObservationDetail, ToolCall, ToolFunction, ToolSet};
 use rig::model::{parse_actions, ModelConfig, OpenAiModel};
 use bodies_model::*;
 use http::*;
@@ -29,6 +29,29 @@ fn temp_dir(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
     dir
+}
+
+fn chat_tool_call_body_usage(command: &str, id: &str, prompt_tokens: u64, completion_tokens: u64) -> String {
+    json!({
+        "id": "chatcmpl-test",
+        "object": "chat.completion",
+        "model": "test-model",
+        "choices": [{
+            "index": 0,
+            "finish_reason": "tool_calls",
+            "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [{
+                    "id": id,
+                    "type": "function",
+                    "function": {"name": "bash", "arguments": json!({"command": command}).to_string()}
+                }]
+            }
+        }],
+        "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "total_tokens": prompt_tokens + completion_tokens}
+    })
+    .to_string()
 }
 
 fn model_for(server: &FakeServer, limits: Limits, secret: &str) -> OpenAiModel {
@@ -51,13 +74,16 @@ fn agent_config(dir: &Path, limits: Limits) -> AgentConfig {
     }
 }
 
-fn completed(output: &str) -> ExecOutcome {
-    ExecOutcome::Completed(EnvOutput {
+fn bash_output(output: &str) -> EnvOutput {
+    EnvOutput {
         output: output.to_string(),
-        returncode: 0,
-        exception_info: String::new(),
         offload_path: None,
-    })
+        detail: ObservationDetail::Bash { returncode: 0, exception_info: String::new() },
+    }
+}
+
+fn completed(output: &str) -> ExecOutcome {
+    ExecOutcome::Completed(bash_output(output))
 }
 
 fn unknown_tool_body(tool_name: &str, command: &str, id: &str) -> String {
@@ -96,12 +122,7 @@ fn fake_server_run_submits_and_trajectory_redacts_key() {
         completed("hi\n"),
         ExecOutcome::Submitted {
             submission: "all done".to_string(),
-            output: EnvOutput {
-                output: "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nall done".to_string(),
-                returncode: 0,
-                exception_info: String::new(),
-                offload_path: None,
-            },
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nall done"),
         },
     ]);
     let mut agent = Agent::new(model, env, agent_config(&dir, Limits::default()));
@@ -124,7 +145,7 @@ fn fake_server_run_submits_and_trajectory_redacts_key() {
     let trajectory_text = std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory");
     assert!(!trajectory_text.contains(secret), "trajectory text never contains the API key");
     let trajectory: serde_json::Value = serde_json::from_str(&trajectory_text).expect("json");
-    assert_eq!(trajectory["trajectory_format"], "rig-1.0");
+    assert_eq!(trajectory["trajectory_format"], "rig-1.1");
     assert_eq!(trajectory["info"]["model"]["api_key"], "<redacted>");
     assert_eq!(trajectory["info"]["exit_status"], "Submitted");
     let last = trajectory["messages"].as_array().unwrap().last().unwrap().clone();
@@ -216,7 +237,7 @@ fn server_error_is_retried_then_succeeds() {
         completed("hi\n"),
         ExecOutcome::Submitted {
             submission: "ok".to_string(),
-            output: EnvOutput { output: "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nok".to_string(), returncode: 0, exception_info: String::new(), offload_path: None },
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nok"),
         },
     ]);
     let started = Instant::now();
@@ -283,32 +304,32 @@ fn parse_actions_rejects_bad_tool_calls_and_accepts_valid_ones() {
         kind: "function".to_string(),
         function: ToolFunction { name: name.to_string(), arguments: arguments.to_string() },
     };
+    let allowed = ToolSet::bash_only();
     let unknown = vec![call("shell", r#"{"command":"echo hi"}"#)];
-    assert!(parse_actions(&unknown, Some("tool_calls")).is_err());
+    assert!(parse_actions(&unknown, Some("tool_calls"), &allowed).is_err());
     let bad_json = vec![call("bash", "{not json")];
-    assert!(parse_actions(&bad_json, Some("tool_calls")).is_err());
+    assert!(parse_actions(&bad_json, Some("tool_calls"), &allowed).is_err());
     let missing = vec![call("bash", r#"{"cmd":"echo hi"}"#)];
-    assert!(parse_actions(&missing, Some("tool_calls")).is_err());
+    assert!(parse_actions(&missing, Some("tool_calls"), &allowed).is_err());
     let empty = Vec::new();
-    assert!(parse_actions(&empty, Some("stop")).is_err());
+    assert!(parse_actions(&empty, Some("stop"), &allowed).is_err());
     let valid = vec![call("bash", r#"{"command":"echo hi"}"#)];
-    let actions: Vec<Action> = parse_actions(&valid, Some("tool_calls")).expect("valid tool call");
+    let actions: Vec<Action> = parse_actions(&valid, Some("tool_calls"), &allowed).expect("valid tool call");
     assert_eq!(actions.len(), 1);
-    assert_eq!(actions[0].command, "echo hi");
+    assert_eq!(actions[0].kind, ActionKind::Bash { command: "echo hi".to_string() });
 }
 
 #[test]
 fn observation_formatting_redacts_secret_and_offloads_long_output() {
     let _dir = temp_dir("obs");
     let secret = "sk-secret-obs";
-    let assistant = rig::message::Message::assistant(
-        None,
-        Vec::new(),
-        json!({"actions": [{"command": "echo big", "tool_call_id": "t1"}]}),
-    );
+    let actions = vec![Action {
+        tool_call_id: Some("t1".to_string()),
+        kind: ActionKind::Bash { command: "echo big".to_string() },
+    }];
     let long = format!("{} {secret}", "é".repeat(6000));
-    let output = EnvOutput { output: long.clone(), returncode: 0, exception_info: String::new(), offload_path: None };
-    let messages = rig::model::format_observation_messages(&assistant, std::slice::from_ref(&output), Some(secret));
+    let output = bash_output(&long);
+    let messages = rig::model::format_observation_messages(&actions, std::slice::from_ref(&output), Some(secret));
     assert_eq!(messages.len(), 1);
     let content = messages[0].content.clone().expect("content");
     assert!(!content.contains(secret));
@@ -360,12 +381,7 @@ fn retry_after_header_is_honored_for_503() {
         completed("hi\n"),
         ExecOutcome::Submitted {
             submission: "done".to_string(),
-            output: EnvOutput {
-                output: "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\ndone".to_string(),
-                returncode: 0,
-                exception_info: String::new(),
-                offload_path: None,
-            },
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\ndone"),
         },
     ]);
     let started = Instant::now();
@@ -399,12 +415,7 @@ fn retry_after_http_date_is_honored_for_503() {
         completed("hi\n"),
         ExecOutcome::Submitted {
             submission: "done".to_string(),
-            output: EnvOutput {
-                output: "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\ndone".to_string(),
-                returncode: 0,
-                exception_info: String::new(),
-                offload_path: None,
-            },
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\ndone"),
         },
     ]);
     let started = Instant::now();
@@ -484,12 +495,7 @@ fn production_model_redacts_observation_offload_and_trajectory() {
         completed(&big_output),
         ExecOutcome::Submitted {
             submission: "done".to_string(),
-            output: EnvOutput {
-                output: "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\ndone".to_string(),
-                returncode: 0,
-                exception_info: String::new(),
-                offload_path: None,
-            },
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\ndone"),
         },
     ]);
     let mut agent = Agent::new(model, env, agent_config(&dir, Limits::default()));

@@ -141,6 +141,17 @@ fn contract_carries_load_bearing_mechanics() {
         "Do not collapse \"cannot determine\"",
         "Use the existing dependency or the standard library first",
         "Do not rebuild what the framework provides",
+        "`Agent`, `get_subagent_result`, and `steer_subagent`",
+        "`RIG_CONTEXT_WINDOW_TOKENS`",
+        "`RIG_COMPACT_MODEL`",
+        "`RIG_MAX_SUBAGENTS`",
+        "`RIG_SUBAGENT_DEPTH`",
+        "Background subagent results:",
+        "compaction failed:",
+        "rig-1.1",
+        "subagents/<agent-id>/trajectory.json",
+        "allowed_subagents",
+        "shared checkout",
     ] {
         assert!(contract.contains(needle), "contract must carry {needle:?}");
     }

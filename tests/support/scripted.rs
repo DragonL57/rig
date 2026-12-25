@@ -6,24 +6,33 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use rig::error::{Result, RigError};
-use rig::message::{EnvOutput, Message, ToolCall, ToolFunction};
-use rig::model::{format_observation_messages, redact_secret, Model, QueryResult};
+use rig::message::{Action, EnvOutput, Message, ToolCall, ToolFunction};
+use rig::model::{format_observation_messages, redact_secret, Model, QueryResult, SummaryCompletion};
 
 pub struct ScriptedModel {
     replies: Mutex<VecDeque<QueryResult>>,
+    summaries: Mutex<VecDeque<Result<SummaryCompletion>>>,
     delay: Option<Duration>,
     secret: Option<String>,
     pub seen: Mutex<Vec<Vec<Message>>>,
+    pub summary_requests: Mutex<Vec<(Option<String>, String, String)>>,
 }
 
 impl ScriptedModel {
     pub fn new(replies: Vec<QueryResult>) -> Self {
         ScriptedModel {
             replies: Mutex::new(replies.into()),
+            summaries: Mutex::new(VecDeque::new()),
             delay: None,
             secret: None,
             seen: Mutex::new(Vec::new()),
+            summary_requests: Mutex::new(Vec::new()),
         }
+    }
+
+    pub fn with_summaries(mut self, summaries: Vec<Result<SummaryCompletion>>) -> Self {
+        self.summaries = Mutex::new(summaries.into());
+        self
     }
 
     pub fn with_delay(mut self, delay: Duration) -> Self {
@@ -50,8 +59,26 @@ impl Model for ScriptedModel {
             .ok_or_else(|| RigError::Model("scripted model ran out of replies".into()))
     }
 
-    fn format_observation_messages(&self, assistant: &Message, outputs: &[EnvOutput]) -> Vec<Message> {
-        format_observation_messages(assistant, outputs, self.secret.as_deref())
+    fn summarize(
+        &self,
+        model_override: Option<&str>,
+        system: &str,
+        user: &str,
+        _remaining: Option<Duration>,
+    ) -> Result<SummaryCompletion> {
+        self.summary_requests
+            .lock()
+            .unwrap()
+            .push((model_override.map(str::to_owned), system.to_string(), user.to_string()));
+        self.summaries
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| Err(RigError::Model("scripted model ran out of summaries".into())))
+    }
+
+    fn format_observation_messages(&self, actions: &[Action], outputs: &[EnvOutput]) -> Vec<Message> {
+        format_observation_messages(actions, outputs, self.secret.as_deref())
     }
 
     fn redact(&self, text: &str) -> String {
@@ -77,7 +104,7 @@ pub fn tool_reply_cost(command: &str, id: &str, cost: f64) -> QueryResult {
         },
     };
     let extra = json!({
-        "actions": [{"command": command, "tool_call_id": id}],
+        "actions": [{"tool_call_id": id, "kind": {"tool": "bash", "command": command}}],
         "cost": cost,
         "usage": {"prompt_tokens": 0, "completion_tokens": 0}
     });

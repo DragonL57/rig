@@ -1,17 +1,23 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use crate::agent::{
-    runs_dir, Agent, AgentConfig, RunOutcome, TrajectoryWriter, MAX_CONSECUTIVE_FORMAT_ERRORS,
+    runs_dir, Agent, AgentConfig, RunMetadata, RunOutcome, TrajectoryWriter,
+    MAX_CONSECUTIVE_FORMAT_ERRORS,
 };
 use crate::config::{Config, Overrides};
 use crate::env::{EnvConfig, LocalEnvironment};
 use crate::error::{RigError, Result};
-use crate::harness;
+use crate::harness::{self, AllowedSubagents};
+use crate::message::ToolSet;
 use crate::model::{ModelConfig, OpenAiModel};
+use crate::subagent::{
+    ChildOutcome, LaunchRequest, SubagentControl, SubagentLauncher, SubagentManager,
+};
 
 #[derive(Clone, Debug, Default)]
 pub struct RunArgs {
@@ -114,26 +120,121 @@ fn build_agent(
     config: &Config,
     system_text: String,
     trajectory_path: PathBuf,
+    model_name: &str,
+    limits: &crate::config::Limits,
+    allowed_tools: ToolSet,
 ) -> Result<Agent<OpenAiModel, LocalEnvironment>> {
     let model_config = ModelConfig {
-        model: config.model.clone(),
+        model: model_name.to_string(),
         api_base: config.api_base.clone(),
         api_key: config.api_key.clone(),
-        limits: config.limits.clone(),
+        limits: limits.clone(),
     };
-    let mut env_config = EnvConfig::for_cwd(&config.cwd, &config.limits);
+    let mut env_config = EnvConfig::for_cwd(&config.cwd, limits);
     env_config.secret = Some(config.api_key.clone());
     let env = LocalEnvironment::new(env_config);
     let writer = TrajectoryWriter::new(trajectory_path);
     let agent_config = AgentConfig {
         system_text,
         instance_template: harness::task_template(&config.harness_home)?,
-        limits: config.limits.clone(),
+        limits: limits.clone(),
         max_consecutive_format_errors: MAX_CONSECUTIVE_FORMAT_ERRORS,
         trajectory: Some(writer),
     };
-    let model = OpenAiModel::new(model_config)?;
+    let model = OpenAiModel::new(model_config)?.with_allowed_tools(allowed_tools);
     Ok(Agent::new(model, env, agent_config))
+}
+
+struct RoleLauncher {
+    config: Config,
+}
+
+impl RoleLauncher {
+    fn tool_set(&self, request: &LaunchRequest) -> ToolSet {
+        let subagents = request.depth < self.config.limits.subagent_depth
+            && request.role.allowed_subagents != AllowedSubagents::None;
+        if subagents {
+            ToolSet::all()
+        } else {
+            ToolSet::bash_only()
+        }
+    }
+}
+
+impl SubagentLauncher for RoleLauncher {
+    fn launch(
+        &self,
+        request: LaunchRequest,
+        control: Arc<SubagentControl>,
+        manager: Arc<SubagentManager>,
+    ) -> Result<ChildOutcome> {
+        let contract = harness::contract(&request.harness_home)?;
+        let system_text = format!("{contract}\n\n{}", request.role.body);
+        let allowed_tools = self.tool_set(&request);
+        let mut agent = build_agent(
+            &self.config,
+            system_text,
+            request.trajectory_path.clone(),
+            &request.model,
+            &request.limits,
+            allowed_tools,
+        )?;
+        agent.set_subagent_launcher(manager);
+        agent.set_subagent_scope(request.depth, request.role.allowed_subagents.clone());
+        agent.set_run_metadata(RunMetadata {
+            model: request.model.clone(),
+            task_id: request.task_id.clone(),
+            cwd: request.cwd.clone(),
+            harness_home: request.harness_home.clone(),
+        });
+        if let Some(snapshot) = request.resume_state.clone() {
+            agent.restore_session(snapshot);
+        } else if !request.parent_messages.is_empty() {
+            agent.seed_inherited_context(request.parent_messages.clone());
+        }
+        let vars = run_vars(
+            &request.prompt,
+            &request.task_id,
+            &request.cwd,
+            &request.harness_home,
+            &request.role.name,
+        );
+        let outcome = agent.run_with_control(&request.prompt, &vars, Some(control))?;
+        Ok(ChildOutcome {
+            exit_status: outcome.exit_status,
+            submission: outcome.submission,
+            steps: outcome.steps,
+            cost_usd: outcome.cost_usd,
+            trajectory: outcome.trajectory_path,
+            session: agent.snapshot_session(),
+        })
+    }
+}
+
+fn attach_subagents(
+    agent: &mut Agent<OpenAiModel, LocalEnvironment>,
+    config: &Config,
+    run_dir: &Path,
+    depth: u32,
+    allowed: AllowedSubagents,
+    task_id: &str,
+) {
+    let api_key = config.api_key.clone();
+    let manager = SubagentManager::new(
+        run_dir.to_path_buf(),
+        Arc::new(RoleLauncher { config: config.clone() }),
+        config.limits.max_subagents,
+        config.limits.subagent_depth,
+        Arc::new(move |text: &str| crate::model::redact_secret(text, Some(&api_key))),
+    );
+    agent.set_subagent_launcher(manager);
+    agent.set_subagent_scope(depth, allowed);
+    agent.set_run_metadata(RunMetadata {
+        model: config.model.clone(),
+        task_id: task_id.to_string(),
+        cwd: config.cwd.clone(),
+        harness_home: config.harness_home.clone(),
+    });
 }
 
 fn run_vars(
@@ -171,8 +272,16 @@ pub fn run_main(args: RunArgs) -> Result<RunOutcome> {
         .output
         .clone()
         .unwrap_or_else(|| run_dir.join("trajectory.json"));
-    let mut agent = build_agent(&config, system_text, trajectory_path)?;
+    let mut agent = build_agent(
+        &config,
+        system_text,
+        trajectory_path,
+        &config.model,
+        &config.limits,
+        ToolSet::all(),
+    )?;
     let task_id = args.task_id.clone().unwrap_or_else(|| "-".to_string());
+    attach_subagents(&mut agent, &config, &run_dir, 0, AllowedSubagents::All, &task_id);
     let vars = run_vars(
         &args.task,
         &task_id,
@@ -231,8 +340,28 @@ pub fn run_role(args: RoleArgs) -> Result<RoleReport> {
         .output
         .clone()
         .unwrap_or_else(|| run_dir.join("trajectory.json"));
-    let mut agent = build_agent(&config, system_text, trajectory_path)?;
+    let allowed_tools = if spec.allowed_subagents != AllowedSubagents::None {
+        ToolSet::all()
+    } else {
+        ToolSet::bash_only()
+    };
+    let mut agent = build_agent(
+        &config,
+        system_text,
+        trajectory_path,
+        &config.model,
+        &config.limits,
+        allowed_tools,
+    )?;
     let task_id = args.task_id.clone().unwrap_or_else(|| "-".to_string());
+    attach_subagents(
+        &mut agent,
+        &config,
+        &run_dir,
+        0,
+        spec.allowed_subagents.clone(),
+        &task_id,
+    );
     let vars = run_vars(
         &brief,
         &task_id,

@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod cli;
+pub mod compact;
 pub mod config;
 pub mod env;
 pub mod error;
@@ -9,4 +10,5 @@ pub mod model;
 pub mod observe;
 pub mod render;
 pub mod roles;
+pub mod subagent;
 pub mod workflow;

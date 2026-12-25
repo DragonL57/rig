@@ -38,6 +38,20 @@ pub struct FakeServer {
 
 impl FakeServer {
     pub fn start(replies: Vec<Reply>) -> Self {
+        let index = Arc::new(Mutex::new(0usize));
+        FakeServer::start_handler(move |_| {
+            let mut slot = index.lock().unwrap();
+            let reply = replies
+                .get(*slot)
+                .or_else(|| replies.last())
+                .cloned()
+                .unwrap_or_else(|| Reply::status(500, "{\"error\":\"no scripted reply\"}"));
+            *slot += 1;
+            reply
+        })
+    }
+
+    pub fn start_handler(handler: impl Fn(&RequestRecord) -> Reply + Send + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake server");
         let addr = listener.local_addr().expect("fake server addr");
         let received = Arc::new(Mutex::new(Vec::new()));
@@ -45,7 +59,6 @@ impl FakeServer {
         let rec = received.clone();
         let stop_t = stop.clone();
         let handle = thread::spawn(move || {
-            let mut index = 0usize;
             for stream in listener.incoming() {
                 if stop_t.load(Ordering::SeqCst) {
                     break;
@@ -54,13 +67,8 @@ impl FakeServer {
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                 let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
                 let Some(record) = read_request(&mut stream) else { continue };
-                rec.lock().unwrap().push(record);
-                let reply = replies
-                    .get(index)
-                    .or_else(|| replies.last())
-                    .cloned()
-                    .unwrap_or_else(|| Reply::status(500, "{\"error\":\"no scripted reply\"}"));
-                index += 1;
+                rec.lock().unwrap().push(record.clone());
+                let reply = handler(&record);
                 let reason = if reply.status < 400 { "OK" } else { "Status" };
                 let mut head = format!(
                     "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
