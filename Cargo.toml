@@ -1,6 +1,6 @@
 [package]
 name = "rig"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 publish = false
 description = "Native agent harness: contract, workflow graph, role runner, and audit stores"

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### TASK-14 chore: release rig 0.3.0
+
+- Package metadata advances from `0.2.0` to `0.3.0` for the TASK-13 interactive rendering feature release.
+
 ### TASK-13 feat: match mini-swe-agent interactive rendering
 
 - Interactive sessions now use the original mini-swe-agent rendering concept: partial bold-red step fields, bold-green section labels with plain colons, bright-green U+2500 rules, and bold-yellow prompts. Prose, actions, observations, and a new `Run info` stats section have explicit separators, and multiline submissions indent continuations. Plain piped output keeps ASCII rules and no ANSI; XML tags, six-decimal costs, `rig info`, one-shot and role output, and model JSON are unchanged.
