@@ -1,5 +1,5 @@
 ---
-id: TASK-6
+id: TASK-9
 title: Fix parallel rig role run-directory prune race at startup
 status: To Do
 assignee: []
