@@ -397,10 +397,16 @@ fn workflow_documents_readiness_card_check_brief_and_native_waves() {
         .map(|offset| after_open + offset)
         .expect("readiness card block close");
     let block = &workflow[block_start..block_end];
-    let field_lines = block.lines().filter(|line| !line.starts_with("```")).count();
-    assert!(
-        field_lines <= 12,
-        "readiness card must stay within the 12-line cap, found {field_lines} field lines"
+    let field_lines = block
+        .lines()
+        .filter(|line| {
+            let trimmed = line.trim_start();
+            !trimmed.is_empty() && !trimmed.starts_with("```")
+        })
+        .count();
+    assert_eq!(
+        field_lines, 12,
+        "readiness card template must have exactly 12 field lines, found {field_lines}"
     );
     let mut cursor = 0;
     for field in [
@@ -414,6 +420,8 @@ fn workflow_documents_readiness_card_check_brief_and_native_waves() {
         "Out of scope: <non-goals>",
         "Risks: <unverified assumptions and known limits>",
         "Checks: <done-when and routed check commands>",
+        "Host: rig",
+        "Budget: mode=<standard|focused>, children=<positive integer>, reviews=<positive integer>, corrections=<positive integer>, turns=<positive integer>, minutes=<positive integer>",
     ] {
         let found = block[cursor..]
             .find(field)
@@ -566,5 +574,66 @@ fn harness_notes_document_the_live_asset_owner_read_window() {
             harness_notes.contains(&format!("`{path}`")),
             "HARNESS.md sensitive-path list must keep {path}"
         );
+    }
+}
+
+#[test]
+fn schema_two_scope_lock_preserves_legacy_and_pins_global_corrections() {
+    let home = rig::harness::default_home();
+    let contract = read_asset(&home, "contract.md");
+    let workflow = read_asset(&home, "playbooks/workflow.md");
+
+    for (label, text) in [("contract.md", &contract), ("workflow.md", &workflow)] {
+        for needle in [
+            "`rig mark plan-review --task TASK-N --status ok --lock-scope`",
+            "ring 0.17.14 SHA-256 over canonical Implementation Plan plus AC numbers/text",
+            "Checkbox state, frontmatter, notes, and final summary are excluded",
+            "Later marks and `next` reject drift without append, except `rig mark stop --task TASK-N --terminal`",
+            "Schema 2 requires `scope` as exactly 64 lowercase hex characters; `resume` and `terminal` appear only as `true`",
+            "Schema 1 rejects those keys and keeps its existing JSON bytes and transitions",
+            "One global correction budget of two fail marks spans `plan-review`, `build`, `review`, and `verify`, including pre-lock history",
+            "The second fail is recorded and stops `next`; later non-stop marks are rejected",
+            "Locked status is accepted on those four phases",
+            "Locked `build`/`review`/`verify` fails return only to `build`",
+            "Post-lock `plan-review` fail is rejected",
+            "Every locked skip is disabled and `commit` is terminal",
+            "A plain locked `stop` takes neither `--skip` nor `--resume`",
+            "A generic locked stop resumes only with a new mark of the pending phase, `--resume`, and an `Owner resume: <reason>` note",
+            "Terminal, cap, and commit states cannot resume",
+            "Schema-1-only tasks retain per-phase caps, verify branches, skips, and automatic stop read-through",
+            "NextPayload adds skip-serialized `scoped`, `corrections`, `resume`, and `terminal` fields; legacy JSON keeps them absent",
+        ] {
+            assert!(text.contains(needle), "{label} schema-2 graph must carry {needle:?}");
+        }
+    }
+
+    let lock_creation = "A schema-1 history creates the lock with `rig mark plan-review --task TASK-N --status ok --lock-scope`; only `--resume` and `--terminal` require an existing lock. Schema 1 records separately reject the `scope`, `resume`, and `terminal` keys.";
+    assert!(contract.contains(lock_creation), "contract.md must distinguish schema-1 lock creation from schema-1 record-field rejection");
+    assert!(!contract.contains("schema-1-only tasks reject those flags"), "contract.md must not say schema-1 history rejects --lock-scope");
+}
+
+#[test]
+fn plan_gate_documents_host_budget_and_focused_sensitive_matching() {
+    let home = rig::harness::default_home();
+    let contract = read_asset(&home, "contract.md");
+    let workflow = read_asset(&home, "playbooks/workflow.md");
+
+    for (label, text) in [("contract.md", &contract), ("workflow.md", &workflow)] {
+        for needle in [
+            "When present, Host and Budget appear once each and together in the opening readiness card",
+            "check-plan accepts exactly `Host: rig` and `Budget` keys in fixed order `mode,children,reviews,corrections,turns,minutes`",
+            "The five numeric values are positive integers",
+            "the graph turn sum must fit `Budget` turns",
+            "`children >= reviews + corrections`",
+            "Focused mode requires one graph unit, `children<=4`, `reviews=2`, `corrections<=1`, `turns<=40`, `minutes<=30`, and no sensitive graph file",
+            "Standard mode and plans without `Host`/`Budget` keep legacy validation and do not load the sensitive list",
+            "Focused sensitive loading uses the existing harness resolver and the exact `## Sensitive paths` section in `HARNESS.md`",
+            "Matching is lexical: empty segments and `.` disappear, interior `..` is resolved",
+            "absolute, empty, and parent-escape paths are refused only in focused matching",
+            "directory entries match the directory and descendants",
+            "Symlink and case-insensitive filesystem aliases remain UNVERIFIED limits",
+        ] {
+            assert!(text.contains(needle), "{label} plan gate must carry {needle:?}");
+        }
     }
 }

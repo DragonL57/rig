@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### TASK-18 chore: release rig 0.3.2
+
+- Package metadata advances from `0.3.1` to `0.3.2` for the TASK-17 scope-lock and focused-budget release.
+
+### TASK-17 feat: port scope locks and focused budgets
+
+- Schema 2 adds `scope`, `resume`, and `terminal` to the native per-project flock JSONL ledger: `scope` is exactly 64 lowercase hex characters and `resume`/`terminal` appear only as `true`. Schema 1 rejects those keys and keeps byte and behavior compatibility, including legacy phases, per-phase caps, skips, verify branches, and stop read-through; there is no history migration.
+- `rig mark plan-review --status ok --lock-scope` reruns `rig check-plan` and hashes the canonical Implementation Plan plus AC numbers and text with the direct exact dependency `ring = "=0.17.14"`; checkbox and finalization state are excluded, and later marks or `rig next` reject scope drift without append except `stop --terminal`.
+- One global two-fail correction budget spans plan-review, build, review, and verify including pre-lock history. Locked fail returns for build, review, and verify go only to build; post-lock plan-review fail and all locked skips are rejected; commit is terminal. A generic stop needs the pending phase, `--resume`, and an `Owner resume: <reason>` note; terminal, cap, and commit states cannot resume.
+- The CLI adds `--lock-scope`, `--resume`, and `--terminal`, and `NextPayload` adds skip-serialized `scoped`, `corrections`, `resume`, and `terminal`; legacy JSON keeps the new fields absent.
+- `rig check-plan` accepts exactly `Host: rig` and Budget keys `mode,children,reviews,corrections,turns,minutes` in that order, with arbitrary-size decimal comparison so legacy huge turns stay valid and graph sums do not overflow. Focused caps are one unit, children<=4, reviews=2, corrections<=1, turns<=40, minutes<=30, and no sensitive graph file; focused sensitive paths come from the exact `## Sensitive paths` section through the existing harness resolver with lexical normalization. Standard or absent declarations preserve legacy validation and never load the sensitive list.
+- Focused dispatch is one non-sensitive behavior up to 400 lines with main-session default, at most one implementer, no planning swarm, earned 1-4 child fan-out, plan and whole-diff spec reviews, one delta correction, no automatic tasks or upgrades, and notes-only closeout; standard, security, owner-read, and Git gates remain. Actual host budget enforcement, cross-model refutation, live speedup, and symlink or case-insensitive aliases are UNVERIFIED.
+- Documentation: `docs/knowledge.md`, `docs/design.md`, `README.md`, `AGENTS.md`, and `decision-10` record the schema-2 shape, the ring dependency, focused limits, rejected alternatives, and UNVERIFIED boundaries.
+
 ### TASK-15 chore: release rig 0.3.1
 
 - Package metadata advances from `0.3.0` to `0.3.1` for the TASK-16 reasoning-content protocol fix.

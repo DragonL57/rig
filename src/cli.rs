@@ -138,6 +138,12 @@ struct MarkCmd {
     note: Option<String>,
     #[arg(long)]
     skip: Option<String>,
+    #[arg(long)]
+    lock_scope: bool,
+    #[arg(long)]
+    resume: bool,
+    #[arg(long)]
+    terminal: bool,
 }
 
 #[derive(Args, Debug)]
@@ -349,6 +355,9 @@ fn mark_command(cmd: MarkCmd, cwd: &Path) -> Result<i32> {
             status: cmd.status,
             note: cmd.note,
             skip: cmd.skip,
+            lock_scope: cmd.lock_scope,
+            resume: cmd.resume,
+            terminal: cmd.terminal,
         },
     )?;
     let line = serde_json::to_string(&record)
@@ -360,7 +369,14 @@ fn mark_command(cmd: MarkCmd, cwd: &Path) -> Result<i32> {
 fn next_command(cmd: NextCmd, cwd: &Path) -> Result<i32> {
     let task_id = cmd.task.trim().to_string();
     let (_path, task_text) = workflow::load_task_file(cwd, &task_id)?;
-    let marks = task_marks(cwd, &task_id)?;
+    let mut marks = task_marks(cwd, &task_id)?;
+    workflow::sort_task_marks(&mut marks);
+    let terminal_stop = marks.last().is_some_and(|mark| {
+        mark.phase == "stop" && mark.terminal == Some(true)
+    });
+    if workflow::scope_locked(&marks) && !terminal_stop {
+        workflow::verify_task_scope(&task_id, &task_text, &marks)?;
+    }
     let payload = workflow::next_state(&marks, &task_id)?;
     if payload.state == "next" && (payload.step == 1 || payload.step == 2) {
         let problems = workflow::check_plan(&task_id, &task_text);
@@ -380,18 +396,37 @@ fn next_command(cmd: NextCmd, cwd: &Path) -> Result<i32> {
         match payload.state.as_str() {
             "next" => {
                 let mut line = format!("{task_id}: next step {} {}", payload.step, payload.title);
-                if let Some(mark) = &payload.mark {
-                    line.push_str(&format!("; record: rig mark {mark} --task {task_id}"));
-                }
-                if !payload.branches.is_empty() {
-                    line.push_str(&format!("; branches: {}", payload.branches.join(", ")));
+                if payload.failed && payload.scoped == Some(true) {
+                    if let Some(count) = payload.corrections {
+                        line.push_str(&format!(
+                            "; global corrections {count}/{} used",
+                            workflow::MAX_CORRECTIONS
+                        ));
+                    }
+                    line.push_str(&format!(
+                        "; record: rig mark {} --task {task_id}",
+                        payload.phase
+                    ));
+                } else {
+                    if let Some(mark) = &payload.mark {
+                        line.push_str(&format!("; record: rig mark {mark} --task {task_id}"));
+                    }
+                    if !payload.branches.is_empty() {
+                        line.push_str(&format!("; branches: {}", payload.branches.join(", ")));
+                    }
                 }
                 println!("{line}");
             }
             "done" => println!("{task_id}: done at step {} (commit marked).", payload.step),
             "stopped" => {
                 let mut line = format!("{task_id}: stopped; {}", payload.reason);
-                if let Some(mark) = &payload.mark {
+                if let Some(resume) = &payload.resume {
+                    line.push_str(&format!(
+                        "; explicit owner resume: rig mark {resume} --task {task_id} --resume --note 'Owner resume: <reason>'"
+                    ));
+                } else if payload.scoped == Some(true) {
+                    line.push_str("; automatic resume is disabled");
+                } else if let Some(mark) = &payload.mark {
                     line.push_str(&format!("; resume: rig mark {mark} --task {task_id}"));
                 }
                 if !payload.note.is_empty() {

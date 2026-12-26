@@ -313,3 +313,50 @@ fn owned_playbooks_keep_the_400_line_cap() {
         "reviewing.md must keep E1's 400-line cap"
     );
 }
+
+fn asset_text(relative: &str) -> String {
+    let path = default_home().join(relative);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
+}
+
+#[test]
+fn focused_review_pairs_plan_and_whole_diff_spec_with_one_delta_correction() {
+    let texts = [
+        ("contract.md", asset_text("contract.md")),
+        ("workflow.md", asset_text("playbooks/workflow.md")),
+        ("review.md", review()),
+        ("reviewing.md", reviewing()),
+    ];
+
+    for (label, text) in &texts {
+        for needle in [
+            "Focused review requires one plan spec-reviewer and one whole-diff spec-reviewer",
+            "Add `test-reviewer`, `docs-reviewer`, `security-reviewer`, `performance-reviewer`, `taste-reviewer`, and `uiux-reviewer` only for a concrete role trigger",
+            "Allow at most one correction re-review of only the changed delta and affected evidence",
+            "Unchanged packets and approvals remain valid while their hashes are unchanged",
+            "This is separate from the schema-2 global two-fail budget; the focused `corrections<=1` allowance is one delta re-review, not two fails",
+        ] {
+            assert!(text.contains(needle), "{label} focused review must carry {needle:?}");
+        }
+    }
+}
+
+#[test]
+fn focused_overflow_uses_standard_gates_without_role_multiplication() {
+    let texts = [
+        ("contract.md", asset_text("contract.md")),
+        ("workflow.md", asset_text("playbooks/workflow.md")),
+        ("review.md", review()),
+        ("reviewing.md", reviewing()),
+    ];
+
+    for (label, text) in &texts {
+        for needle in [
+            "Sensitive paths, multiple behaviors, diffs over 400 lines, or budget excess use standard gates unless the owner approves another path in the current turn",
+            "Above 400 lines, reduce or split by behavior; never multiply roles to cover overflow and never create follow-up tasks automatically",
+            "Stop for an owner scope decision when it cannot fit",
+        ] {
+            assert!(text.contains(needle), "{label} focused overflow must carry {needle:?}");
+        }
+    }
+}

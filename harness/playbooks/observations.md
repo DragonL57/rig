@@ -22,6 +22,10 @@ When the user corrects a turn, a check fails for a workflow reason, the same wor
 4. For each cluster choose the cheapest fix, in this order: a check that fails on the mistake; a rule line in an existing skill; a line in an existing playbook, agent, prompt, contract, or doc; a new skill. A new skill or a contract change becomes a Backlog task.
 5. When a parked entry's condition is met, run `rig observe resolve <key> --status open`, then treat it in this review.
 
+## Focused no-side-quests exception
+
+Focused work creates no automatic Backlog tasks or observation upgrades. Capture observations without running upgrades. Notes-only closeout does not rerun unchanged code checks; code or instruction edits rerun affected checks. The standard automatic-upgrade procedure below is unchanged for standard mode.
+
 ## Automatic upgrade
 
 At workflow step 6 after the main task commit, and at session start in Resume, apply one cluster that passes every gate below. Do not wait for the user to approve a safe upgrade. A full queue drain handles every qualifying cluster when `rig observe brief` reported `review due: yes`; a full drain is one review pass over every qualifying cluster, not a second automatic pass.

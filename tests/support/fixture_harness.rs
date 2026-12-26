@@ -34,6 +34,10 @@ pub fn fixture_harness(root: &Path) -> PathBuf {
         &home.join("playbooks").join("workflow.md"),
         "---\nversion: 1\n---\n# Workflow\n",
     );
+    write_fixture_file(
+        &home.join("HARNESS.md"),
+        "---\nversion: 1\n---\n# Harness work\n\n## Sensitive paths\n\n- `src/cli.rs`\n- `harness/agents/`\n\n## Settled\n",
+    );
     home
 }
 

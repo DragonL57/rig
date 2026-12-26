@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 
 use rig::workflow::{
-    check_ledger, check_plan, graph_mermaid, graph_payload, load_task_file, mark_at, next_state,
-    read_ledger, sort_task_marks, validate_mark, MarkRecord, MarkRequest,
+    check_ledger, check_plan, compute_scope_hash, graph_mermaid, graph_payload, load_task_file,
+    mark_at, next_state, read_ledger, sort_task_marks, validate_mark, MarkRecord, MarkRequest,
 };
-use task_fixture::{write_task, VALID_TASK_PLAN};
+use task_fixture::{write_scoped_task, write_task, write_task_text, SCOPED_TASK, VALID_TASK_PLAN};
 
 fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rig-workflow-{name}-{}", std::process::id()));
@@ -25,6 +25,9 @@ fn req(phase: &str) -> MarkRequest {
         status: None,
         note: None,
         skip: None,
+        lock_scope: false,
+        resume: false,
+        terminal: false,
     }
 }
 
@@ -50,8 +53,11 @@ fn rec_at(phase: &str, status: Option<&str>, note: Option<&str>, ts: &str) -> Ma
         ts: ts.to_string(),
         phase: phase.to_string(),
         task: "TASK-1".to_string(),
+        scope: None,
         status: status.map(str::to_string),
         note: note.map(str::to_string),
+        resume: None,
+        terminal: None,
         skipped: None,
     }
 }
@@ -249,6 +255,7 @@ fn status_and_phase_validation() {
                 status: None,
                 note: None,
                 skip: None,
+                ..Default::default()
             },
         ),
         "TASK-N",
@@ -489,7 +496,7 @@ fn ledger_validation_rejects_malformed_and_unknown_schema() {
     assert!(!check_ledger(&malformed).expect("check reports problems").problems.is_empty());
 
     let future = dir.join("future.jsonl");
-    let record = serde_json::json!({"schema": 2, "event": "mark", "ts": "2026-01-01T00:00:00Z", "phase": "plan", "task": "TASK-1"});
+    let record = serde_json::json!({"schema": 3, "event": "mark", "ts": "2026-01-01T00:00:00Z", "phase": "plan", "task": "TASK-1"});
     std::fs::write(&future, format!("{record}\n")).unwrap();
     let err = read_ledger(&future).expect_err("unknown schema rejected");
     assert!(err.to_string().contains("schema"), "err: {err}");
@@ -591,7 +598,7 @@ fn mark_at_rejects_corrupt_and_unknown_schema_without_appending() {
     );
 
     let schema2 = dir.join("schema2.jsonl");
-    let line = serde_json::json!({"schema": 2, "event": "mark", "ts": "2026-01-01T00:00:00Z", "phase": "plan", "task": "TASK-1"});
+    let line = serde_json::json!({"schema": 3, "event": "mark", "ts": "2026-01-01T00:00:00Z", "phase": "plan", "task": "TASK-1"});
     let schema2_bytes = format!("{line}\n").into_bytes();
     std::fs::write(&schema2, &schema2_bytes).unwrap();
     let err = mark_at(&schema2, &req("plan")).expect_err("schema 2 ledger rejected");
@@ -620,6 +627,7 @@ fn shape_errors_precede_ledger_creation_and_corrupt_ledger_reads() {
                 status: None,
                 note: None,
                 skip: None,
+                ..Default::default()
             },
             "TASK-N",
         ),
@@ -1137,15 +1145,22 @@ fn stored_skip_lists_read_in_legacy_chain_order() {
     }
 
     let mut bad_schema = stored_record("plan", None);
-    bad_schema["schema"] = serde_json::json!(2);
+    bad_schema["schema"] = serde_json::json!(3);
+    let mut missing_scope = stored_record("plan", None);
+    missing_scope["schema"] = serde_json::json!(2);
     let mut unknown_field = stored_record("plan", None);
     unknown_field["owner"] = serde_json::json!("me");
     let cases = [
-        ("bad-schema", bad_schema, "schema must be 1"),
+        ("bad-schema", bad_schema, "schema must be 1 or 2"),
+        (
+            "missing-scope",
+            missing_scope,
+            "schema 2 requires scope as 64 lowercase hex characters",
+        ),
         (
             "unknown-field",
             unknown_field,
-            "unknown field owner; use only schema, event, ts, phase, task, unit, status, note, skipped",
+            "unknown field owner; use only schema, event, ts, phase, task, unit, status, note, skipped, scope, resume, terminal",
         ),
     ];
     for (name, record, needle) in cases {
@@ -1306,4 +1321,908 @@ fn plan_lint_placeholder_boundaries() {
     let bare = format!("{}\nA bare ??? placeholder.\n", VALID_TASK_PLAN.trim_end());
     let problems = check_plan("TASK-1", &bare);
     assert!(problems.join(" ").contains("???"), "{problems:?}");
+}
+
+const TEST_SCOPE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+fn scoped_record(phase: &str, status: Option<&str>, ts: &str) -> serde_json::Value {
+    let mut record = stored_record(phase, None);
+    record["schema"] = serde_json::json!(2);
+    record["ts"] = serde_json::json!(ts);
+    record["scope"] = serde_json::json!(TEST_SCOPE);
+    if let Some(status) = status {
+        record["status"] = serde_json::json!(status);
+    }
+    record
+}
+
+#[test]
+fn scoped_fixture_round_trips_through_the_task_loader() {
+    let dir = temp_dir("scoped-fixture");
+    let path = write_scoped_task(&dir);
+    let (loaded_path, text) = load_task_file(&dir, "TASK-1").expect("scoped task loads");
+    assert_eq!(loaded_path, path);
+    assert_eq!(text, SCOPED_TASK);
+
+    let variant = SCOPED_TASK.replace("First criterion.", "Variant criterion.");
+    write_task_text(&dir, "TASK-2", &variant);
+    let (_, text) = load_task_file(&dir, "TASK-2").expect("variant task loads");
+    assert!(text.contains("id: TASK-2"));
+    assert!(text.contains("Variant criterion."));
+}
+
+#[test]
+fn scope_hash_matches_the_independent_fixture_and_excludes_finalization() {
+    let expected = "07f8f295dea4398a3a4488ce62c9554df83bc7478107811cae14d0584f066d73";
+    assert_eq!(compute_scope_hash(SCOPED_TASK).expect("fixture hash"), expected);
+    let finalized = SCOPED_TASK
+        .replace("status: In Progress", "status: Done")
+        .replace("- [ ] #1 First criterion.", "- [x] #1 First criterion.   ")
+        .replace("- [x] #2 Second criterion.", "- [ ] #2 Second criterion.");
+    assert_eq!(compute_scope_hash(&finalized).expect("finalized hash"), expected);
+    let changed = SCOPED_TASK.replace("Fixture scope lock.", "Changed scope lock.");
+    assert_ne!(compute_scope_hash(&changed).expect("changed hash"), expected);
+}
+
+#[test]
+fn schema_one_serialization_keeps_its_golden_bytes() {
+    let line = serde_json::to_string(&rec("plan", None, None)).expect("serialize schema 1");
+    assert_eq!(
+        line,
+        "{\"schema\":1,\"event\":\"mark\",\"ts\":\"2026-01-01T00:00:00Z\",\"phase\":\"plan\",\"task\":\"TASK-1\"}"
+    );
+}
+
+#[test]
+fn schema_two_records_drive_build_only_scoped_next() {
+    let dir = temp_dir("schema-two-next");
+    let path = dir.join("ledger.jsonl");
+    write_jsonl(
+        &path,
+        &[
+            stored_record("plan", None),
+            scoped_record("plan-review", Some("ok"), "2026-01-02T00:00:00Z"),
+            scoped_record("build", Some("fail"), "2026-01-03T00:00:00Z"),
+        ],
+    );
+    let records = read_ledger(&path).expect("schema 2 records are readable");
+    assert_eq!(records.len(), 3);
+    let stored = serde_json::to_value(&records[1]).expect("schema 2 round trip");
+    assert_eq!(stored["schema"], 2);
+    assert_eq!(stored["scope"], TEST_SCOPE);
+
+    let payload = next_state(&records, "TASK-1").expect("scoped next");
+    assert_eq!(payload.phase, "build");
+    assert!(payload.failed);
+    assert_eq!(payload.branches, vec!["step 3 build defect"]);
+    let value = serde_json::to_value(&payload).expect("payload json");
+    assert_eq!(value["scoped"], true);
+    assert_eq!(value["corrections"], 1);
+}
+
+#[test]
+fn scoped_cap_generic_stop_and_terminal_stop_are_distinct() {
+    let dir = temp_dir("scoped-stops");
+    let cap_path = dir.join("cap.jsonl");
+    write_jsonl(
+        &cap_path,
+        &[
+            scoped_record("plan-review", Some("ok"), "2026-01-01T00:00:00Z"),
+            scoped_record("build", Some("fail"), "2026-01-02T00:00:00Z"),
+            scoped_record("review", Some("fail"), "2026-01-03T00:00:00Z"),
+        ],
+    );
+    let cap = next_state(&read_ledger(&cap_path).expect("cap records"), "TASK-1")
+        .expect("cap next");
+    assert_eq!(cap.state, "stopped");
+    assert!(cap.reason.contains("global correction budget exhausted (2/2)"), "{}", cap.reason);
+
+    let stop_path = dir.join("stop.jsonl");
+    let mut stop = scoped_record("stop", None, "2026-01-04T00:00:00Z");
+    stop["note"] = serde_json::json!("pause");
+    write_jsonl(
+        &stop_path,
+        &[
+            scoped_record("plan-review", Some("ok"), "2026-01-01T00:00:00Z"),
+            scoped_record("build", Some("fail"), "2026-01-02T00:00:00Z"),
+            stop,
+        ],
+    );
+    let stopped = next_state(&read_ledger(&stop_path).expect("stop records"), "TASK-1")
+        .expect("stopped next");
+    assert_eq!(stopped.state, "stopped");
+    assert!(stopped.reason.contains("explicit owner resume required"), "{}", stopped.reason);
+    let value = serde_json::to_value(&stopped).expect("stop payload json");
+    assert_eq!(value["resume"], "build");
+    assert_eq!(value["scoped"], true);
+
+    let terminal_path = dir.join("terminal.jsonl");
+    let mut terminal = scoped_record("stop", None, "2026-01-04T00:00:00Z");
+    terminal["terminal"] = serde_json::json!(true);
+    write_jsonl(
+        &terminal_path,
+        &[
+            scoped_record("plan-review", Some("ok"), "2026-01-01T00:00:00Z"),
+            terminal,
+        ],
+    );
+    let terminal = next_state(&read_ledger(&terminal_path).expect("terminal records"), "TASK-1")
+        .expect("terminal next");
+    assert_eq!(terminal.state, "stopped");
+    assert!(terminal.reason.contains("terminal stop"), "{}", terminal.reason);
+    let value = serde_json::to_value(&terminal).expect("terminal payload json");
+    assert_eq!(value["terminal"], true);
+}
+
+#[test]
+fn check_plan_validates_host_budget_and_graph_turns() {
+    assert!(
+        check_plan("TASK-1", SCOPED_TASK).is_empty(),
+        "standard fixture: {:?}",
+        check_plan("TASK-1", SCOPED_TASK)
+    );
+
+    let excessive = SCOPED_TASK
+        .replace("mode=standard", "mode=focused")
+        .replace("children=4", "children=99");
+    let problems = check_plan("TASK-1", &excessive);
+    assert!(problems.join(" ").contains("children"), "{problems:?}");
+
+    let wrong_host = SCOPED_TASK.replace("Host: rig", "Host: vibe");
+    let problems = check_plan("TASK-1", &wrong_host);
+    assert!(problems.join(" ").contains("Host"), "{problems:?}");
+
+    let short_budget = SCOPED_TASK.replace(
+        "corrections=1, turns=20, minutes=30",
+        "corrections=1, turns=10, minutes=30",
+    );
+    let problems = check_plan("TASK-1", &short_budget);
+    assert!(problems.join(" ").contains("graph turns"), "{problems:?}");
+}
+
+const BASE_BUDGET: &str =
+    "mode=standard, children=4, reviews=2, corrections=1, turns=20, minutes=30";
+
+fn with_budget(text: &str, budget: &str) -> String {
+    text.lines()
+        .map(|line| {
+            if line.starts_with("Budget:") {
+                format!("Budget: {budget}")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}
+
+fn scoped_mark(phase: &str, status: Option<&str>, ts: &str) -> MarkRecord {
+    MarkRecord {
+        schema: 2,
+        scope: Some(TEST_SCOPE.to_string()),
+        ..rec_ts(phase, status, ts)
+    }
+}
+
+fn locked_history() -> Vec<MarkRecord> {
+    vec![
+        rec_ts("plan", None, "2026-01-01T00:00:00Z"),
+        scoped_mark("plan-review", Some("ok"), "2026-01-02T00:00:00Z"),
+    ]
+}
+
+fn resume_request(phase: &str, note: &str) -> MarkRequest {
+    MarkRequest {
+        resume: true,
+        ..with_note(req(phase), note)
+    }
+}
+
+fn scoped_stop(terminal: bool, ts: &str) -> MarkRecord {
+    let mut mark = scoped_mark("stop", None, ts);
+    mark.note = Some("pause".to_string());
+    mark.terminal = terminal.then_some(true);
+    mark
+}
+
+#[test]
+fn schema_conditional_record_validation_boundaries() {
+    let dir = temp_dir("schema-conditional");
+    let schema1 = stored_record("plan", None);
+    let schema2 = scoped_record("plan", None, "2026-01-01T00:00:00Z");
+    let mut cases = Vec::new();
+    for (key, value) in [
+        ("scope", serde_json::json!(TEST_SCOPE)),
+        ("resume", serde_json::json!(true)),
+        ("terminal", serde_json::json!(true)),
+    ] {
+        let mut record = schema1.clone();
+        record[key] = value;
+        cases.push((format!("schema1-{key}"), record, format!("{key} requires schema 2")));
+    }
+    let mut missing = schema2.clone();
+    missing.as_object_mut().unwrap().remove("scope");
+    cases.push(("missing-scope".into(), missing, "schema 2 requires scope".into()));
+    for (name, scope) in [
+        ("short-scope", "a".repeat(63)),
+        ("uppercase-scope", "A".repeat(64)),
+        ("non-hex-scope", "g".repeat(64)),
+    ] {
+        let mut record = schema2.clone();
+        record["scope"] = serde_json::json!(scope);
+        cases.push((name.into(), record, "64 lowercase hex".into()));
+    }
+    let mut wrong_scope_type = schema2.clone();
+    wrong_scope_type["scope"] = serde_json::json!(7);
+    cases.push(("wrong-scope-type".into(), wrong_scope_type, "64 lowercase hex".into()));
+    for (key, value) in [
+        ("resume", serde_json::json!(false)),
+        ("terminal", serde_json::json!(false)),
+        ("resume", serde_json::json!("true")),
+        ("terminal", serde_json::json!(1)),
+    ] {
+        let mut record = schema2.clone();
+        record[key] = value;
+        cases.push((
+            format!("invalid-{key}-{}", cases.len()),
+            record,
+            format!("{key} must be true when present"),
+        ));
+    }
+    for (index, (name, record, needle)) in cases.iter().enumerate() {
+        let path = dir.join(format!("{index}-{name}.jsonl"));
+        write_jsonl(&path, std::slice::from_ref(record));
+        let check = check_ledger(&path).expect("check reads invalid record");
+        assert_eq!(check.records, 0, "{name}: invalid record counted");
+        assert!(
+            check.problems.join(" | ").contains(needle),
+            "{name}: expected {needle:?} in {:?}",
+            check.problems
+        );
+        assert!(
+            read_ledger(&path).expect_err(name).to_string().contains(needle),
+            "{name}: read_ledger rejected with the wrong error"
+        );
+    }
+    for (name, key) in [("valid-resume", "resume"), ("valid-terminal", "terminal")] {
+        let mut record = schema2.clone();
+        record[key] = serde_json::json!(true);
+        let path = dir.join(format!("{name}.jsonl"));
+        write_jsonl(&path, &[record]);
+        let check = check_ledger(&path).expect("valid schema 2 record");
+        assert_eq!(check.records, 1, "{name}: {check:?}");
+        assert!(check.problems.is_empty(), "{name}: {check:?}");
+    }
+}
+
+#[test]
+fn scope_hash_rejects_missing_fields_and_malformed_ac_regions() {
+    for field in [
+        "Goal:",
+        "Scope:",
+        "Requirements:",
+        "Files:",
+        "Units and waits:",
+        "Checks:",
+    ] {
+        let changed = SCOPED_TASK
+            .lines()
+            .filter(|line| !line.trim_start().starts_with(field))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let error = compute_scope_hash(&changed).expect_err(field).to_string();
+        assert!(error.contains("readiness card missing"), "{field}: {error}");
+        assert!(error.contains(field), "{field}: {error}");
+    }
+    assert!(
+        compute_scope_hash("no plan here")
+            .expect_err("missing plan")
+            .to_string()
+            .contains("missing ## Implementation Plan")
+    );
+    let cases = vec![
+        (
+            "missing AC begin",
+            SCOPED_TASK.replacen("<!-- AC:BEGIN -->\n", "", 1),
+            "expected one AC:BEGIN/AC:END region",
+        ),
+        (
+            "duplicate AC begin",
+            SCOPED_TASK.replacen(
+                "<!-- AC:END -->",
+                "<!-- AC:BEGIN -->\n<!-- AC:END -->",
+                1,
+            ),
+            "expected one AC:BEGIN/AC:END region",
+        ),
+        (
+            "malformed criterion",
+            SCOPED_TASK.replacen("- [ ] #1 First criterion.", "not a criterion", 1),
+            "malformed acceptance criterion",
+        ),
+        (
+            "duplicate criterion",
+            SCOPED_TASK.replacen(
+                "- [x] #2 Second criterion.",
+                "- [ ] #1 Duplicate.",
+                1,
+            ),
+            "duplicate acceptance criterion #1",
+        ),
+        (
+            "empty criteria",
+            SCOPED_TASK
+                .replacen("- [ ] #1 First criterion.\n", "", 1)
+                .replacen("- [x] #2 Second criterion.\n", "", 1),
+            "acceptance criteria are empty",
+        ),
+    ];
+    for (name, text, needle) in cases {
+        let error = compute_scope_hash(&text).expect_err(name).to_string();
+        assert!(error.contains(needle), "{name}: expected {needle:?} in {error}");
+    }
+}
+
+#[test]
+fn budget_declaration_and_grammar_boundaries() {
+    let outside_host = SCOPED_TASK
+        .replacen("Host: rig\n", "", 1)
+        .replacen("```\n\n### Graph", "```\nHost: rig\n\n### Graph", 1);
+    let cases = vec![
+        (
+            "wrong key order",
+            with_budget(
+                SCOPED_TASK,
+                "mode=standard, reviews=2, children=4, corrections=1, turns=20, minutes=30",
+            ),
+            "fixed order",
+        ),
+        (
+            "duplicate key",
+            with_budget(
+                SCOPED_TASK,
+                "mode=standard, children=4, children=2, corrections=1, turns=20, minutes=30",
+            ),
+            "duplicate Budget key",
+        ),
+        (
+            "missing key",
+            with_budget(
+                SCOPED_TASK,
+                "mode=standard, children=4, reviews=2, turns=20, minutes=30",
+            ),
+            "Budget requires six fields",
+        ),
+        (
+            "extra key",
+            with_budget(SCOPED_TASK, &format!("{BASE_BUDGET}, extra=1")),
+            "Budget requires six fields",
+        ),
+        (
+            "unknown key",
+            with_budget(
+                SCOPED_TASK,
+                "mode=standard, child=4, reviews=2, corrections=1, turns=20, minutes=30",
+            ),
+            "unknown or missing Budget keys",
+        ),
+        (
+            "missing equals",
+            with_budget(
+                SCOPED_TASK,
+                "mode=standard, children=4, reviews, corrections=1, turns=20, minutes=30",
+            ),
+            "malformed Budget field",
+        ),
+        (
+            "double equals",
+            with_budget(
+                SCOPED_TASK,
+                "mode=standard, children=4, reviews==2, corrections=1, turns=20, minutes=30",
+            ),
+            "malformed Budget field",
+        ),
+        (
+            "empty field",
+            with_budget(SCOPED_TASK, &format!("{BASE_BUDGET},")),
+            "malformed Budget field",
+        ),
+        (
+            "bad mode",
+            with_budget(SCOPED_TASK, &BASE_BUDGET.replacen("standard", "other", 1)),
+            "Budget mode must be standard or focused",
+        ),
+        ("Host outside card", outside_host, "must be inside the opening plan-readiness card"),
+        (
+            "duplicate Host",
+            SCOPED_TASK.replacen("Host: rig", "Host: rig\nHost: rig", 1),
+            "Host: must appear exactly once",
+        ),
+        (
+            "inline Host is not a declaration",
+            SCOPED_TASK.replacen("Host: rig", "`Host: rig`", 1),
+            "Host: must appear exactly once",
+        ),
+        (
+            "missing Budget",
+            SCOPED_TASK.replacen(&format!("Budget: {BASE_BUDGET}\n"), "", 1),
+            "Budget: must appear exactly once",
+        ),
+    ];
+    for (name, text, needle) in cases {
+        let problems = check_plan("TASK-1", &text);
+        assert!(
+            problems.join(" | ").contains(needle),
+            "{name}: expected {needle:?} in {problems:?}"
+        );
+    }
+}
+
+#[test]
+fn budget_numeric_boundaries_preserve_legacy_and_avoid_overflow() {
+    for (key, old) in [
+        ("children", "children=4"),
+        ("reviews", "reviews=2"),
+        ("corrections", "corrections=1"),
+        ("turns", "turns=20"),
+        ("minutes", "minutes=30"),
+    ] {
+        let budget = BASE_BUDGET.replacen(old, &format!("{key}=0"), 1);
+        let problems = check_plan("TASK-1", &with_budget(SCOPED_TASK, &budget));
+        assert!(
+            problems
+                .join(" | ")
+                .contains(&format!("Budget {key} must be a positive integer")),
+            "zero {key}: {problems:?}"
+        );
+    }
+    for invalid in ["-1", "+1", "1.0", "", " 4"] {
+        let budget = BASE_BUDGET.replacen("children=4", &format!("children={invalid}"), 1);
+        let problems = check_plan("TASK-1", &with_budget(SCOPED_TASK, &budget));
+        assert!(
+            problems
+                .join(" | ")
+                .contains("Budget children must be a positive integer"),
+            "invalid children {invalid:?}: {problems:?}"
+        );
+    }
+    let relationship = BASE_BUDGET.replacen("children=4", "children=2", 1);
+    assert!(
+        check_plan("TASK-1", &with_budget(SCOPED_TASK, &relationship))
+            .join(" | ")
+            .contains("children must be at least reviews plus corrections")
+    );
+
+    let huge = "999999999999999999999999999999";
+    let legacy = VALID_TASK_PLAN.replace("turns=50", &format!("turns={huge}"));
+    assert!(
+        check_plan("TASK-1", &legacy).is_empty(),
+        "legacy huge turns stay valid: {:?}",
+        check_plan("TASK-1", &legacy)
+    );
+    let huge_budget = format!(
+        "mode=standard, children={huge}, reviews=2, corrections=1, turns={huge}, minutes={huge}"
+    );
+    assert!(
+        check_plan("TASK-1", &with_budget(SCOPED_TASK, &huge_budget)).is_empty(),
+        "arbitrary-size positive Budget values: {:?}",
+        check_plan("TASK-1", &with_budget(SCOPED_TASK, &huge_budget))
+    );
+    let leading_zeroes = "mode=standard, children=0004, reviews=0002, corrections=0001, turns=00020, minutes=00030";
+    assert!(
+        check_plan("TASK-1", &with_budget(SCOPED_TASK, leading_zeroes)).is_empty(),
+        "leading zeroes retain their numeric value: {:?}",
+        check_plan("TASK-1", &with_budget(SCOPED_TASK, leading_zeroes))
+    );
+
+    let graph_line = "F | files=src/a.rs | waits=none | check=cargo test | isolation=shared | turns=20";
+    let two_units = SCOPED_TASK.replacen(
+        graph_line,
+        "F | files=src/a.rs | waits=none | check=cargo test | isolation=shared | turns=18446744073709551615\nG | files=src/b.rs | waits=F | check=cargo test | isolation=shared | turns=1",
+        1,
+    );
+    let capped = with_budget(
+        &two_units,
+        "mode=standard, children=4, reviews=2, corrections=1, turns=18446744073709551615, minutes=30",
+    );
+    let problems = check_plan("TASK-1", &capped);
+    assert!(
+        problems
+            .join(" | ")
+            .contains("graph turns 18446744073709551616 exceed Budget turns 18446744073709551615"),
+        "huge graph sum: {problems:?}"
+    );
+
+    for alias in [
+        "/src/cli.rs",
+        "../src/cli.rs",
+        "./src/cli.rs",
+        "src//cli.rs",
+        "src/../src/cli.rs",
+        "src/cli.rs/",
+    ] {
+        let standard = SCOPED_TASK.replace("src/a.rs", alias);
+        assert!(
+            check_plan("TASK-1", &standard).is_empty(),
+            "standard mode keeps legacy path {alias:?}: {:?}",
+            check_plan("TASK-1", &standard)
+        );
+    }
+}
+
+#[test]
+fn focused_budget_limits_fail_before_sensitive_loading() {
+    let focused = "mode=focused, children=4, reviews=2, corrections=1, turns=20, minutes=30";
+    for (name, budget, needle) in [
+        (
+            "children",
+            focused.replacen("children=4", "children=5", 1),
+            "focused children=5 exceeds 4",
+        ),
+        (
+            "reviews",
+            focused.replacen("reviews=2", "reviews=3", 1),
+            "focused reviews must be 2",
+        ),
+        (
+            "corrections",
+            focused.replacen("corrections=1", "corrections=2", 1),
+            "focused corrections=2 exceeds 1",
+        ),
+        (
+            "turns",
+            focused.replacen("turns=20", "turns=41", 1),
+            "focused turns=41 exceeds 40",
+        ),
+        (
+            "minutes",
+            focused.replacen("minutes=30", "minutes=31", 1),
+            "focused minutes=31 exceeds 30",
+        ),
+    ] {
+        let problems = check_plan("TASK-1", &with_budget(SCOPED_TASK, &budget));
+        assert!(
+            problems.join(" | ").contains(needle),
+            "{name}: expected {needle:?} in {problems:?}"
+        );
+    }
+    let graph_line = "F | files=src/a.rs | waits=none | check=cargo test | isolation=shared | turns=20";
+    let two_units = SCOPED_TASK.replacen(
+        graph_line,
+        "F | files=src/a.rs | waits=none | check=cargo test | isolation=shared | turns=10\nG | files=src/b.rs | waits=F | check=cargo test | isolation=shared | turns=10",
+        1,
+    );
+    let problems = check_plan("TASK-1", &with_budget(&two_units, focused));
+    assert!(
+        problems
+            .join(" | ")
+            .contains("focused mode requires exactly one graph unit"),
+        "focused unit count: {problems:?}"
+    );
+}
+
+#[test]
+fn scope_lock_flag_and_prelock_correction_guards() {
+    let plan = vec![rec_ts("plan", None, "2026-01-01T00:00:00Z")];
+    let lock = MarkRequest {
+        lock_scope: true,
+        ..with_status(req("plan-review"), "ok")
+    };
+    assert!(validate_mark(&plan, &lock).is_ok(), "valid lock request");
+    for (name, request) in [
+        (
+            "wrong phase",
+            MarkRequest {
+                lock_scope: true,
+                ..req("plan")
+            },
+        ),
+        (
+            "wrong status",
+            MarkRequest {
+                lock_scope: true,
+                ..with_status(req("plan-review"), "fail")
+            },
+        ),
+        (
+            "resume combination",
+            MarkRequest {
+                lock_scope: true,
+                resume: true,
+                ..with_status(req("plan-review"), "ok")
+            },
+        ),
+        (
+            "terminal combination",
+            MarkRequest {
+                lock_scope: true,
+                terminal: true,
+                ..with_status(req("plan-review"), "ok")
+            },
+        ),
+        (
+            "skip combination",
+            MarkRequest {
+                lock_scope: true,
+                ..with_skip(with_status(req("plan-review"), "ok"), "review")
+            },
+        ),
+    ] {
+        let error = validate_mark(&plan, &request).expect_err(name);
+        assert!(error.contains("--lock-scope"), "{name}: {error}");
+    }
+    verify_err(
+        validate_mark(
+            &plan,
+            &MarkRequest {
+                resume: true,
+                ..req("build")
+            },
+        ),
+        "--resume and --terminal require a schema-2 scope lock",
+    );
+    verify_err(
+        validate_mark(
+            &plan,
+            &MarkRequest {
+                terminal: true,
+                ..req("stop")
+            },
+        ),
+        "--resume and --terminal require a schema-2 scope lock",
+    );
+
+    let two_prelock_fails = vec![
+        rec_ts("plan", None, "2026-01-01T00:00:00Z"),
+        rec_ts("plan-review", Some("fail"), "2026-01-02T00:00:00Z"),
+        rec_ts("plan", None, "2026-01-03T00:00:00Z"),
+        rec_ts("plan-review", Some("fail"), "2026-01-04T00:00:00Z"),
+        rec_ts("plan", None, "2026-01-05T00:00:00Z"),
+    ];
+    verify_err(
+        validate_mark(&two_prelock_fails, &lock),
+        "global correction budget exhausted (2/2)",
+    );
+    let one_prelock_fail = vec![
+        rec_ts("plan", None, "2026-01-01T00:00:00Z"),
+        rec_ts("plan-review", Some("fail"), "2026-01-02T00:00:00Z"),
+        rec_ts("plan", None, "2026-01-03T00:00:00Z"),
+        scoped_mark("plan-review", Some("ok"), "2026-01-04T00:00:00Z"),
+        scoped_mark("build", Some("fail"), "2026-01-05T00:00:00Z"),
+    ];
+    let payload = next_state(&one_prelock_fail, "TASK-1").expect("prelock correction count");
+    assert_eq!(payload.state, "stopped");
+    assert!(
+        payload.reason.contains("global correction budget exhausted (2/2)"),
+        "{payload:?}"
+    );
+}
+
+#[test]
+fn locked_fail_returns_skips_and_post_lock_plan_guards() {
+    let locked = locked_history();
+    verify_err(
+        validate_mark(&locked, &with_status(req("plan-review"), "fail")),
+        "post-lock plan defects require `mark stop --terminal`",
+    );
+    verify_err(
+        validate_mark(&locked, &with_skip(req("build"), "plan-review")),
+        "--skip is disabled after scope lock",
+    );
+    verify_err(
+        validate_mark(
+            &locked,
+            &MarkRequest {
+                resume: true,
+                ..req("build")
+            },
+        ),
+        "--resume requires a generic stop",
+    );
+    verify_err(
+        validate_mark(
+            &locked,
+            &MarkRequest {
+                terminal: true,
+                ..req("build")
+            },
+        ),
+        "--terminal requires a stop mark",
+    );
+    verify_err(
+        validate_mark(
+            &locked,
+            &MarkRequest {
+                resume: true,
+                ..req("stop")
+            },
+        ),
+        "stop accepts neither --skip nor --resume",
+    );
+    verify_err(
+        validate_mark(&locked, &with_skip(req("stop"), "review")),
+        "stop accepts neither --skip nor --resume",
+    );
+    assert!(validate_mark(&locked, &req("stop")).is_ok());
+    assert!(
+        validate_mark(
+            &locked,
+            &MarkRequest {
+                terminal: true,
+                ..req("stop")
+            },
+        )
+        .is_ok()
+    );
+
+    let mut build_fail = locked.clone();
+    build_fail.push(scoped_mark("build", Some("fail"), "2026-01-03T00:00:00Z"));
+    verify_err(
+        validate_mark(&build_fail, &req("review")),
+        "not an owning-node return after failed build",
+    );
+    assert!(validate_mark(&build_fail, &req("build")).is_ok());
+
+    let mut review_fail = locked.clone();
+    review_fail.push(scoped_mark("build", None, "2026-01-03T00:00:00Z"));
+    review_fail.push(scoped_mark("review", Some("fail"), "2026-01-04T00:00:00Z"));
+    verify_err(
+        validate_mark(&review_fail, &req("verify")),
+        "not an owning-node return after failed review",
+    );
+    assert!(validate_mark(&review_fail, &req("build")).is_ok());
+
+    let mut verify_fail = locked;
+    verify_fail.push(scoped_mark("build", None, "2026-01-03T00:00:00Z"));
+    verify_fail.push(scoped_mark("review", None, "2026-01-04T00:00:00Z"));
+    verify_fail.push(scoped_mark("verify", Some("fail"), "2026-01-05T00:00:00Z"));
+    for phase in ["plan", "review", "verify", "commit"] {
+        verify_err(
+            validate_mark(&verify_fail, &req(phase)),
+            "not an owning-node return after failed verify",
+        );
+    }
+    assert!(validate_mark(&verify_fail, &req("build")).is_ok());
+}
+
+#[test]
+fn locked_stop_resume_cap_and_commit_guards() {
+    let mut stopped = locked_history();
+    stopped.push(scoped_stop(false, "2026-01-03T00:00:00Z"));
+    verify_err(
+        validate_mark(&stopped, &req("build")),
+        "scope-locked stop requires explicit --resume",
+    );
+    verify_err(
+        validate_mark(
+            &stopped,
+            &MarkRequest {
+                resume: true,
+                ..req("build")
+            },
+        ),
+        "--resume requires a note",
+    );
+    for note in [
+        "",
+        "Owner resume:",
+        "Owner resume:   ",
+        "owner resume: fixture",
+        "fixture",
+    ] {
+        verify_err(
+            validate_mark(&stopped, &resume_request("build", note)),
+            "--resume requires a note of the form 'Owner resume: <reason>'",
+        );
+    }
+    verify_err(
+        validate_mark(&stopped, &resume_request("review", "Owner resume: fixture")),
+        "resume must mark the pending phase",
+    );
+    assert!(
+        validate_mark(&stopped, &resume_request("build", "Owner resume: fixture")).is_ok(),
+        "valid explicit resume"
+    );
+
+    let mut terminal = locked_history();
+    terminal.push(scoped_stop(true, "2026-01-03T00:00:00Z"));
+    verify_err(
+        validate_mark(&terminal, &resume_request("build", "Owner resume: fixture")),
+        "terminal stop cannot resume",
+    );
+
+    let mut capped = locked_history();
+    capped.push(scoped_mark("build", Some("fail"), "2026-01-03T00:00:00Z"));
+    capped.push(scoped_mark("build", None, "2026-01-04T00:00:00Z"));
+    capped.push(scoped_mark("review", Some("fail"), "2026-01-05T00:00:00Z"));
+    verify_err(
+        validate_mark(&capped, &req("build")),
+        "global correction budget exhausted (2/2)",
+    );
+    capped.push(scoped_stop(false, "2026-01-06T00:00:00Z"));
+    verify_err(
+        validate_mark(&capped, &resume_request("build", "Owner resume: fixture")),
+        "global correction budget exhausted (2/2)",
+    );
+
+    let mut committed = locked_history();
+    committed.push(scoped_mark("build", None, "2026-01-03T00:00:00Z"));
+    committed.push(scoped_mark("review", None, "2026-01-04T00:00:00Z"));
+    committed.push(scoped_mark("verify", None, "2026-01-05T00:00:00Z"));
+    committed.push(scoped_mark("commit", None, "2026-01-06T00:00:00Z"));
+    verify_err(validate_mark(&committed, &req("stop")), "commit is terminal");
+    verify_err(
+        validate_mark(&committed, &resume_request("build", "Owner resume: fixture")),
+        "commit is terminal",
+    );
+}
+
+#[test]
+fn next_payload_optional_field_presence_matrix_and_legacy_bytes() {
+    fn presence(payload: rig::workflow::NextPayload) -> Vec<&'static str> {
+        let value = serde_json::to_value(payload).expect("payload json");
+        let object = value.as_object().expect("payload object");
+        ["scoped", "corrections", "resume", "terminal"]
+            .into_iter()
+            .filter(|key| object.contains_key(*key))
+            .collect()
+    }
+
+    let legacy = next_state(&[], "TASK-1").expect("legacy initial next");
+    assert_eq!(
+        serde_json::to_string(&legacy).expect("legacy payload bytes"),
+        "{\"task\":\"TASK-1\",\"state\":\"next\",\"step\":1,\"phase\":\"plan\",\"title\":\"Write the plan\",\"mark\":\"plan\",\"failed\":false,\"branches\":[],\"reason\":\"\",\"note\":\"\",\"problems\":[]}"
+    );
+    assert!(presence(legacy).is_empty());
+
+    let locked = locked_history();
+    assert!(presence(next_state(&locked, "TASK-1").expect("locked next")).is_empty());
+
+    let mut failed = locked.clone();
+    failed.push(scoped_mark("build", Some("fail"), "2026-01-03T00:00:00Z"));
+    assert_eq!(
+        presence(next_state(&failed, "TASK-1").expect("failed next")),
+        vec!["scoped", "corrections"]
+    );
+
+    let mut generic = locked.clone();
+    generic.push(scoped_stop(false, "2026-01-03T00:00:00Z"));
+    assert_eq!(
+        presence(next_state(&generic, "TASK-1").expect("generic stop")),
+        vec!["scoped", "resume"]
+    );
+    let mut terminal = locked.clone();
+    terminal.push(scoped_stop(true, "2026-01-03T00:00:00Z"));
+    assert_eq!(
+        presence(next_state(&terminal, "TASK-1").expect("terminal stop")),
+        vec!["terminal"]
+    );
+
+    let mut failed_generic = failed.clone();
+    failed_generic.push(scoped_stop(false, "2026-01-04T00:00:00Z"));
+    assert_eq!(
+        presence(next_state(&failed_generic, "TASK-1").expect("failed generic stop")),
+        vec!["scoped", "corrections", "resume"]
+    );
+    let mut failed_terminal = failed.clone();
+    failed_terminal.push(scoped_stop(true, "2026-01-04T00:00:00Z"));
+    assert_eq!(
+        presence(next_state(&failed_terminal, "TASK-1").expect("failed terminal stop")),
+        vec!["scoped", "corrections", "terminal"]
+    );
+
+    let mut capped = failed;
+    capped.push(scoped_mark("build", None, "2026-01-04T00:00:00Z"));
+    capped.push(scoped_mark("review", Some("fail"), "2026-01-05T00:00:00Z"));
+    assert!(presence(next_state(&capped, "TASK-1").expect("capped next")).is_empty());
+
+    let mut committed = locked;
+    committed.push(scoped_mark("build", None, "2026-01-03T00:00:00Z"));
+    committed.push(scoped_mark("review", None, "2026-01-04T00:00:00Z"));
+    committed.push(scoped_mark("verify", None, "2026-01-05T00:00:00Z"));
+    committed.push(scoped_mark("commit", None, "2026-01-06T00:00:00Z"));
+    let done = next_state(&committed, "TASK-1").expect("committed next");
+    assert_eq!(done.state, "done");
+    assert!(presence(done).is_empty());
 }

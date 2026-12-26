@@ -21,7 +21,7 @@ All statements here describe the code in `src/` at this commit. [harness-enginee
 | `src/subagent.rs` | B | `SubagentManager`, `SubagentControl`, `SubagentLauncher`, `SpawnSpec`, `LaunchRequest`, `ChildOutcome`, worker pool, validation, resolution, accounting, steering, resume, notifications, cancellation, `result.json`. |
 | `src/transcript.rs` | B | Live session transcript printer: `Transcript` (rule line sized by `libc::ioctl` at every step with an 80-column fallback, `rig (step N, $cost):` header, action lines, `Observation:` blocks with head-capped bodies and elision/offload/exit-code/exception notes, `Background:` notification lines with flattened multi-line submissions, verbatim format-error text), the `sanitize` control-byte rendering (ESC becomes `^[`, `\n` and `\t` are kept, other controls drop), and text-building methods that return `String` with thin print wrappers; enabled by `Agent::set_session_mode`, colored only when stdout is a terminal. |
 | `src/env.rs` | B | `Environment` trait, `LocalEnvironment`, `EnvConfig`, `ExecOutcome`, `child_env`, `/bin/sh -c` execution, process-group kill on timeout, 1 MiB output cap, and submit-marker detection. |
-| `src/workflow.rs` | C | Ledger path and locked read-validate-append, schema 1 record validation, run-graph transition and skip rules, `next_state`, `graph_payload` and `graph_mermaid`, task file lookup, and plan lint in `check_plan`. |
+| `src/workflow.rs` | C | Ledger path and locked read-validate-append, schema 1 and schema 2 record validation, scope hashing with `ring::digest` SHA-256, run-graph transition, skip, lock, correction-budget, and resume rules, `next_state`, `graph_payload` and `graph_mermaid`, task file lookup, and plan lint in `check_plan` with `Host: rig` and Budget validation plus focused sensitive-path matching through `crate::harness::resolve_home_from_env`. |
 | `src/observe.rs` | D | Observation store: TOML header parsing and writing, target and header validation, `new`, `list`, `brief`, `check`, `resolve`, archive moves, and local-entry git check. |
 | `src/roles.rs` | E | Wires `Config`, `ModelConfig`, `EnvConfig`, `TrajectoryWriter`, `AgentConfig`, `OpenAiModel`, `LocalEnvironment`, `Agent`, and `SubagentManager` for `run_main` and `run_role`; production `RoleLauncher` builds child agents; creates run directories; writes `result.json`; owns `Session` (`open`, `run_turn`, `reset`, `trajectory_path`, `close`) for interactive sessions. |
 | `src/cli.rs` | E | Clap `Cli` definition with an optional subcommand, per-subcommand help and an `after_help` line naming bare-`rig` behavior, `RunOptions` flattening, subcommand dispatch, bare `rig` terminal and piped stdin behavior, `chat` dispatch, command-result printing, and exit codes. |
@@ -31,7 +31,7 @@ All statements here describe the code in `src/` at this commit. [harness-enginee
 
 ## Module owners and dependency direction
 
-The module graph is acyclic. Each edge below comes from a `use crate::...` in the owning source file.
+The module graph is acyclic. Each edge below comes from a `use` in the owning source file or a fully-qualified `crate::` path; `ring` is an external crate.
 
 - `main` -> `cli`
 - `cli` -> `interactive`, `roles`, `workflow`, `observe`, `harness`, `error` (config is reached through `roles`)
@@ -46,7 +46,7 @@ The module graph is acyclic. Each edge below comes from a `use crate::...` in th
 - `config` -> `harness`, `error`
 - `harness` -> `render`, `error`
 - `render` -> `error`
-- `workflow` -> `error` only, plus `std` filesystem I/O
+- `workflow` -> `error`; `workflow` -> `ring` (external crate, SHA-256 scope hashes via `ring::digest`); `workflow` -> `harness` (focused sensitive-list resolution via `crate::harness::resolve_home_from_env`); plus `std` filesystem I/O
 - `observe` -> `error` only, plus std subprocess for `git` checks
 
 No module imports `cli`. `config` and `harness` never import `model`, `agent`, `env`, `roles`, or `cli`. `Limits` has one declaration in `src/config.rs` and flows one way into `model`, `env`, `agent`, and `roles`. The `Model` and `Environment` traits have two implementations each: `OpenAiModel` and `LocalEnvironment` in production, plus `ScriptedModel` in `tests/support/scripted.rs` and `RecordingEnv` in `tests/support/recording_env.rs`.
@@ -100,6 +100,8 @@ flowchart TD
   harness --> error
   render --> error
   workflow --> error
+  workflow --> ring["ring 0.17.14 SHA-256"]
+  workflow --> harness
   observe --> error
 ```
 
@@ -242,7 +244,7 @@ flowchart LR
 
 The diagram matches `graph_mermaid`: six nodes and five linear edges in a `flowchart LR`; fail returns, skips, and `stop` are transition rules below, not extra graph nodes. `graph_payload` emits `{task, nodes, edges, mermaid}` with the same six nodes and five edges. `reached` and `status` compare stored phase strings by exact equality with no legacy aliasing, so a legacy-only history leaves every current node `reached=false` and `status=null` and emits no reached class (only the `classDef` line names `reached`). There are no stored-mark history nodes, no `marks` JSON field, and no plan-unit graph output.
 
-Transition rules in `validate_mark` and `mark_at`:
+Transition rules in `validate_mark` and `mark_at` (the schema-1-only path; schema-2 locks add the rules in [Schema 2 scope locks](#schema-2-scope-locks)):
 
 - A mark has `phase`, `task` matching `TASK-<digits>`, optional `status` in `ok` or `fail`, optional `note` up to 4,096 characters, and optional `skip` listing phases. `status` is accepted only on `plan-review`, `review`, and `verify`.
 - The first mark anywhere in the chain: `plan` and `stop` need no note; any other first phase, including `commit`, requires a non-empty `--note` naming the recorded phase chain. `--skip` is rejected on a first mark.
@@ -253,6 +255,10 @@ Transition rules in `validate_mark` and `mark_at`:
 - When the latest mark is a failed `plan-review` or `review` and that phase has at least two fail marks, `next_state` returns `state: "stopped"` with reason `plan-review must-fix cap reached` or `review must-fix cap reached`. The count is all fail marks of that phase in the task history.
 - Trailing `stop` marks are ignored when computing the base state. While a trailing stop exists and the base state is not `done` or `stopped`, `next_state` returns `state: "stopped"`, reason `stop condition reached`, with the last stop mark's note. A later normal mark resumes the chain from the base phase, and a stop after a fail cap keeps the cap's stopped payload and adds the stop note.
 - A rejected mark makes `mark` return `RigError::Workflow`, which prints `rig: workflow: ...` with the allowed next move and exits 2 without appending. New marks accept only the six current phases plus `stop`.
+
+### Schema 2 scope locks
+
+Schema 2 requires `scope` on every schema-2 `MarkRecord` as exactly 64 lowercase hex characters and adds optional `resume` and `terminal` fields in upstream order, each appearing only as `true`, while schema 1 rejects each key with a `<key> requires schema 2` problem and keeps its existing serialization bytes. `rig mark plan-review --status ok --lock-scope` reruns the plan gate after the locked read and before the locking mark's legacy validation, then stores a SHA-256 hash over the canonical Implementation Plan plus `<!-- ACCEPTANCE CRITERIA -->` and canonical `#N text` criterion lines; per-line trailing whitespace is stripped, trailing blank lines drop, one final newline is retained, and checkbox state, frontmatter, notes, and finalization state are excluded. The digest uses `ring::digest::{digest, SHA256}` from the direct exact dependency `ring = "=0.17.14"`, formatted as 64 lowercase hex characters. Later marks and `rig next` verify the hash before scoped transition validation and reject drift without append, except `stop --terminal`. One global correction budget (`MAX_CORRECTIONS = 2`) counts fail marks on `plan-review`, `build`, `review`, and `verify` across pre-lock and locked history; the second fail is recorded and stops `next`, and later non-stop marks are rejected. Locked fail returns for `build`, `review`, and `verify` target only `build`, post-lock `plan-review` fail is rejected, all locked skips are rejected, and `commit` is terminal. A generic locked `stop` takes neither `--skip` nor `--resume`; resuming requires a new mark of the pending phase with `--resume` and an `Owner resume: <reason>` note, and terminal, cap, and commit states cannot resume. `NextPayload` adds skip-serialized `scoped`, `corrections`, `resume`, and `terminal`; schema-1 JSON keeps every new field absent. Schema-1-only tasks keep the legacy path unchanged, detailed below.
 
 ### Legacy compatibility
 
@@ -276,6 +282,13 @@ Ledger locking: `mark_at` creates the ledger parent directory, opens the file re
 - A `Done when:` line is required in the unfenced part of the plan section. Its value must be non-empty, must not be a lone `<placeholder>`, and is unwrapped when wrapped in single backticks.
 - Placeholder tokens `TBD`, `TODO`, `FIXME`, and `???` outside inline code spans are reported.
 
+Host and Budget declarations, when present, add these checks:
+
+- `Host` and `Budget` are valid only as line-anchored entries inside the opening `text` readiness card, once each and together; inline prose is ignored and anchored declarations outside that card are problems. Host must be exactly `Host: rig`.
+- Budget keys are exactly `mode`, `children`, `reviews`, `corrections`, `turns`, `minutes` in that fixed order, with positive integer values held as canonical decimal strings and compared and added with arbitrary-size decimal arithmetic, so legacy huge `turns` values stay valid and graph sums do not overflow. Graph turns must fit Budget `turns`, and `children` must be at least `reviews` plus `corrections`.
+- Focused mode requires one unit, `children<=4`, `reviews=2` exactly, `corrections<=1`, `turns<=40`, `minutes<=30`, and no sensitive graph file. Standard mode and plans without the pair keep the existing validation and never load the sensitive list.
+- Focused sensitive refusal reads `HARNESS.md` under `harness::resolve_home_from_env()` only after the other focused checks pass, extracts the backtick-quoted list items of the exact `## Sensitive paths` section, and matches graph files lexically: empty segments and `.` drop, interior `..` resolves, and absolute, empty, or parent-escape paths are refused only in focused matching. Entries ending `/` match the directory and its descendants; other entries match exact normalized paths. Missing, unreadable, malformed, or empty lists are named problems. This makes focused `check_plan` perform environment and file I/O on `rig next` steps 1-2 and on the lock-time plan-gate rerun, the latter while the ledger `flock` is held. Symlink and case-insensitive aliases are UNVERIFIED limits.
+
 ### Task file contract
 
 `load_task_file` requires a `TASK-<digits>` id, reads `backlog/tasks/*.md` sorted by path, parses front matter `id:` on the first block, and returns the first file whose `id` matches. Missing `backlog/tasks`, a non-directory, non-UTF-8 files, and no matching id are `Workflow` errors. `workflow` only reads task files; the Backlog CLI owns every write.
@@ -284,7 +297,7 @@ Ledger locking: `mark_at` creates the ledger parent directory, opens the file re
 
 | Store | Path | Format and version | Owner | Retention and deletion |
 |---|---|---|---|---|
-| Ledger | `<cwd>/.rig/ledger.jsonl`, `RIG_LEDGER` override (relative resolved against `cwd`) | JSON lines, one `schema: 1` mark record per line | `src/workflow.rs` writes under `flock`; `cli` reads | Append-only for the project's life. The owner removes the file after task closure if chosen. Malformed lines fail reads and `rig ledger check`. |
+| Ledger | `<cwd>/.rig/ledger.jsonl`, `RIG_LEDGER` override (relative resolved against `cwd`) | JSON lines, one `schema: 1` or `schema: 2` mark record per line; schema 2 requires `scope` as exactly 64 lowercase hex characters and adds optional `resume`/`terminal` (only as `true`), and schema 1 rejects those keys, with no history migration | `src/workflow.rs` writes under `flock`; `cli` reads | Append-only for the project's life. The owner removes the file after task closure if chosen. Malformed lines fail reads and `rig ledger check`. |
 | Loop trail | `<cwd>/.rig/loops/<slug>.tsv` | TSV with columns time, phase, decision, reason, evidence, result | `harness/playbooks/loop.md` workflow; owner keeps it | Untracked (`/.rig/loops/` in `.gitignore`), kept by the owner, deleted with the project's `.rig` directory. |
 | Trajectories | `<cwd>/.rig/runs/<YYYYMMDDTHHMMSSZ>-<slug>-<pid>/trajectory.json` or `--output <path>` | JSON, `trajectory_format: "rig-1.2"`; interactive sessions reuse one `<utc>-interactive-<pid>` run directory and overwrite `trajectory.json` each turn with the full session | `TrajectoryWriter` in `src/agent.rs` | Run directories are gitignored (`/.rig/runs/`), pruned at run start keeping the newest `RIG_KEEP_RUNS` (default 20) sorted by directory name. Delete `.rig/runs/` to clear all. |
 | Subagent files | `<run-dir>/subagents/<agent-id>/trajectory.json` and `result.json` | Child trajectory `rig-1.2`; result JSON with `agent_id`, `name`, `role`, `description`, `exit_status`, `submission`, `steps`, `cost_usd`, `trajectory` | `SubagentManager` in `src/subagent.rs` and the child `Agent` | Deleted with the run directory. A queued child cancelled before launch writes `result.json` with `trajectory: null`. |
@@ -298,7 +311,7 @@ Ledger locking: `mark_at` creates the ledger parent directory, opens the file re
 flowchart LR
   subgraph Project["Project files"]
     tasks["backlog/tasks/*.md (Backlog CLI owns)"]
-    ledger[".rig/ledger.jsonl schema 1"]
+    ledger[".rig/ledger.jsonl schema 1/2"]
     runs[".rig/runs/utc-slug-pid/"]
     traj["trajectory.json rig-1.2"]
     outputs["outputs/step-N-M.txt"]
@@ -332,7 +345,7 @@ flowchart LR
 
 ### Detailed store records
 
-**Ledger record (`MarkRecord`, schema 1).** Fields: `schema` (number `1`), `event` (`"mark"`), `ts` (UTC ISO-8601/RFC 3339 string), `phase` (one of the eleven `LEDGER_PHASES` strings when read; new marks accept only the six current phases plus `stop`), `task` (`TASK-N`), optional `status` (`ok` or `fail`), optional `note` (string, at most 4,096 characters), optional `skipped` (ordered, distinct, non-empty list of the phases the mark passed over). A `unit` string field is accepted by the reader's known-key list; `MarkRecord` does not carry it. Unknown fields, wrong types, unknown phase or status, non-`TASK-N` task, unparsable timestamp, and invalid `skipped` are problems. `rig ledger check` reports all problems; `read_ledger` and `mark_at` refuse on the first. The stored-versus-new phase and skip rules are in [Legacy compatibility](#legacy-compatibility).
+**Ledger record (`MarkRecord`, schema 1 or 2).** Fields: `schema` (number `1` or `2`), `event` (`"mark"`), `ts` (UTC ISO-8601/RFC 3339 string), `phase` (one of the eleven `LEDGER_PHASES` strings when read; new marks accept only the six current phases plus `stop`), `task` (`TASK-N`), `scope` (required on every schema-2 record: exactly 64 lowercase hex characters; schema-1 records omit it), optional `status` (`ok` or `fail`), optional `note` (string, at most 4,096 characters), optional `resume` and `terminal` (schema 2 only, each present only as `true`), optional `skipped` (ordered, distinct, non-empty list of the phases the mark passed over). Schema 1 rejects `scope`, `resume`, and `terminal` with a `<key> requires schema 2` problem and keeps its existing serialization bytes. A `unit` string field is accepted by the reader's known-key list; `MarkRecord` does not carry it. Unknown fields, wrong types, unknown phase or status, non-`TASK-N` task, unparsable timestamp, and invalid `skipped` are problems. `rig ledger check` reports all problems; `read_ledger` and `mark_at` refuse on the first. The stored-versus-new phase and skip rules are in [Legacy compatibility](#legacy-compatibility).
 
 **Trajectory JSON.** Every string value in the stored JSON has occurrences of the API key replaced with `<redacted>` by `Agent::serialize`, including assistant content, reasoning content, tool call arguments, raw response JSON in `extra`, submissions, stored errors, compaction summaries, and subagent snapshots; the model config block also writes `"api_key": "<redacted>"`. Top-level keys: `trajectory_format` (`"rig-1.2"`), `info`, `compactions`, and `messages` (the linear raw message array). `info` holds `exit_status`, `submission`, `stats` (`cost_usd`, `model_calls`, `messages`, `compactions`, `compaction_cost_usd`, `subagent_calls`, `subagent_steps`, `subagent_cost_usd`, `prompt_tokens`, `completion_tokens`, `cached_tokens`), `agent.config` (`max_consecutive_format_errors`, `limits` with `max_steps`, `time_limit_secs`, `command_timeout_secs`, `request_timeout_secs`, `max_output_tokens`, `max_response_bytes`, `retries`, `retry_base_ms`, `cost_limit_usd`, `input_cost_per_mtok`, `output_cost_per_mtok`, `keep_runs`, `context_window_tokens`, `compact_reserve_tokens`, `compact_keep_tokens`, `compact_model`, `cache_read_cost_per_mtok`, `reasoning_effort`, `max_subagents`, `subagent_depth`), `model` (`model`, `api_base`, `api_key: "<redacted>"`, `max_output_tokens`, `request_timeout_secs`, `retries`, `max_response_bytes`, `session_id`), and `env` (`type: "local"`, `cwd`, `command_timeout_secs`, `output_cap_bytes`). Each `compactions` record carries `first_kept_index`, `summarized_end_index`, `tokens_before`, `summary`, `usage` (with `prompt_tokens`, `completion_tokens`, and `cached_tokens`), `cost_usd`, `model`, `prompt_version`, and `split_turn`. Each message serializes `role`, optional `content`, `reasoning_content`, `tool_calls`, `tool_call_id`, and `extra`; exit messages carry `extra.exit_status` and `extra.submission`. The format bump is additive: no reader in rig parses trajectory files, so old `rig-1.0` run directories stay untouched and rollback is reverting the binary (`decision-5`). Pre-change message JSON without `reasoning_content` deserializes with `None` and re-serializes with the field absent (`decision-9`).
 
@@ -346,7 +359,7 @@ flowchart LR
 
 `cli::run` parses `Cli`, resolves `--cwd` or the current directory, dispatches the subcommand, prints results, and maps `RigError::exit_code()` to the process exit code: 2 for `Workflow`, 1 for everything else. Clap usage errors print usage on stderr and exit 2 before dispatch, separate from `RigError` exit codes.
 
-Commands, flags, outputs, exit codes, observation thresholds, and resolve rules are listed in [knowledge.md](knowledge.md). `rig --help` lists a description for each subcommand and an `after_help` line naming bare-`rig` behavior: terminal stdin starts a session, piped stdin runs one task, and `rig chat` starts the session explicitly. `rig observe resolve` matches a key by file-name prefix, relative-path prefix, or bare slug equality; more than one match fails naming the matches rather than picking one. `rig observe list` and `rig observe brief` report unreadable entries per file instead of dropping them silently; the observe git checks time out after 60 seconds.
+Commands, flags, outputs, exit codes, observation thresholds, and resolve rules are listed in [knowledge.md](knowledge.md). `rig mark` adds `--lock-scope`, `--resume`, and `--terminal` for schema-2 scope locks, and `rig next` verifies the scope hash unless the trailing stop is terminal. `rig --help` lists a description for each subcommand and an `after_help` line naming bare-`rig` behavior: terminal stdin starts a session, piped stdin runs one task, and `rig chat` starts the session explicitly. `rig observe resolve` matches a key by file-name prefix, relative-path prefix, or bare slug equality; more than one match fails naming the matches rather than picking one. `rig observe list` and `rig observe brief` report unreadable entries per file instead of dropping them silently; the observe git checks time out after 60 seconds.
 
 ## Configuration variables
 
@@ -407,7 +420,7 @@ Override paths:
 - `rig role --model` wins over the card model in `src/roles.rs` `run_role` (`args.model.or_else(|| spec.model)`). `rig role --max-turns` is deliberately an unclamped CLI override that wins over the card value (`args.max_turns.or(Some(spec.max_turns))`); callers are instructed to pass it at or below an explicit ceiling. The CLI does not clamp or reject an increase.
 - Fallback relaunches the same role with an explicit different model when model-less; a pinned-model role uses a fresh `rig role --model <model>` because native role-pin precedence remains. Every substitution is reported as a defect, and no separate fallback role exists.
 
-Orchestration is direct native `Agent` calls and background `rig role` shell jobs, with no saved workflow or script scheduler. The workflow ledger stays the per-project schema-1 `.rig/ledger.jsonl` written under `flock`, and harness assets stay versioned (`version: 1`) and read in place from `RIG_HOME`. The harness keeps exactly 18 playbooks and five skills.
+Orchestration is direct native `Agent` calls and background `rig role` shell jobs, with no saved workflow or script scheduler. The workflow ledger stays the per-project `.rig/ledger.jsonl` written under `flock` with schema 1 and schema 2 records, and harness assets stay versioned (`version: 1`) and read in place from `RIG_HOME`. The harness keeps exactly 18 playbooks and five skills.
 
 ## Port map from the agent-state pi rig
 
@@ -417,7 +430,7 @@ Orchestration is direct native `Agent` calls and background `rig role` shell job
 | `.rig/playbooks/*.md` (18 files) | `harness/playbooks/*.md` | 18 playbooks, each `version: 1`, native `Agent` tool and `rig role` replace the pi Agent tool, `rig mark`/`rig next` replace riglog, `{{RIG_HOME}}` replaces the host token. |
 | `pi/agents/*.md` (12 files) | `harness/agents/*.md` (12 files) | Twelve source role files map to twelve rig role files: `docs-reviewer`, `implementer`, `performance-reviewer`, `plan-critic`, `planner`, `review-coordinator`, `scout`, `security-reviewer`, `spec-reviewer`, `taste-reviewer`, `test-reviewer`, `uiux-reviewer`; `version: 1`, description, explicit positive `max_turns`, no `model`, no `allowed_subagents`. |
 | `pi/skills/` | `harness/skills/<name>/SKILL.md` | Five skills ported: `agentic-system-design`, `instruction-craft`, `project-knowledge`, `grilling`, `verify-app`. `apple-design`, `browser-sessions`, and `agent-state` are excluded. |
-| `tools/riglog.py` | `src/workflow.rs` and `rig mark`, `rig next`, `rig graph`, `rig check-plan`, `rig ledger check` | Per-project `.rig/ledger.jsonl` with `schema: 1` and `flock`. |
+| `tools/riglog.py` | `src/workflow.rs` and `rig mark`, `rig next`, `rig graph`, `rig check-plan`, `rig ledger check` | Per-project `.rig/ledger.jsonl` under `flock` with schema 1 and schema 2 records; TASK-17 ports the agent-state TASK-79/80/83 scope locks and focused budgets as schema 2 with `Host: rig` plan declarations while schema 1 stays compatible. |
 | `tools/observe.py` | `src/observe.rs` and `rig observe new`, `list`, `brief`, `check`, `resolve` | `observations/` store with TOML `version = 1`; local store `observations/local/`; archive destinations `observations/archive/` and `observations/local/archive/`. |
 | `tools/state.py` | out of scope in v1 | It syncs rendered pi files and has no counterpart in a standalone Rust harness. |
 | `tools/workspace.py` | out of scope in v1 | Worktrees use plain git; the plan lint accepts `isolation` values `shared`, `worktree`, `workspace` without creating them. |
@@ -441,6 +454,11 @@ Installer and interactive mode defaults are recorded in `decision-7` (`backlog/d
 | Async runtime for subagents | A fixed std worker pool of `RIG_MAX_SUBAGENTS` threads with a bounded FIFO queue bounds concurrency and memory without a new dependency. |
 | Local response cache | The provider owns the prompt cache; rig sends one stable session id per conversation and prices cached tokens rather than storing responses. `decision-8`. |
 | CLI flag for reasoning effort | `RIG_REASONING_EFFORT` covers `run`, `role`, `chat`, and subagents from one place without a new flag surface. `decision-8`. |
+| TASK-84/Vibe renderer port and a Host: vibe declaration | TASK-17 keeps the native Rust rig as its own host; the owner selected `Host: rig`, and the Vibe renderer port is separate out-of-scope work. `decision-10`. |
+| Serial task splitting | The owner selected one large TASK-17 with parallel units instead of splitting the port into serial tasks. `decision-10`. |
+| A new sha2 crate or custom SHA-256 code | Scope hashes use the direct exact dependency `ring = "=0.17.14"` already in the lockfile; custom crypto is forbidden and a new hash package was rejected by the owner. `decision-10`. |
+| Embedded sensitive list or sidecar scope file | Focused sensitive paths come from the exact `## Sensitive paths` section through the existing harness resolver, and the scope hash lives in the ledger record itself; an embedded list duplicates the owner-read source and a sidecar file creates a second scope authority. `decision-10`. |
+| Host-enforcement claims, history migration, baseline-aware Done-when, repo-wide formatting, and the unrelated subagent flake | Actual host budget enforcement is UNVERIFIED on this transport; schema 2 ships with no history migration; AC10 keeps the strict full-suite gate; and unrelated drift stays out of the diff. `decision-10`. |
 
 ## Gaps and out of scope
 
@@ -455,7 +473,7 @@ Out of scope for v1, from the TASK-1 plan:
 - Windows support. `env.rs` uses Unix `setsid`, `libc::kill`, `/bin/sh`, and `src/workflow.rs` uses `libc::flock`.
 - Encryption at rest. Files are plaintext on the single-owner host per `decision-4`.
 
-Focused TASK-6 exclusions, stated here and in [knowledge.md](knowledge.md): pi rendering and include compilation, saved JavaScript workflows, the workspace manager, a host-global ledger, MCP, browser tools, extensions, pi-only skills, new dependencies, history migration, stored-mark Mermaid history, a `marks` JSON field, plan-unit graph output, `core-rules.md`, broad core-rule folding, unrelated drift, and TASK-7 reset-authority changes. Reset and destructive-git authority is unchanged and still requires the owner's explicit go-ahead per `harness/contract.md`; the separate reset-authority contradiction between `harness/contract.md` and `harness/playbooks/loop.md` is tracked as TASK-7, and TASK-6 does not fix it. Store versions, retention, trust boundaries, at-rest handling, and prompt-only read-only limitations are unchanged.
+Focused TASK-6 exclusions, stated here and in [knowledge.md](knowledge.md), with TASK-17's named exceptions: pi rendering and include compilation, saved JavaScript workflows, the workspace manager, a host-global ledger, MCP, browser tools, extensions, pi-only skills, new dependencies (TASK-17 adds the direct exact `ring = "=0.17.14"` dependency), history migration (still excluded; schema 2 has none), stored-mark Mermaid history, a `marks` JSON field, plan-unit graph output, `core-rules.md`, broad core-rule folding, unrelated drift, and TASK-7 reset-authority changes. Reset and destructive-git authority is unchanged and still requires the owner's explicit go-ahead per `harness/contract.md`; the separate reset-authority contradiction between `harness/contract.md` and `harness/playbooks/loop.md` is tracked as TASK-7, and TASK-6 does not fix it. Store versions, retention, trust boundaries, at-rest handling, and prompt-only read-only limitations are unchanged.
 
 Known gaps in the v1 code:
 
@@ -464,3 +482,5 @@ Known gaps in the v1 code:
 - No `init.sh` convention, feature list with `passes`, or browser verification exists, as recorded in [harness-engineering.md](harness-engineering.md).
 - Parallel background subagent spend may exceed the parent cost cap until completion roll-up; the cap is checked at the next loop top.
 - Compaction caps the model request context to the summary plus the kept suffix while raw messages grow linearly for audit (`decision-5`).
+
+TASK-17 UNVERIFIED boundaries (`decision-10`): actual host budget enforcement, cross-model refutation (the current spawn transport has no model argument), live speedup, and symlink or case-insensitive filesystem aliases in focused sensitive matching. Advisory evidence for the ring pin is accepted from the orchestrator web result at https://rustsec.org/advisories/RUSTSEC-2025-0009.html (CVE-2025-4432 fixed in 0.17.12 and later; locked direct version 0.17.14); independent reviewer refetch is UNVERIFIED.

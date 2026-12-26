@@ -258,3 +258,84 @@ fn routed_playbooks_keep_native_six_stage_links() {
         }
     }
 }
+
+fn asset_text(relative: &str) -> String {
+    let path = default_home().join(relative);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
+}
+
+#[test]
+fn focused_dispatch_is_automatic_and_fan_out_is_earned() {
+    let contract = asset_text("contract.md");
+    let workflow = asset_text("playbooks/workflow.md");
+    let parallel = asset_text("playbooks/parallel.md");
+
+    for (label, text) in [("contract.md", &contract), ("workflow.md", &workflow)] {
+        for needle in [
+            "Focused path is automatic only for one non-sensitive behavior up to 400 changed lines with `Host: rig` and `Budget: mode=focused, children=4, reviews=2, corrections=1, turns=40, minutes=30`, after `rig check-plan` passes",
+            "The single-file exemption omits `Host`/`Budget` and keeps its zero-review path",
+        ] {
+            assert!(text.contains(needle), "{label} focused dispatch must carry {needle:?}");
+        }
+    }
+
+    for (label, text) in [
+        ("contract.md", &contract),
+        ("workflow.md", &workflow),
+        ("parallel.md", &parallel),
+    ] {
+        for needle in [
+            "Focused work stays in the main session by default and uses at most one implementer",
+            "It has no scout/planner/critic swarm",
+            "Fan-out is earned: 1-4 children only for independent deliverables with disjoint files and independent checks where parallel work shortens the critical path; more needs explicit owner approval",
+            "A specialist trigger moves work to standard mode",
+            "The orchestrator owns one-behavior classification and actual assignment count and stops at the cap",
+            "Current spawn has no host turn/count enforcement; actual host budget enforcement and live speedup are UNVERIFIED",
+        ] {
+            assert!(text.contains(needle), "{label} focused dispatch must carry {needle:?}");
+        }
+    }
+}
+
+#[test]
+fn focused_closeout_has_no_side_quests_and_reruns_only_affected_checks() {
+    let contract = asset_text("contract.md");
+    let workflow = asset_text("playbooks/workflow.md");
+    let observations = asset_text("playbooks/observations.md");
+
+    for (label, text) in [
+        ("contract.md", &contract),
+        ("workflow.md", &workflow),
+        ("observations.md", &observations),
+    ] {
+        for needle in [
+            "Focused work creates no automatic Backlog tasks or observation upgrades",
+            "Capture observations without running upgrades",
+            "Notes-only closeout does not rerun unchanged code checks; code or instruction edits rerun affected checks",
+        ] {
+            assert!(text.contains(needle), "{label} focused closeout must carry {needle:?}");
+        }
+    }
+    assert!(
+        observations.contains("At workflow step 6 after the main task commit"),
+        "observations.md must preserve the standard automatic-upgrade procedure"
+    );
+}
+
+#[test]
+fn harness_notes_record_focused_enforcement_boundaries() {
+    let text = asset_text("HARNESS.md");
+    let roles = text
+        .split("## Roles and orchestration")
+        .nth(1)
+        .and_then(|rest| rest.split("## Sensitive paths").next())
+        .expect("HARNESS.md Roles and orchestration section");
+    for needle in [
+        "Focused mode follows `harness/contract.md` (`Focused mode`)",
+        "current spawn has no host turn/count enforcement",
+        "actual host budget enforcement and live speedup are UNVERIFIED",
+        "Symlink and case-insensitive filesystem aliases remain UNVERIFIED",
+    ] {
+        assert!(roles.contains(needle), "HARNESS.md focused boundary must carry {needle:?}");
+    }
+}

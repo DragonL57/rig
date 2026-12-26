@@ -13,6 +13,8 @@ Rig does not include sandbox or container isolation, network policy, MCP tools, 
 
 The harness defines twelve roles under `harness/agents/`: `implementer`, `scout`, `planner`, `plan-critic`, `review-coordinator`, `spec-reviewer`, `taste-reviewer`, `test-reviewer`, `docs-reviewer`, `uiux-reviewer`, `security-reviewer`, and `performance-reviewer`. Orchestration is direct native `Agent` fan-out in one message or background `rig role` shell jobs; no saved workflow or script orchestrates the scout, planner, plan-critic, implementer, or reviewer waves, and no separate fallback role exists. The implementer is the only editing role; reviewer roles are read-only by instruction, not by tool-layer enforcement.
 
+Focused mode follows `harness/contract.md` (`Focused mode`); current spawn has no host turn/count enforcement, so actual host budget enforcement and live speedup are UNVERIFIED. Symlink and case-insensitive filesystem aliases remain UNVERIFIED limits of focused sensitive-path matching.
+
 ## Sensitive paths
 
 Harness-home assets are read in place when a product session uses them; the owner-read gate applies to every listed path. A change touching one of these paths waits for the owner's own read of the exact diff before any sync or commit and before any product session relies on the edited asset:

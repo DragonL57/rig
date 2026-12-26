@@ -17,6 +17,10 @@ When a task or batch has two or more units that write disjoint files, launch one
 
 A feature stream is one ready Backlog task that runs its own plan, units, review, and verification on its own branch, worktree, or workspace. A task waits when a dependency is not done, when another active unit or stream writes one of its files, or when its reviewer has not closed the last must-fix. Work in two or more active streams that touch no shared file runs at the same time.
 
+## Focused exception
+
+Focused work stays in the main session by default and uses at most one implementer. It has no scout/planner/critic swarm. Fan-out is earned: 1-4 children only for independent deliverables with disjoint files and independent checks where parallel work shortens the critical path; more needs explicit owner approval. A specialist trigger moves work to standard mode. The orchestrator owns one-behavior classification and actual assignment count and stops at the cap. Current spawn has no host turn/count enforcement; actual host budget enforcement and live speedup are UNVERIFIED. The automatic path and its exact Host/Budget declaration are in `{{RIG_HOME}}/contract.md` and `{{RIG_HOME}}/playbooks/workflow.md`; the standard routes above remain unchanged.
+
 ## Units
 
 A unit is the smallest self-contained deliverable: one behavior with its code, tests, and docs in one role run. Do not split one behavior's code and tests across two role runs. One Backlog task can fan out into several units; a Backlog task per unit is not required. A unit names its owned files, check command, isolation, turn budget, and the unit it waits for.

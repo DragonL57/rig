@@ -15,7 +15,7 @@ use serde_json::json;
 
 use fixture_harness::fixture_harness;
 use http::*;
-use task_fixture::{write_task, VALID_TASK_PLAN};
+use task_fixture::{write_scoped_task, write_task, write_task_text, SCOPED_TASK, VALID_TASK_PLAN};
 use write_file::write_file;
 
 const RIG_ENV_VARS: &[&str] = &[
@@ -1952,4 +1952,463 @@ fn run_one_shot_prints_no_transcript() {
     assert!(!run_stdout.contains("Observation:"), "one-shot prints no transcript: {run_stdout}");
     assert!(!run_stdout.contains("<command>"), "one-shot prints no command tags: {run_stdout}");
     assert!(!run_stdout.contains("<output>"), "one-shot prints no output tags: {run_stdout}");
+}
+
+const EXPECTED_SCOPE: &str = "07f8f295dea4398a3a4488ce62c9554df83bc7478107811cae14d0584f066d73";
+
+fn lock_scoped_fixture(project: &Path) -> PathBuf {
+    let task = write_scoped_task(project);
+    let output = rig(
+        project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "mark", "plan", "--task", "TASK-1"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "plan mark: {}", stderr_of(&output));
+    let output = rig(
+        project,
+        &[],
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "mark", "plan-review", "--task", "TASK-1", "--status", "ok", "--lock-scope",
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "lock mark: {}\n{}", stdout_of(&output), stderr_of(&output));
+    task
+}
+
+#[test]
+fn scope_lock_cli_rejects_plan_gate_failure_without_append() {
+    let project = temp_dir("scope-lock-plan-gate");
+    let task = write_scoped_task(&project);
+    std::fs::write(
+        &task,
+        SCOPED_TASK.replace("Done when: `cargo test` passes.\n", ""),
+    )
+    .unwrap();
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "mark", "plan", "--task", "TASK-1"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "plan mark: {}", stderr_of(&output));
+    let ledger = project.join(".rig").join("ledger.jsonl");
+    let before = std::fs::read(&ledger).unwrap();
+
+    let output = rig(
+        &project,
+        &[],
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "mark", "plan-review", "--task", "TASK-1", "--status", "ok", "--lock-scope",
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 2, "lock with invalid plan: {}", stderr_of(&output));
+    let stderr = stderr_of(&output);
+    assert!(stderr.contains("plan gate fails"), "{stderr}");
+    assert!(stderr.contains("Done when:"), "{stderr}");
+    assert_eq!(std::fs::read(&ledger).unwrap(), before, "failed lock appended nothing");
+}
+
+#[test]
+fn scope_lock_next_sorts_marks_before_drift_checks() {
+    let project = temp_dir("scope-lock-order");
+    let task = write_scoped_task(&project);
+    std::fs::write(
+        &task,
+        SCOPED_TASK.replace("First criterion.", "Changed criterion."),
+    )
+    .unwrap();
+    let ledger = project.join(".rig").join("ledger.jsonl");
+    std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+    let plan = json!({"schema":1,"event":"mark","ts":"2026-01-01T00:00:00Z","phase":"plan","task":"TASK-1"});
+    let lock = json!({"schema":2,"event":"mark","ts":"2026-01-02T00:00:00Z","phase":"plan-review","task":"TASK-1","scope":EXPECTED_SCOPE,"status":"ok"});
+    let build = json!({"schema":2,"event":"mark","ts":"2026-01-04T00:00:00Z","phase":"build","task":"TASK-1","scope":EXPECTED_SCOPE});
+    let early_terminal = json!({"schema":2,"event":"mark","ts":"2026-01-03T00:00:00Z","phase":"stop","task":"TASK-1","scope":EXPECTED_SCOPE,"terminal":true,"note":"terminal"});
+    let records = vec![plan.clone(), lock.clone(), build, early_terminal];
+    let original = records
+        .iter()
+        .map(|record| format!("{record}\n"))
+        .collect::<String>();
+    std::fs::write(&ledger, &original).unwrap();
+
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-1", "--json"],
+        None,
+    );
+    assert_eq!(code_of(&output), 2, "file-order terminal stop hid drift: {}", stderr_of(&output));
+    assert!(stderr_of(&output).contains("scope lock mismatch"), "{}", stderr_of(&output));
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap(), original, "drift rejection appended nothing");
+
+    let late_terminal = json!({"schema":2,"event":"mark","ts":"2026-01-04T00:00:00Z","phase":"stop","task":"TASK-1","scope":EXPECTED_SCOPE,"terminal":true,"note":"terminal"});
+    let early_build = json!({"schema":2,"event":"mark","ts":"2026-01-03T00:00:00Z","phase":"build","task":"TASK-1","scope":EXPECTED_SCOPE});
+    let records = vec![plan, lock, late_terminal, early_build];
+    let original = records
+        .iter()
+        .map(|record| format!("{record}\n"))
+        .collect::<String>();
+    std::fs::write(&ledger, &original).unwrap();
+
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-1", "--json"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "timestamp-latest terminal stop: {}", stderr_of(&output));
+    let payload: serde_json::Value = serde_json::from_str(stdout_of(&output).trim()).expect("terminal next json");
+    assert_eq!(payload["terminal"], true);
+    assert!(payload["reason"].as_str().unwrap_or("").contains("terminal stop"));
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap(), original, "terminal next appended nothing");
+}
+
+#[test]
+fn scope_lock_cli_round_trip_and_drift() {
+    let project = temp_dir("scope-lock");
+    let task = lock_scoped_fixture(&project);
+    let ledger = project.join(".rig").join("ledger.jsonl");
+    let records: Vec<serde_json::Value> = std::fs::read_to_string(&ledger)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("ledger json"))
+        .collect();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[1]["schema"], 2);
+    assert_eq!(records[1]["scope"], EXPECTED_SCOPE);
+
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-1", "--json"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "locked next: {}", stderr_of(&output));
+    let payload: serde_json::Value = serde_json::from_str(stdout_of(&output).trim()).expect("next json");
+    assert_eq!(payload["phase"], "build");
+
+    let changed = std::fs::read_to_string(&task)
+        .unwrap()
+        .replace("First criterion.", "Changed criterion.");
+    std::fs::write(&task, changed).unwrap();
+    let before = std::fs::read(&ledger).unwrap();
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-1"],
+        None,
+    );
+    assert_eq!(code_of(&output), 2, "drift next: {}", stderr_of(&output));
+    assert!(stderr_of(&output).contains("scope lock mismatch"), "{}", stderr_of(&output));
+    assert_eq!(std::fs::read(&ledger).unwrap(), before, "drift appended nothing");
+
+    for phase in ["build", "stop"] {
+        let output = rig(
+            &project,
+            &[],
+            &["--cwd", project.to_str().unwrap(), "mark", phase, "--task", "TASK-1"],
+            None,
+        );
+        assert_eq!(code_of(&output), 2, "drifted {phase} mark: {}", stderr_of(&output));
+        assert!(stderr_of(&output).contains("scope lock mismatch"), "{}", stderr_of(&output));
+        assert_eq!(std::fs::read(&ledger).unwrap(), before, "drifted {phase} appended nothing");
+    }
+
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "mark", "stop", "--task", "TASK-1", "--terminal"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "terminal stop despite drift: {}", stderr_of(&output));
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-1", "--json"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "terminal next: {}", stderr_of(&output));
+    let payload: serde_json::Value = serde_json::from_str(stdout_of(&output).trim()).expect("terminal json");
+    assert_eq!(payload["terminal"], true);
+    assert!(payload["reason"].as_str().unwrap_or("").contains("terminal stop"));
+}
+
+#[test]
+fn scoped_cli_build_fail_cap_and_explicit_resume() {
+    let project = temp_dir("scope-resume");
+    lock_scoped_fixture(&project);
+    let ledger = project.join(".rig").join("ledger.jsonl");
+
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "mark", "build", "--task", "TASK-1", "--status", "fail"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "locked build fail: {}", stderr_of(&output));
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-1", "--json"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "failed next: {}", stderr_of(&output));
+    let payload: serde_json::Value = serde_json::from_str(stdout_of(&output).trim()).expect("failed json");
+    assert_eq!(payload["phase"], "build");
+    assert_eq!(payload["failed"], true);
+    assert_eq!(payload["scoped"], true);
+    assert_eq!(payload["corrections"], 1);
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-1"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "failed next text: {}", stderr_of(&output));
+    assert!(stdout_of(&output).contains("global corrections 1/2 used"), "{}", stdout_of(&output));
+    assert!(
+        stdout_of(&output).contains("record: rig mark build --task TASK-1"),
+        "{}",
+        stdout_of(&output)
+    );
+
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "mark", "stop", "--task", "TASK-1", "--note", "pause"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "generic stop: {}", stderr_of(&output));
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-1", "--json"],
+        None,
+    );
+    let payload: serde_json::Value = serde_json::from_str(stdout_of(&output).trim()).expect("stop json");
+    assert_eq!(payload["resume"], "build");
+
+    let output = rig(
+        &project,
+        &[],
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "mark", "review", "--task", "TASK-1", "--resume", "--note", "Owner resume: fixture",
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 2, "wrong resume phase: {}", stderr_of(&output));
+    let output = rig(
+        &project,
+        &[],
+        &[
+            "--cwd", project.to_str().unwrap(),
+            "mark", "build", "--task", "TASK-1", "--resume", "--note", "Owner resume: fixture",
+        ],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "explicit resume: {}", stderr_of(&output));
+    assert!(stdout_of(&output).contains("\"resume\":true"));
+
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "mark", "review", "--task", "TASK-1", "--status", "fail"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "second fail: {}", stderr_of(&output));
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-1"],
+        None,
+    );
+    assert!(stdout_of(&output).contains("global correction budget exhausted (2/2)"), "{}", stdout_of(&output));
+    let before = std::fs::read(&ledger).unwrap();
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "mark", "build", "--task", "TASK-1"],
+        None,
+    );
+    assert_eq!(code_of(&output), 2, "third mark rejected: {}", stderr_of(&output));
+    assert_eq!(std::fs::read(&ledger).unwrap(), before, "cap rejection appended nothing");
+}
+
+#[test]
+fn check_plan_cli_validates_budget_and_focused_sensitive_files() {
+    let project = temp_dir("budget-gate");
+    let home = fixture_harness(&project);
+    let envs = [("RIG_HOME", home.to_str().unwrap())];
+
+    let excessive = SCOPED_TASK
+        .replace("mode=standard", "mode=focused")
+        .replace("children=4", "children=99");
+    write_task_text(&project, "TASK-2", &excessive);
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "check-plan", "TASK-2"],
+        None,
+    );
+    assert_eq!(code_of(&output), 1, "excessive children: {}", stderr_of(&output));
+    assert!(stderr_of(&output).contains("children"), "{}", stderr_of(&output));
+
+    let sensitive = SCOPED_TASK
+        .replace("mode=standard", "mode=focused")
+        .replace("src/a.rs", "src/cli.rs");
+    write_task_text(&project, "TASK-3", &sensitive);
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "check-plan", "TASK-3"],
+        None,
+    );
+    assert_eq!(code_of(&output), 1, "focused sensitive file: {}", stderr_of(&output));
+    assert!(stderr_of(&output).contains("src/cli.rs"), "{}", stderr_of(&output));
+
+    let standard_sensitive = SCOPED_TASK.replace("src/a.rs", "src/cli.rs");
+    write_task_text(&project, "TASK-4", &standard_sensitive);
+    let output = rig(
+        &project,
+        &[],
+        &["--cwd", project.to_str().unwrap(), "check-plan", "TASK-4"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "standard mode keeps legacy files: {}", stderr_of(&output));
+
+    let wrong_host = SCOPED_TASK.replace("Host: rig", "Host: vibe");
+    write_task_text(&project, "TASK-5", &wrong_host);
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "check-plan", "TASK-5"],
+        None,
+    );
+    assert_eq!(code_of(&output), 1, "wrong host: {}", stderr_of(&output));
+    assert!(stderr_of(&output).contains("Host"), "{}", stderr_of(&output));
+}
+
+#[test]
+fn focused_cli_path_matching_boundaries_and_sensitive_load_fail_closed() {
+    let project = temp_dir("focused-paths");
+    let home = fixture_harness(&project);
+    let envs = [("RIG_HOME", home.to_str().unwrap())];
+    let focused_upper = SCOPED_TASK
+        .replace("mode=standard", "mode=focused")
+        .replacen("turns=20, minutes=30", "turns=40, minutes=30", 1);
+    write_task_text(&project, "TASK-10", &focused_upper);
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "check-plan", "TASK-10"],
+        None,
+    );
+    assert_eq!(
+        code_of(&output),
+        0,
+        "focused upper boundaries: {}\n{}",
+        stdout_of(&output),
+        stderr_of(&output)
+    );
+
+    for (index, alias) in [
+        "src/cli.rs",
+        "./src/cli.rs",
+        "src//cli.rs",
+        "src/../src/cli.rs",
+        "src/cli.rs/",
+        "harness/agents",
+        "harness/agents/role.md",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = format!("TASK-{}", 20 + index);
+        let text = SCOPED_TASK
+            .replace("mode=standard", "mode=focused")
+            .replace("src/a.rs", alias);
+        write_task_text(&project, &id, &text);
+        let output = rig(
+            &project,
+            &envs,
+            &["--cwd", project.to_str().unwrap(), "check-plan", &id],
+            None,
+        );
+        assert_eq!(code_of(&output), 1, "sensitive alias {alias}: {}", stderr_of(&output));
+        assert!(
+            stderr_of(&output).contains("focused mode refuses sensitive file"),
+            "sensitive alias {alias}: {}",
+            stderr_of(&output)
+        );
+    }
+    for (index, alias) in ["/src/cli.rs", "../src/cli.rs", "src/../../cli.rs"]
+        .iter()
+        .enumerate()
+    {
+        let id = format!("TASK-{}", 30 + index);
+        let text = SCOPED_TASK
+            .replace("mode=standard", "mode=focused")
+            .replace("src/a.rs", alias);
+        write_task_text(&project, &id, &text);
+        let output = rig(
+            &project,
+            &envs,
+            &["--cwd", project.to_str().unwrap(), "check-plan", &id],
+            None,
+        );
+        assert_eq!(code_of(&output), 1, "invalid path {alias}: {}", stderr_of(&output));
+        assert!(
+            stderr_of(&output).contains("focused mode refuses invalid file"),
+            "invalid path {alias}: {}",
+            stderr_of(&output)
+        );
+    }
+
+    std::fs::write(home.join("HARNESS.md"), "---\nversion: 1\n---\n# No sensitive list\n")
+        .expect("break sensitive list");
+    write_task_text(&project, "TASK-40", &focused_upper);
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "check-plan", "TASK-40"],
+        None,
+    );
+    assert_eq!(code_of(&output), 1, "missing list fails closed: {}", stderr_of(&output));
+    assert!(
+        stderr_of(&output).contains("missing ## Sensitive paths"),
+        "{}",
+        stderr_of(&output)
+    );
+
+    let standard = focused_upper.replace("mode=focused", "mode=standard");
+    write_task_text(&project, "TASK-41", &standard);
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "check-plan", "TASK-41"],
+        None,
+    );
+    assert_eq!(code_of(&output), 0, "standard does not load list: {}", stderr_of(&output));
+
+    let legacy = VALID_TASK_PLAN
+        .replace("src/a.rs", "/src/cli.rs")
+        .replace("src/b.rs", "../src/cli.rs");
+    write_task(&project, "TASK-42", &legacy);
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "check-plan", "TASK-42"],
+        None,
+    );
+    assert_eq!(
+        code_of(&output),
+        0,
+        "plan without Host/Budget does not load list: {}",
+        stderr_of(&output)
+    );
 }

@@ -4,6 +4,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
+use ring::digest::{digest, SHA256};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
@@ -65,6 +66,12 @@ pub const LEDGER_PHASES: [&str; 11] = [
 pub const STATUSES: [&str; 2] = ["ok", "fail"];
 pub const SKIPPABLE_PHASES: [&str; 2] = ["plan-review", "review"];
 pub const STATUS_PHASES: [&str; 3] = ["plan-review", "review", "verify"];
+const SCOPED_STATUS_PHASES: [&str; 4] = ["plan-review", "build", "review", "verify"];
+pub const MAX_CORRECTIONS: usize = 2;
+const AC_BEGIN: &str = "<!-- AC:BEGIN -->";
+const AC_END: &str = "<!-- AC:END -->";
+const AC_SEPARATOR: &str = "<!-- ACCEPTANCE CRITERIA -->\n";
+const BUDGET_KEYS: [&str; 6] = ["mode", "children", "reviews", "corrections", "turns", "minutes"];
 pub const OWNING_RETURNS: [(&str, &[&str]); 3] = [
     ("plan-review", &["plan"]),
     ("review", &["build"]),
@@ -81,8 +88,9 @@ const PHASE_TITLES: [&str; 6] = [
 
 const ISOLATIONS: [&str; 3] = ["shared", "worktree", "workspace"];
 const EXPECTED_KEYS: [&str; 5] = ["files", "waits", "check", "isolation", "turns"];
-const LEDGER_KEYS: [&str; 9] = [
-    "schema", "event", "ts", "phase", "task", "unit", "status", "note", "skipped",
+const LEDGER_KEYS: [&str; 12] = [
+    "schema", "event", "ts", "phase", "task", "unit", "status", "note", "skipped", "scope",
+    "resume", "terminal",
 ];
 const NOTE_LIMIT: usize = 4096;
 const VERIFY_BRANCHES: [&str; 2] = [
@@ -100,9 +108,15 @@ pub struct MarkRecord {
     pub phase: String,
     pub task: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skipped: Option<Vec<String>>,
 }
@@ -114,6 +128,9 @@ pub struct MarkRequest {
     pub status: Option<String>,
     pub note: Option<String>,
     pub skip: Option<String>,
+    pub lock_scope: bool,
+    pub resume: bool,
+    pub terminal: bool,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -129,6 +146,14 @@ pub struct NextPayload {
     pub reason: String,
     pub note: String,
     pub problems: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scoped: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub corrections: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resume: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -170,6 +195,17 @@ fn is_status(status: &str) -> bool {
 
 fn is_status_phase(phase: &str) -> bool {
     STATUS_PHASES.contains(&phase)
+}
+
+fn is_scoped_status_phase(phase: &str) -> bool {
+    SCOPED_STATUS_PHASES.contains(&phase)
+}
+
+fn is_scope_hex(raw: &str) -> bool {
+    raw.len() == 64
+        && raw
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn next_phase(phase: &str) -> Option<&'static str> {
@@ -326,13 +362,18 @@ fn validate_record(record: &Value) -> Vec<String> {
         return vec!["expected one JSON object per line".to_string()];
     };
     let mut problems = Vec::new();
-    match obj.get("schema") {
-        Some(Value::Number(number)) if number.as_i64() == Some(1) || number.as_u64() == Some(1) => {}
+    let schema = match obj.get("schema") {
+        Some(Value::Number(number)) if number.as_i64() == Some(1) || number.as_u64() == Some(1) => Some(1),
+        Some(Value::Number(number)) if number.as_i64() == Some(2) || number.as_u64() == Some(2) => Some(2),
         Some(other) => {
-            problems.push(format!("schema must be 1 (unknown schema {})", other));
+            problems.push(format!("schema must be 1 or 2 (unknown schema {})", other));
+            None
         }
-        None => problems.push("schema must be 1".to_string()),
-    }
+        None => {
+            problems.push("schema must be 1 or 2".to_string());
+            None
+        }
+    };
     match obj.get("event") {
         Some(Value::String(event)) if event == "mark" => {}
         _ => problems.push("event must be \"mark\"".to_string()),
@@ -404,6 +445,25 @@ fn validate_record(record: &Value) -> Vec<String> {
     if let Some(value) = obj.get("skipped") {
         problems.extend(skipped_problems(value));
     }
+    if schema == Some(2) {
+        match obj.get("scope") {
+            Some(Value::String(scope)) if is_scope_hex(scope) => {}
+            _ => problems.push("schema 2 requires scope as 64 lowercase hex characters".to_string()),
+        }
+        for key in ["resume", "terminal"] {
+            if let Some(value) = obj.get(key) {
+                if value != &Value::Bool(true) {
+                    problems.push(format!("{key} must be true when present"));
+                }
+            }
+        }
+    } else {
+        for key in ["scope", "resume", "terminal"] {
+            if obj.contains_key(key) {
+                problems.push(format!("{key} requires schema 2"));
+            }
+        }
+    }
     let mut extra: Vec<&str> = obj
         .keys()
         .map(String::as_str)
@@ -434,13 +494,20 @@ fn record_from_value(value: &Value) -> Option<MarkRecord> {
         _ => None,
     };
     Some(MarkRecord {
-        schema: 1,
+        schema: match obj.get("schema")?.as_u64()? {
+            1 => 1,
+            2 => 2,
+            _ => return None,
+        },
         event: "mark".to_string(),
         ts: string_field("ts")?,
         phase: string_field("phase")?,
         task: string_field("task")?.trim().to_string(),
+        scope: string_field("scope"),
         status: string_field("status"),
         note: string_field("note"),
+        resume: obj.get("resume").and_then(Value::as_bool),
+        terminal: obj.get("terminal").and_then(Value::as_bool),
         skipped,
     })
 }
@@ -571,6 +638,224 @@ fn unresolved_fail_returns(marks: &[MarkRecord]) -> Vec<String> {
         .filter(|(index, _)| unresolved[*index])
         .map(|(_, phase)| (*phase).to_string())
         .collect()
+}
+
+pub fn scope_locked(marks: &[MarkRecord]) -> bool {
+    marks
+        .iter()
+        .any(|mark| mark.schema == 2 && mark.scope.is_some())
+}
+
+fn latest_scope(marks: &[MarkRecord]) -> Result<String> {
+    marks
+        .iter()
+        .rev()
+        .find(|mark| mark.schema == 2 && mark.scope.is_some())
+        .and_then(|mark| mark.scope.clone())
+        .ok_or_else(|| workflow_error("scope-locked task has no scope hash; run `rig ledger check`"))
+}
+
+fn correction_count(marks: &[MarkRecord]) -> usize {
+    marks
+        .iter()
+        .filter(|mark| SCOPED_STATUS_PHASES.contains(&mark.phase.as_str()) && is_fail(mark))
+        .count()
+}
+
+fn correction_cap_reason(marks: &[MarkRecord]) -> String {
+    format!(
+        "global correction budget exhausted ({}/{}); start a new owner-requested task",
+        correction_count(marks),
+        MAX_CORRECTIONS
+    )
+}
+
+fn scoped_return(phase: &str) -> Option<&'static str> {
+    match phase {
+        "build" | "review" | "verify" => Some("build"),
+        _ => None,
+    }
+}
+
+fn scoped_pending_phase(marks: &[MarkRecord]) -> Option<String> {
+    let (base, _) = split_trailing_stops(marks);
+    let Some(last) = base.last() else {
+        return Some("plan".to_string());
+    };
+    if last.phase == "commit" {
+        return None;
+    }
+    if is_fail(last) {
+        return scoped_return(&last.phase).map(str::to_string);
+    }
+    next_phase(&last.phase)
+        .or_else(|| legacy_next(&last.phase))
+        .map(str::to_string)
+}
+
+fn scoped_allowed_next_text(marks: &[MarkRecord]) -> String {
+    let (base, has_stop) = split_trailing_stops(marks);
+    if base.last().map(|mark| mark.phase.as_str()) == Some("commit") {
+        return "the task is done at commit; commit is terminal".to_string();
+    }
+    if has_stop {
+        if marks.last().and_then(|mark| mark.terminal) == Some(true) {
+            return "terminal stop; start a new owner-requested task".to_string();
+        }
+        if correction_count(marks) >= MAX_CORRECTIONS {
+            return format!("no further marks; {}", correction_cap_reason(marks));
+        }
+        let pending = scoped_pending_phase(marks).unwrap_or_else(|| "unknown".to_string());
+        return format!(
+            "stopped; allowed next: mark {pending} --resume --note 'Owner resume: <reason>'"
+        );
+    }
+    if correction_count(marks) >= MAX_CORRECTIONS {
+        return format!("allowed next: stop; {}", correction_cap_reason(marks));
+    }
+    let pending = scoped_pending_phase(marks).unwrap_or_else(|| "unknown".to_string());
+    format!("allowed next: {pending}, stop, or stop --terminal at an owner decision")
+}
+
+fn scoped_mark_rejection(task_id: &str, reason: impl Into<String>, marks: &[MarkRecord]) -> String {
+    format!(
+        "{}; {}; run `rig next --task {task_id}` to see the next node",
+        reason.into(),
+        scoped_allowed_next_text(marks)
+    )
+}
+
+fn validate_scoped_mark(
+    marks: &[MarkRecord],
+    request: &MarkRequest,
+) -> std::result::Result<(), String> {
+    let task = request.task.trim();
+    let (base, has_stop) = split_trailing_stops(marks);
+    if base.last().map(|mark| mark.phase.as_str()) == Some("commit") {
+        return Err(scoped_mark_rejection(
+            task,
+            "the task is done at commit; commit is terminal",
+            marks,
+        ));
+    }
+    if request.phase == "stop" {
+        if has_stop {
+            return Err(scoped_mark_rejection(
+                task,
+                "stop is not legal as a second consecutive stop",
+                marks,
+            ));
+        }
+        if request.skip.is_some() || request.resume {
+            return Err(scoped_mark_rejection(
+                task,
+                "stop accepts neither --skip nor --resume",
+                marks,
+            ));
+        }
+        return Ok(());
+    }
+    if request.skip.is_some() {
+        return Err(scoped_mark_rejection(
+            task,
+            "--skip is disabled after scope lock",
+            marks,
+        ));
+    }
+    if has_stop {
+        if request.terminal {
+            return Err(scoped_mark_rejection(
+                task,
+                "--terminal is accepted only on stop",
+                marks,
+            ));
+        }
+        if !request.resume {
+            return Err(scoped_mark_rejection(
+                task,
+                "scope-locked stop requires explicit --resume; automatic read-through is disabled",
+                marks,
+            ));
+        }
+        if marks.last().and_then(|mark| mark.terminal) == Some(true) {
+            return Err(scoped_mark_rejection(
+                task,
+                "terminal stop cannot resume; start a new owner-requested task",
+                marks,
+            ));
+        }
+        if correction_count(marks) >= MAX_CORRECTIONS {
+            return Err(scoped_mark_rejection(task, correction_cap_reason(marks), marks));
+        }
+        let note = request.note.as_deref().unwrap_or("").trim();
+        if !note.starts_with("Owner resume:") || note == "Owner resume:" {
+            return Err(scoped_mark_rejection(
+                task,
+                "--resume requires a note of the form 'Owner resume: <reason>'",
+                marks,
+            ));
+        }
+        let pending = scoped_pending_phase(marks);
+        if pending.as_deref() != Some(request.phase.as_str()) {
+            return Err(scoped_mark_rejection(
+                task,
+                format!(
+                    "resume must mark the pending phase {:?}, not {:?}",
+                    pending,
+                    request.phase
+                ),
+                marks,
+            ));
+        }
+        return Ok(());
+    }
+    if request.resume || request.terminal {
+        return Err(scoped_mark_rejection(
+            task,
+            "--resume requires a generic stop; --terminal requires a stop mark",
+            marks,
+        ));
+    }
+    let Some(last) = base.last() else {
+        return Err(scoped_mark_rejection(
+            task,
+            "a scope lock requires a prior plan mark",
+            marks,
+        ));
+    };
+    if correction_count(marks) >= MAX_CORRECTIONS {
+        return Err(scoped_mark_rejection(task, correction_cap_reason(marks), marks));
+    }
+    if is_fail(last) {
+        let target = scoped_return(&last.phase);
+        if target == Some(request.phase.as_str()) {
+            return Ok(());
+        }
+        return Err(scoped_mark_rejection(
+            task,
+            format!(
+                "phase '{}' is not an owning-node return after failed {}; allowed next: {}",
+                request.phase,
+                last.phase,
+                target.unwrap_or("none")
+            ),
+            marks,
+        ));
+    }
+    let target = next_phase(&last.phase).or_else(|| legacy_next(&last.phase));
+    if target == Some(request.phase.as_str()) {
+        return Ok(());
+    }
+    Err(scoped_mark_rejection(
+        task,
+        format!(
+            "phase '{}' is not allowed after '{}'; allowed next: {}",
+            request.phase,
+            last.phase,
+            target.unwrap_or("none")
+        ),
+        marks,
+    ))
 }
 
 fn advance_choices(phase: &str) -> Vec<(String, Vec<String>)> {
@@ -940,14 +1225,47 @@ fn shape_problem(request: &MarkRequest) -> Option<String> {
             request.task
         ));
     }
-    if let Some(status) = request.status.as_deref() {
-        if !is_status_phase(&request.phase) {
-            return Some(format!(
-                "--status '{status}' is accepted only on {}; omit --status on phase '{}'",
-                STATUS_PHASES.join(", "),
-                request.phase
-            ));
-        }
+    None
+}
+
+fn status_phase_problem(marks: &[MarkRecord], request: &MarkRequest) -> Option<String> {
+    let status = request.status.as_deref()?;
+    let scoped = scope_locked(marks) || request.lock_scope;
+    let valid = if scoped {
+        is_scoped_status_phase(&request.phase)
+    } else {
+        is_status_phase(&request.phase)
+    };
+    if valid {
+        return None;
+    }
+    let phases = if scoped {
+        SCOPED_STATUS_PHASES.as_slice()
+    } else {
+        STATUS_PHASES.as_slice()
+    };
+    Some(format!(
+        "--status '{status}' is accepted only on {}; omit --status on phase '{}'",
+        phases.join(", "),
+        request.phase
+    ))
+}
+
+fn lock_scope_problem(marks: &[MarkRecord], request: &MarkRequest) -> Option<String> {
+    if !request.lock_scope {
+        return None;
+    }
+    if scope_locked(marks) {
+        return Some("scope is already locked".to_string());
+    }
+    if request.phase != "plan-review" || request.status.as_deref() != Some("ok") {
+        return Some("--lock-scope requires `mark plan-review --status ok`".to_string());
+    }
+    if request.resume || request.terminal || request.skip.is_some() {
+        return Some("--lock-scope cannot combine with --resume, --terminal, or --skip".to_string());
+    }
+    if correction_count(marks) >= MAX_CORRECTIONS {
+        return Some(correction_cap_reason(marks));
     }
     None
 }
@@ -960,6 +1278,25 @@ pub fn validate_mark(
 ) -> std::result::Result<Vec<String>, String> {
     if let Some(problem) = shape_problem(request) {
         return Err(problem);
+    }
+    if let Some(problem) = status_phase_problem(marks, request) {
+        return Err(problem);
+    }
+    if let Some(problem) = lock_scope_problem(marks, request) {
+        return Err(problem);
+    }
+    let locked = scope_locked(marks);
+    if locked {
+        if request.phase == "plan-review" && request.status.as_deref() == Some("fail") {
+            return Err(
+                "post-lock plan defects require `mark stop --terminal`; plan cannot reopen"
+                    .to_string(),
+            );
+        }
+        return validate_scoped_mark(marks, request).map(|()| Vec::new());
+    }
+    if request.resume || request.terminal {
+        return Err("--resume and --terminal require a schema-2 scope lock".to_string());
     }
     let task = request.task.trim();
     if request.phase == "stop" {
@@ -999,11 +1336,19 @@ fn lock_exclusive(file: &std::fs::File, ledger: &Path) -> Result<()> {
 
 /// Locked read-validate-append of one mark against the project ledger.
 pub fn mark(cwd: &Path, request: &MarkRequest) -> Result<MarkRecord> {
-    mark_at(&ledger_path(cwd), request)
+    mark_at_inner(&ledger_path(cwd), Some(cwd), request)
 }
 
 /// Locked read-validate-append against an explicit ledger path.
 pub fn mark_at(ledger: &Path, request: &MarkRequest) -> Result<MarkRecord> {
+    mark_at_inner(ledger, None, request)
+}
+
+fn mark_at_inner(
+    ledger: &Path,
+    cwd: Option<&Path>,
+    request: &MarkRequest,
+) -> Result<MarkRecord> {
     if let Some(problem) = shape_problem(request) {
         return Err(workflow_error(problem));
     }
@@ -1067,6 +1412,9 @@ pub fn mark_at(ledger: &Path, request: &MarkRequest) -> Result<MarkRecord> {
     })?;
     let (records, problems) = parse_ledger_text(&contents);
     if let Some(first) = problems.first() {
+        if let Some(problem) = status_phase_problem(&[], request) {
+            return Err(workflow_error(problem));
+        }
         return Err(workflow_error(format!(
             "{first}; run `rig ledger check` to list all ledger problems"
         )));
@@ -1077,15 +1425,49 @@ pub fn mark_at(ledger: &Path, request: &MarkRequest) -> Result<MarkRecord> {
         .filter(|record| record.task == task)
         .collect();
     sort_task_marks(&mut task_marks);
-    let skipped = validate_mark(&task_marks, request).map_err(workflow_error)?;
+    if let Some(problem) = lock_scope_problem(&task_marks, request) {
+        return Err(workflow_error(problem));
+    }
+    let locked = scope_locked(&task_marks);
+    let locking = request.lock_scope;
+    let mut scope = None;
+    let skipped = if locking {
+        let cwd = cwd.ok_or_else(|| {
+            workflow_error("scope locking requires the project cwd; run `rig mark` from the project root")
+        })?;
+        let (_, task_text) = load_task_file(cwd, &task)?;
+        let problems = check_plan(&task, &task_text);
+        if let Some(first) = problems.first() {
+            return Err(workflow_error(format!(
+                "{task}: plan gate fails: {first}; rerun check-plan"
+            )));
+        }
+        scope = Some(compute_scope_hash(&task_text)?);
+        validate_mark(&task_marks, request).map_err(workflow_error)?
+    } else if locked {
+        scope = Some(latest_scope(&task_marks)?);
+        if !(request.phase == "stop" && request.terminal) {
+            let cwd = cwd.ok_or_else(|| {
+                workflow_error("scope verification requires the project cwd; run `rig mark` from the project root")
+            })?;
+            let (_, task_text) = load_task_file(cwd, &task)?;
+            verify_task_scope(&task, &task_text, &task_marks)?;
+        }
+        validate_mark(&task_marks, request).map_err(workflow_error)?
+    } else {
+        validate_mark(&task_marks, request).map_err(workflow_error)?
+    };
     let record = MarkRecord {
-        schema: 1,
+        schema: if locked || locking { 2 } else { 1 },
         event: "mark".to_string(),
         ts: now_utc_rfc3339(),
         phase: request.phase.clone(),
         task,
+        scope,
         status: request.status.clone(),
         note: request.note.clone(),
+        resume: if request.resume { Some(true) } else { None },
+        terminal: if request.terminal { Some(true) } else { None },
         skipped: if skipped.is_empty() { None } else { Some(skipped) },
     };
     let line = serde_json::to_string(&record)
@@ -1129,6 +1511,10 @@ fn node_payload(task_id: &str, phase: &str) -> Result<NextPayload> {
         reason: String::new(),
         note: String::new(),
         problems: Vec::new(),
+        scoped: None,
+        corrections: None,
+        resume: None,
+        terminal: None,
     })
 }
 
@@ -1188,9 +1574,68 @@ fn base_next_state(task_id: &str, marks: &[MarkRecord]) -> Result<NextPayload> {
     node_payload(task_id, target)
 }
 
+fn scoped_next_state(task_id: &str, marks: &[MarkRecord]) -> Result<NextPayload> {
+    let (base, has_stop) = split_trailing_stops(marks);
+    let Some(last) = base.last() else {
+        return node_payload(task_id, "plan");
+    };
+    let count = correction_count(marks);
+    let capped = count >= MAX_CORRECTIONS;
+    let pending = scoped_pending_phase(marks);
+    let mut payload = if last.phase == "commit" {
+        let mut payload = node_payload(task_id, "commit")?;
+        payload.state = "done".to_string();
+        payload.mark = None;
+        payload
+    } else if capped && is_fail(last) {
+        stopped_payload(task_id, &last.phase, &correction_cap_reason(marks))?
+    } else if is_fail(last) && pending.is_some() {
+        let mut payload = node_payload(task_id, pending.as_deref().unwrap_or("build"))?;
+        payload.failed = true;
+        payload.mark = None;
+        payload.branches = vec!["step 3 build defect".to_string()];
+        payload.scoped = Some(true);
+        payload.corrections = Some(count as u32);
+        payload
+    } else if let Some(pending) = pending.clone() {
+        node_payload(task_id, &pending)?
+    } else {
+        return Err(workflow_error(format!(
+            "task mark phase '{}' has no scoped successor",
+            last.phase
+        )));
+    };
+    if !has_stop {
+        return Ok(payload);
+    }
+    payload.note = marks
+        .last()
+        .and_then(|mark| mark.note.clone())
+        .unwrap_or_default();
+    if payload.state == "done" {
+        return Ok(payload);
+    }
+    payload.state = "stopped".to_string();
+    payload.mark = None;
+    if marks.last().and_then(|mark| mark.terminal) == Some(true) {
+        payload.reason = "terminal stop; start a new owner-requested task".to_string();
+        payload.terminal = Some(true);
+    } else if capped {
+        payload.reason = correction_cap_reason(marks);
+    } else {
+        payload.reason = "stop condition reached; explicit owner resume required".to_string();
+        payload.resume = pending;
+        payload.scoped = Some(true);
+    }
+    Ok(payload)
+}
+
 pub fn next_state(marks: &[MarkRecord], task_id: &str) -> Result<NextPayload> {
     let mut sorted = marks.to_vec();
     sort_task_marks(&mut sorted);
+    if scope_locked(&sorted) {
+        return scoped_next_state(task_id, &sorted);
+    }
     let (base, has_stop) = split_trailing_stops(&sorted);
     let mut payload = base_next_state(task_id, base)?;
     if !has_stop {
@@ -1390,6 +1835,130 @@ fn plan_section(text: &str) -> Option<String> {
         }
     }
     Some(lines[start + 1..stop].join("\n"))
+}
+
+fn canonical_scope_text(text: &str) -> String {
+    let mut lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    while lines.last().is_some_and(|line| line.is_empty()) {
+        lines.pop();
+    }
+    lines.join("\n") + "\n"
+}
+
+fn parse_ac_line(line: &str) -> Option<(String, String)> {
+    let mut rest = line.trim_start().strip_prefix('-')?;
+    if !rest.chars().next().is_some_and(char::is_whitespace) {
+        return None;
+    }
+    rest = rest.trim_start().strip_prefix('[')?;
+    let mut chars = rest.chars();
+    if !matches!(chars.next(), Some(' ' | 'x' | 'X')) || chars.next() != Some(']') {
+        return None;
+    }
+    rest = chars.as_str();
+    if !rest.chars().next().is_some_and(char::is_whitespace) {
+        return None;
+    }
+    rest = rest.trim_start().strip_prefix('#')?;
+    let digit_end = rest
+        .find(|character: char| !character.is_ascii_digit())
+        .unwrap_or(rest.len());
+    if digit_end == 0 {
+        return None;
+    }
+    let number = &rest[..digit_end];
+    rest = &rest[digit_end..];
+    if !rest.chars().next().is_some_and(char::is_whitespace) {
+        return None;
+    }
+    Some((number.to_string(), rest.trim().to_string()))
+}
+
+/// Hash the canonical Implementation Plan and AC numbers/text with SHA-256.
+pub fn compute_scope_hash(task_text: &str) -> Result<String> {
+    let section = plan_section(task_text)
+        .ok_or_else(|| workflow_error("cannot lock scope: missing ## Implementation Plan"))?;
+    let required = [
+        "Goal:",
+        "Scope:",
+        "Requirements:",
+        "Files:",
+        "Units and waits:",
+        "Checks:",
+    ];
+    let missing: Vec<&str> = required
+        .into_iter()
+        .filter(|field| {
+            !section
+                .lines()
+                .any(|line| line.trim().starts_with(field))
+        })
+        .collect();
+    if !missing.is_empty() {
+        return Err(workflow_error(format!(
+            "cannot lock scope: readiness card missing {}",
+            missing.join(", ")
+        )));
+    }
+    let lines: Vec<&str> = task_text.lines().collect();
+    let begins: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.trim() == AC_BEGIN)
+        .map(|(index, _)| index)
+        .collect();
+    let ends: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.trim() == AC_END)
+        .map(|(index, _)| index)
+        .collect();
+    if begins.len() != 1 || ends.len() != 1 || begins[0] >= ends[0] {
+        return Err(workflow_error(
+            "cannot lock scope: expected one AC:BEGIN/AC:END region",
+        ));
+    }
+    let mut criteria = Vec::new();
+    let mut seen = HashSet::new();
+    for line in &lines[begins[0] + 1..ends[0]] {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Some((number, criterion)) = parse_ac_line(line) else {
+            return Err(workflow_error(format!(
+                "cannot lock scope: malformed acceptance criterion {line:?}"
+            )));
+        };
+        if !seen.insert(number.clone()) {
+            return Err(workflow_error(format!(
+                "cannot lock scope: duplicate acceptance criterion #{number}"
+            )));
+        }
+        criteria.push(format!("#{number} {criterion}"));
+    }
+    if criteria.is_empty() {
+        return Err(workflow_error(
+            "cannot lock scope: acceptance criteria are empty",
+        ));
+    }
+    let material = canonical_scope_text(&section)
+        + AC_SEPARATOR
+        + &canonical_scope_text(&criteria.join("\n"));
+    let bytes = digest(&SHA256, material.as_bytes());
+    let mut hex = String::with_capacity(64);
+    for byte in bytes.as_ref() {
+        hex.push_str(&format!("{byte:02x}"));
+    }
+    Ok(hex)
+}
+
+pub fn verify_task_scope(task_id: &str, task_text: &str, marks: &[MarkRecord]) -> Result<()> {
+    if compute_scope_hash(task_text)? == latest_scope(marks)? {
+        return Ok(());
+    }
+    Err(workflow_error(format!(
+        "{task_id}: scope lock mismatch; restore the locked plan and AC text, or record `mark stop --terminal` and start a new owner-requested task"
+    )))
 }
 
 fn find_graph_block(text: &str) -> (bool, Option<Vec<String>>, Option<&'static str>) {
@@ -1615,6 +2184,7 @@ struct Unit {
     id: String,
     files: Vec<String>,
     waits: Vec<String>,
+    turns: String,
     unique: bool,
 }
 
@@ -1712,6 +2282,37 @@ fn is_positive_int(value: &str) -> bool {
         && value.bytes().any(|byte| byte != b'0')
 }
 
+fn canonical_positive_int(value: &str) -> Option<String> {
+    is_positive_int(value).then(|| value.trim_start_matches('0').to_string())
+}
+
+fn decimal_cmp(left: &str, right: &str) -> std::cmp::Ordering {
+    left.len()
+        .cmp(&right.len())
+        .then_with(|| left.cmp(right))
+}
+
+fn decimal_add(left: &str, right: &str) -> String {
+    let mut left = left.bytes().rev();
+    let mut right = right.bytes().rev();
+    let mut carry = 0u8;
+    let mut digits = Vec::new();
+    loop {
+        let a = left.next();
+        let b = right.next();
+        if a.is_none() && b.is_none() && carry == 0 {
+            break;
+        }
+        let sum = carry
+            + a.map_or(0, |byte| byte - b'0')
+            + b.map_or(0, |byte| byte - b'0');
+        digits.push(b'0' + sum % 10);
+        carry = sum / 10;
+    }
+    digits.reverse();
+    String::from_utf8(digits).expect("decimal addition emits ASCII digits")
+}
+
 fn parse_unit_fields(label: &str, fields: &HashMap<String, String>) -> (Unit, Vec<String>) {
     let prefix = format!("unit {label}");
     let mut problems = Vec::new();
@@ -1778,7 +2379,8 @@ fn parse_unit_fields(label: &str, fields: &HashMap<String, String>) -> (Unit, Ve
         ));
     }
     let turns_value = fields.get("turns").map(|value| value.trim()).unwrap_or("");
-    if !is_positive_int(turns_value) {
+    let turns = canonical_positive_int(turns_value).unwrap_or_else(|| "0".to_string());
+    if turns == "0" {
         problems.push(format!(
             "{prefix}: turns '{turns_value}' must be a positive integer; set turns to a number above 0"
         ));
@@ -1788,6 +2390,7 @@ fn parse_unit_fields(label: &str, fields: &HashMap<String, String>) -> (Unit, Ve
             id: label.to_string(),
             files,
             waits,
+            turns,
             unique: false,
         },
         problems,
@@ -2114,17 +2717,23 @@ fn check_fanout(
     problems
 }
 
-fn parse_plan_graph(task_id: &str, text: &str) -> Vec<String> {
+fn parse_plan_graph(task_id: &str, text: &str) -> (Vec<Unit>, Vec<String>) {
     let (found, block, block_error) = find_graph_block(text);
     if !found {
-        return vec![format!(
-            "{task_id}: missing ### Graph heading; add a ### Graph section with a fenced rig-graph block"
-        )];
+        return (
+            Vec::new(),
+            vec![format!(
+                "{task_id}: missing ### Graph heading; add a ### Graph section with a fenced rig-graph block"
+            )],
+        );
     }
     if let Some(error) = block_error {
-        return vec![format!(
-            "{task_id}: {error}; add one fenced rig-graph block under ### Graph"
-        )];
+        return (
+            Vec::new(),
+            vec![format!(
+                "{task_id}: {error}; add one fenced rig-graph block under ### Graph"
+            )],
+        );
     }
     let block = block.unwrap_or_default();
     let (units, seen, mut problems) = build_units(task_id, &block);
@@ -2132,12 +2741,334 @@ fn parse_plan_graph(task_id: &str, text: &str) -> Vec<String> {
     problems.extend(check_file_owners(&units));
     problems.extend(check_cycles(&units, &seen));
     problems.extend(check_fanout(task_id, &units, &seen, text));
+    (units, problems)
+}
+
+#[derive(Debug)]
+struct Budget {
+    mode: String,
+    children: String,
+    reviews: String,
+    corrections: String,
+    turns: String,
+    minutes: String,
+}
+
+fn opening_readiness_card(section: &str) -> Option<(usize, usize)> {
+    let lines: Vec<&str> = section.lines().collect();
+    for start in 0..lines.len() {
+        if lines[start].trim() != "```text" {
+            continue;
+        }
+        for end in start + 1..lines.len() {
+            if lines[end].trim() != "```" {
+                continue;
+            }
+            if lines[start + 1..end]
+                .iter()
+                .any(|line| line.starts_with("Goal:"))
+            {
+                return Some((start, end));
+            }
+            break;
+        }
+    }
+    None
+}
+
+fn budget_declaration(line: &str) -> Option<(&'static str, &str)> {
+    for key in ["Host", "Budget"] {
+        if let Some(value) = line.strip_prefix(key).and_then(|rest| rest.strip_prefix(':')) {
+            return Some((key, value.trim()));
+        }
+    }
+    None
+}
+
+fn parse_budget_value(task_id: &str, value: &str) -> (Option<Budget>, Vec<String>) {
+    let mut pairs = Vec::new();
+    for part in value.split(',').map(str::trim) {
+        if part.matches('=').count() != 1 {
+            return (
+                None,
+                vec![format!("{task_id}: malformed Budget field {part:?}")],
+            );
+        }
+        let (key, value) = part.split_once('=').expect("one equals sign");
+        pairs.push((key, value));
+    }
+    let keys: Vec<&str> = pairs.iter().map(|(key, _)| *key).collect();
+    let unique: HashSet<&str> = keys.iter().copied().collect();
+    let mut problems = Vec::new();
+    if unique.len() != keys.len() {
+        problems.push(format!("{task_id}: duplicate Budget key"));
+    }
+    if pairs.len() != BUDGET_KEYS.len() {
+        problems.push(format!(
+            "{task_id}: Budget requires six fields: {}",
+            BUDGET_KEYS.join(", ")
+        ));
+    }
+    if keys.iter().any(|key| !BUDGET_KEYS.contains(key)) {
+        problems.push(format!(
+            "{task_id}: unknown or missing Budget keys; use {}",
+            BUDGET_KEYS.join(", ")
+        ));
+    }
+    if keys.as_slice() != BUDGET_KEYS.as_slice() {
+        problems.push(format!(
+            "{task_id}: Budget keys must use fixed order {}",
+            BUDGET_KEYS.join(", ")
+        ));
+    }
+    let raw: HashMap<&str, &str> = pairs.into_iter().collect();
+    let mode = raw.get("mode").copied().unwrap_or("").to_string();
+    if mode != "standard" && mode != "focused" {
+        problems.push(format!("{task_id}: Budget mode must be standard or focused"));
+    }
+    let mut numbers = HashMap::new();
+    for key in &BUDGET_KEYS[1..] {
+        let value = raw.get(key).copied().unwrap_or("");
+        match canonical_positive_int(value) {
+            Some(parsed) => {
+                numbers.insert(*key, parsed);
+            }
+            None => problems.push(format!("{task_id}: Budget {key} must be a positive integer")),
+        }
+    }
+    if !problems.is_empty() {
+        return (None, problems);
+    }
+    (
+        Some(Budget {
+            mode,
+            children: numbers["children"].clone(),
+            reviews: numbers["reviews"].clone(),
+            corrections: numbers["corrections"].clone(),
+            turns: numbers["turns"].clone(),
+            minutes: numbers["minutes"].clone(),
+        }),
+        problems,
+    )
+}
+
+fn parse_budget_declaration(task_id: &str, section: &str) -> (Option<Budget>, Vec<String>) {
+    let card = opening_readiness_card(section);
+    let mut declarations = Vec::new();
+    let mut problems = Vec::new();
+    for (index, line) in section.lines().enumerate() {
+        let Some((key, value)) = budget_declaration(line) else {
+            continue;
+        };
+        if card.is_some_and(|(start, end)| start < index && index < end) {
+            declarations.push((key, value));
+        } else {
+            problems.push(format!(
+                "{task_id}: {key}: must be inside the opening plan-readiness card"
+            ));
+        }
+    }
+    if declarations.is_empty() {
+        return (None, problems);
+    }
+    let mut values = HashMap::new();
+    for key in ["Host", "Budget"] {
+        let found: Vec<&str> = declarations
+            .iter()
+            .filter(|(name, _)| *name == key)
+            .map(|(_, value)| *value)
+            .collect();
+        if found.len() != 1 {
+            problems.push(format!(
+                "{task_id}: {key}: must appear exactly once in the opening plan-readiness card"
+            ));
+        } else {
+            values.insert(key, found[0]);
+        }
+    }
+    if !problems.is_empty() {
+        return (None, problems);
+    }
+    if values["Host"] != "rig" {
+        problems.push(format!("{task_id}: Host must be rig"));
+    }
+    let (budget, budget_problems) = parse_budget_value(task_id, values["Budget"]);
+    problems.extend(budget_problems);
+    if problems.is_empty() {
+        (budget, problems)
+    } else {
+        (None, problems)
+    }
+}
+
+fn normalize_project_path(raw: &str) -> std::result::Result<String, String> {
+    if raw.is_empty() {
+        return Err("path is empty".to_string());
+    }
+    if raw.starts_with('/') {
+        return Err("absolute paths are not allowed".to_string());
+    }
+    let mut parts = Vec::new();
+    for segment in raw.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                if parts.pop().is_none() {
+                    return Err("path escapes the project root".to_string());
+                }
+            }
+            _ => parts.push(segment),
+        }
+    }
+    if parts.is_empty() {
+        return Err("path is empty".to_string());
+    }
+    Ok(parts.join("/"))
+}
+
+#[derive(Debug, PartialEq)]
+struct SensitivePath {
+    path: String,
+    directory: bool,
+}
+
+fn sensitive_paths_from_text(text: &str) -> std::result::Result<Vec<SensitivePath>, String> {
+    let mut in_section = false;
+    let mut found_heading = false;
+    let mut entries = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed == "## Sensitive paths" {
+            if found_heading {
+                return Err("duplicate ## Sensitive paths heading".to_string());
+            }
+            found_heading = true;
+            in_section = true;
+            continue;
+        }
+        if in_section && trimmed.starts_with("## ") {
+            break;
+        }
+        if !in_section || !trimmed.starts_with("- `") {
+            continue;
+        }
+        let rest = &trimmed[3..];
+        let Some(end) = rest.find('`') else {
+            return Err(format!("malformed sensitive entry {trimmed:?}"));
+        };
+        let raw = &rest[..end];
+        let remainder = &rest[end + 1..];
+        if raw.is_empty() || !(remainder.is_empty() || remainder.starts_with(':')) {
+            return Err(format!("malformed sensitive entry {trimmed:?}"));
+        }
+        let directory = raw.ends_with('/');
+        let path = normalize_project_path(raw)?;
+        entries.push(SensitivePath { path, directory });
+    }
+    if !found_heading {
+        return Err("missing ## Sensitive paths".to_string());
+    }
+    if entries.is_empty() {
+        return Err("sensitive-path list is empty".to_string());
+    }
+    Ok(entries)
+}
+
+fn load_sensitive_paths() -> std::result::Result<Vec<SensitivePath>, String> {
+    let home = crate::harness::resolve_home_from_env()
+        .map_err(|error| format!("cannot resolve harness home for sensitive paths: {error}"))?;
+    let path = home.join("HARNESS.md");
+    let text = fs::read_to_string(&path)
+        .map_err(|error| format!("cannot read sensitive paths from {}: {error}", path.display()))?;
+    sensitive_paths_from_text(&text).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+fn budget_problems(
+    task_id: &str,
+    section: &str,
+    units: &[Unit],
+    allow_sensitive_load: bool,
+) -> Vec<String> {
+    let (budget, problems) = parse_budget_declaration(task_id, section);
+    let Some(budget) = budget else {
+        return problems;
+    };
+    let mut problems = problems;
+    let mut graph_turns = "0".to_string();
+    for unit in units {
+        graph_turns = decimal_add(&graph_turns, &unit.turns);
+    }
+    if decimal_cmp(&graph_turns, &budget.turns) == std::cmp::Ordering::Greater {
+        problems.push(format!(
+            "{task_id}: graph turns {graph_turns} exceed Budget turns {}",
+            budget.turns
+        ));
+    }
+    let required_children = decimal_add(&budget.reviews, &budget.corrections);
+    if decimal_cmp(&budget.children, &required_children) == std::cmp::Ordering::Less {
+        problems.push(format!(
+            "{task_id}: Budget children must be at least reviews plus corrections"
+        ));
+    }
+    if budget.mode == "standard" {
+        return problems;
+    }
+    if units.len() != 1 {
+        problems.push(format!("{task_id}: focused mode requires exactly one graph unit"));
+    }
+    for (key, value, limit) in [
+        ("children", budget.children.as_str(), "4"),
+        ("turns", budget.turns.as_str(), "40"),
+        ("minutes", budget.minutes.as_str(), "30"),
+        ("corrections", budget.corrections.as_str(), "1"),
+    ] {
+        if decimal_cmp(value, limit) == std::cmp::Ordering::Greater {
+            problems.push(format!("{task_id}: focused {key}={value} exceeds {limit}"));
+        }
+    }
+    if budget.reviews != "2" {
+        problems.push(format!(
+            "{task_id}: focused reviews must be 2 (plan and diff)"
+        ));
+    }
+    if !problems.is_empty() || !allow_sensitive_load {
+        return problems;
+    }
+    let sensitive = match load_sensitive_paths() {
+        Ok(paths) => paths,
+        Err(error) => {
+            problems.push(format!("{task_id}: {error}"));
+            return problems;
+        }
+    };
+    for unit in units {
+        for file in &unit.files {
+            let normalized = match normalize_project_path(file) {
+                Ok(path) => path,
+                Err(error) => {
+                    problems.push(format!(
+                        "{task_id}: focused mode refuses invalid file {file}: {error}"
+                    ));
+                    continue;
+                }
+            };
+            let refused = sensitive.iter().any(|entry| {
+                normalized == entry.path
+                    || (entry.directory && normalized.starts_with(&format!("{}/", entry.path)))
+            });
+            if refused {
+                problems.push(format!(
+                    "{task_id}: focused mode refuses sensitive file {file}; use standard mode"
+                ));
+            }
+        }
+    }
     problems
 }
 
 /// Plan-graph and plan-section lint over the task file text.
 pub fn check_plan(task_id: &str, task_text: &str) -> Vec<String> {
-    let mut problems = parse_plan_graph(task_id, task_text);
+    let (units, mut problems) = parse_plan_graph(task_id, task_text);
     let Some(section) = plan_section(task_text) else {
         problems.push(format!(
             "{task_id}: missing ## Implementation Plan section; add the plan and its Done when: line"
@@ -2146,6 +3077,13 @@ pub fn check_plan(task_id: &str, task_text: &str) -> Vec<String> {
     };
     problems.extend(done_when_problems(task_id, &section));
     problems.extend(placeholder_problems(task_id, &section));
+    let allow_sensitive_load = problems.is_empty();
+    problems.extend(budget_problems(
+        task_id,
+        &section,
+        &units,
+        allow_sensitive_load,
+    ));
     problems
 }
 
@@ -2223,4 +3161,104 @@ pub fn graph_mermaid(marks: &[MarkRecord], task_id: &str) -> String {
         lines.push(format!("  class {} reached", reached.join(",")));
     }
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_sensitive_path_list_reads_back_all_ten_entries() {
+        let entries = sensitive_paths_from_text(include_str!("../harness/HARNESS.md"))
+            .expect("real sensitive-path section parses");
+        let expected = vec![
+            SensitivePath { path: "harness/contract.md".into(), directory: false },
+            SensitivePath { path: "harness/HARNESS.md".into(), directory: false },
+            SensitivePath { path: "harness/agents".into(), directory: true },
+            SensitivePath { path: "harness/playbooks".into(), directory: true },
+            SensitivePath { path: "harness/skills".into(), directory: true },
+            SensitivePath { path: "harness/templates/task.md".into(), directory: false },
+            SensitivePath { path: "src/cli.rs".into(), directory: false },
+            SensitivePath { path: "src/roles.rs".into(), directory: false },
+            SensitivePath { path: "docs/design.md".into(), directory: false },
+            SensitivePath { path: "docs/harness-engineering.md".into(), directory: false },
+        ];
+        assert_eq!(entries, expected);
+        for entry in entries {
+            assert!(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join(&entry.path).exists(),
+                "sensitive path exists: {}",
+                entry.path
+            );
+        }
+    }
+
+    #[test]
+    fn sensitive_path_grammar_is_section_local_and_fail_closed() {
+        let text = "Prose outside `not/a/path`.\n## Sensitive paths\n- `src/cli.rs`\n- `harness/agents/`: owner read\n## Settled\n- `docs/ignored.md`\n";
+        assert_eq!(
+            sensitive_paths_from_text(text).expect("section-local entries"),
+            vec![
+                SensitivePath { path: "src/cli.rs".into(), directory: false },
+                SensitivePath { path: "harness/agents".into(), directory: true },
+            ]
+        );
+        for malformed in [
+            "- `src/cli.rs`\n",
+            "## Sensitive paths\n## Settled\n",
+            "## Sensitive paths\n- ``\n",
+            "## Sensitive paths\n- `src/cli.rs` trailing\n",
+            "## Sensitive paths\n- `src/cli.rs\n",
+            "## Sensitive paths\n- `/src/cli.rs`\n",
+            "## Sensitive paths\n- `../src/cli.rs`\n",
+            "## Sensitive paths\n- `src/cli.rs`\n## Sensitive paths\n- `src/roles.rs`\n",
+        ] {
+            assert!(
+                sensitive_paths_from_text(malformed).is_err(),
+                "malformed list rejected: {malformed:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn focused_path_normalization_is_lexical_and_root_confined() {
+        for alias in [
+            "src/cli.rs",
+            "./src/cli.rs",
+            "src//cli.rs",
+            "src/./cli.rs",
+            "src/../src/cli.rs",
+            "src/cli.rs/",
+        ] {
+            assert_eq!(
+                normalize_project_path(alias).as_deref(),
+                Ok("src/cli.rs"),
+                "alias: {alias}"
+            );
+        }
+        for invalid in ["", "/", "/src/cli.rs", "../src/cli.rs", "src/../../cli.rs", ".", "src/.."] {
+            assert!(
+                normalize_project_path(invalid).is_err(),
+                "invalid project path rejected: {invalid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn decimal_budget_math_has_no_fixed_width_overflow() {
+        assert_eq!(canonical_positive_int("00020").as_deref(), Some("20"));
+        assert_eq!(canonical_positive_int("000"), None);
+        assert_eq!(
+            decimal_add("18446744073709551615", "1"),
+            "18446744073709551616"
+        );
+        assert_eq!(
+            decimal_add("99999999999999999999", "1"),
+            "100000000000000000000"
+        );
+        assert_eq!(
+            decimal_cmp("100000000000000000000", "99999999999999999999"),
+            std::cmp::Ordering::Greater
+        );
+    }
 }
