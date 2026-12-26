@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use serde_json::json;
 
 use fake_launcher::FakeLauncher;
 use fixture_harness::fixture_harness;
@@ -569,11 +570,21 @@ fn inherit_context_redacts_parent_messages() {
     let manager = make_manager(&root, launcher.clone(), 1, 2);
     let mut inherit = spec(&root, "implementer");
     inherit.request.inherit_context = true;
-    inherit.parent_messages = vec![Message::user("parent secret sk-secret")];
+    let parent: Message = serde_json::from_value(json!({
+        "role": "assistant",
+        "content": "parent reply sk-secret",
+        "reasoning_content": "parent reasoning sk-secret"
+    }))
+    .expect("parent message");
+    inherit.parent_messages = vec![Message::user("parent secret sk-secret"), parent];
     manager.run_foreground(inherit).expect("inherit");
     let requests = launcher.requests();
-    assert_eq!(requests[0].parent_messages.len(), 1);
+    assert_eq!(requests[0].parent_messages.len(), 2);
     assert_eq!(requests[0].parent_messages[0].content.as_deref(), Some("parent secret <redacted>"));
+    let parent = serde_json::to_value(&requests[0].parent_messages[1]).expect("parent json");
+    assert_eq!(parent["content"], "parent reply <redacted>");
+    assert_eq!(parent["reasoning_content"], "parent reasoning <redacted>");
+    assert!(!parent.to_string().contains("sk-secret"));
     assert_eq!(requests[0].depth, 1);
     assert_eq!(requests[0].prompt, "do the work");
     assert_eq!(requests[0].task_id, "TASK-2");

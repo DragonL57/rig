@@ -1037,6 +1037,19 @@ impl OpenAiModel {
                 )
             }
         };
+        let reasoning_content = match message_value.get("reasoning_content") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(reasoning)) => Some(reasoning.clone()),
+            Some(_) => {
+                return format_error_result(
+                    "Model response message reasoning_content must be a string or null.",
+                    cost,
+                    &usage,
+                    Some(value),
+                    &self.allowed_tools,
+                )
+            }
+        };
         let tool_calls = match message_value.get("tool_calls") {
             None | Some(Value::Null) => Vec::new(),
             Some(Value::Array(_)) => {
@@ -1086,7 +1099,9 @@ impl OpenAiModel {
             "usage": usage_json(&usage),
             "response": value,
         });
-        QueryResult::Message(Message::assistant(content, tool_calls, extra))
+        let mut message = Message::assistant(content, tool_calls, extra);
+        message.reasoning_content = reasoning_content;
+        QueryResult::Message(message)
     }
 }
 

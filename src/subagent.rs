@@ -259,6 +259,7 @@ fn valid_name(name: &str) -> bool {
 fn redact_message(message: &Message, redactor: &Redactor) -> Message {
     let mut out = message.clone();
     out.content = message.content.as_deref().map(|text| redactor(text));
+    out.reasoning_content = message.reasoning_content.as_deref().map(|text| redactor(text));
     out.tool_call_id = message.tool_call_id.as_deref().map(|text| redactor(text));
     out.tool_calls = message.tool_calls.as_ref().map(|calls| {
         calls

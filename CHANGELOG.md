@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-16 fix: replay reasoning content in model history
+
+- Assistant `reasoning_content` is validated at the provider boundary, stored when returned as a string (including an empty string), and replayed on later Chat Completions requests. Missing or null values stay absent; other types produce a format error naming the field.
+- Per-message fallback, trailing-window, and compaction keep-budget estimates include reasoning characters without changing provider usage baselines. Kept-message projection preserves the field, and trajectory and inherited-subagent copies redact it.
+- Trajectory output advances to `rig-1.2`. Pre-change message JSON without `reasoning_content` still deserializes with `None` and re-serializes with the field absent; endpoint transport, other reasoning fields, temperature, submission semantics, and loop guards are unchanged.
+
 ### TASK-14 chore: release rig 0.3.0
 
 - Package metadata advances from `0.2.0` to `0.3.0` for the TASK-13 interactive rendering feature release.

@@ -148,7 +148,7 @@ fn contract_carries_load_bearing_mechanics() {
         "`RIG_SUBAGENT_DEPTH`",
         "Background subagent results:",
         "compaction failed:",
-        "rig-1.1",
+        "rig-1.2",
         "subagents/<agent-id>/trajectory.json",
         "allowed_subagents",
         "shared checkout",

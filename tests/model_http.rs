@@ -10,7 +10,7 @@ mod bodies_model;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{json, Value};
 use time::format_description::well_known::Rfc2822;
 use time::OffsetDateTime;
 
@@ -18,7 +18,7 @@ use rig::agent::{Agent, AgentConfig, TrajectoryWriter};
 use rig::config::Limits;
 use rig::env::ExecOutcome;
 use rig::message::{Action, ActionKind, EnvOutput, Message, ObservationDetail, ToolCall, ToolFunction, ToolSet};
-use rig::model::{new_session_id, parse_actions, Model, ModelConfig, OpenAiModel};
+use rig::model::{new_session_id, parse_actions, Model, ModelConfig, OpenAiModel, QueryResult};
 use bodies_model::*;
 use http::*;
 use recording_env::*;
@@ -144,6 +144,128 @@ fn unknown_tool_body(tool_name: &str, command: &str, id: &str) -> String {
     .to_string()
 }
 
+fn chat_tool_call_body_reasoning(command: &str, id: &str, reasoning: Option<Value>) -> String {
+    let mut body: Value = serde_json::from_str(&chat_tool_call_body_usage(command, id, 10, 5))
+        .expect("tool call body json");
+    let message = body["choices"][0]["message"]
+        .as_object_mut()
+        .expect("message object");
+    match reasoning {
+        Some(value) => {
+            message.insert("reasoning_content".to_string(), value);
+        }
+        None => {
+            message.remove("reasoning_content");
+        }
+    }
+    body.to_string()
+}
+
+fn run_reasoning_scenario(name: &str, reasoning: Option<Value>) -> (Vec<RequestRecord>, Value) {
+    let dir = temp_dir(name);
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_tool_call_body_reasoning("echo hi", "call-1", reasoning)),
+        Reply::ok(chat_tool_call_body(
+            "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT",
+            "call-2",
+        )),
+    ]);
+    let model = model_for(&server, Limits::default(), "sk-secret");
+    let env = RecordingEnv::new(vec![
+        completed("hi\n"),
+        ExecOutcome::Submitted {
+            submission: "all done".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nall done"),
+        },
+    ]);
+    let mut agent = Agent::new(model, env, agent_config(&dir, Limits::default()));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "Submitted");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2);
+    let trajectory: Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory"),
+    )
+    .expect("trajectory json");
+    (requests, trajectory)
+}
+
+fn assert_call_one_reasoning(messages: &[Value], expected: Option<&str>) {
+    let assistant = messages
+        .iter()
+        .find(|message| {
+            message["role"] == "assistant" && message["tool_calls"][0]["id"] == "call-1"
+        })
+        .expect("first assistant message");
+    match expected {
+        Some(text) => assert_eq!(assistant["reasoning_content"], text),
+        None => assert!(
+            assistant.get("reasoning_content").is_none(),
+            "reasoning_content must be absent: {assistant}"
+        ),
+    }
+}
+
+#[test]
+fn reasoning_content_replays_on_following_request() {
+    let reasoning = format!("think {}\nend", "x".repeat(788));
+    assert_eq!(reasoning.chars().count(), 798);
+    let (requests, trajectory) =
+        run_reasoning_scenario("reasoning-replay", Some(Value::String(reasoning.clone())));
+    assert_call_one_reasoning(
+        requests[1].body["messages"].as_array().expect("request messages"),
+        Some(&reasoning),
+    );
+    assert_call_one_reasoning(
+        trajectory["messages"].as_array().expect("stored messages"),
+        Some(&reasoning),
+    );
+    assert_eq!(trajectory["trajectory_format"], "rig-1.2");
+}
+
+#[test]
+fn reasoning_content_empty_null_and_missing_wire_shapes() {
+    let cases = [
+        ("reasoning-empty", Some(json!("")), Some("")),
+        ("reasoning-null", Some(Value::Null), None),
+        ("reasoning-missing", None, None),
+    ];
+    for (name, reasoning, expected) in cases {
+        let (requests, trajectory) = run_reasoning_scenario(name, reasoning);
+        assert_call_one_reasoning(
+            requests[1].body["messages"].as_array().expect("request messages"),
+            expected,
+        );
+        assert_call_one_reasoning(
+            trajectory["messages"].as_array().expect("stored messages"),
+            expected,
+        );
+    }
+}
+
+#[test]
+fn reasoning_content_wrong_type_is_a_format_error() {
+    for wrong in [json!(7), json!(true), json!({}), json!([])] {
+        let server = FakeServer::start(vec![Reply::ok(chat_tool_call_body_reasoning(
+            "echo hi",
+            "call-1",
+            Some(wrong),
+        ))]);
+        let model = model_for(&server, Limits::default(), "sk-secret");
+        let result = model
+            .query(&[Message::user("demo")], None)
+            .expect("query result");
+        match result {
+            QueryResult::FormatError(message) => {
+                let content = message.content.as_deref().unwrap_or("");
+                assert!(content.contains("reasoning_content"), "content: {content}");
+                assert!(content.contains("string or null"), "content: {content}");
+            }
+            QueryResult::Message(_) => panic!("wrong reasoning_content type was accepted"),
+        }
+    }
+}
+
 #[test]
 fn fake_server_run_submits_and_trajectory_redacts_key() {
     let dir = temp_dir("submit");
@@ -180,7 +302,7 @@ fn fake_server_run_submits_and_trajectory_redacts_key() {
     let trajectory_text = std::fs::read_to_string(dir.join("run").join("trajectory.json")).expect("trajectory");
     assert!(!trajectory_text.contains(secret), "trajectory text never contains the API key");
     let trajectory: serde_json::Value = serde_json::from_str(&trajectory_text).expect("json");
-    assert_eq!(trajectory["trajectory_format"], "rig-1.1");
+    assert_eq!(trajectory["trajectory_format"], "rig-1.2");
     assert_eq!(trajectory["info"]["model"]["api_key"], "<redacted>");
     assert_eq!(trajectory["info"]["exit_status"], "Submitted");
     let last = trajectory["messages"].as_array().unwrap().last().unwrap().clone();

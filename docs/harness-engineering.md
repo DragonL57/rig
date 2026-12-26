@@ -40,7 +40,7 @@ Rig maps to these layers as follows. The mapping is our application of the taxon
 - E. Verification and repair: plan `Done when:` gate in `workflow::check_plan`, workflow `review` and `verify` phases, format-error retry, model HTTP retry policy, compaction failure path, no rollback mechanism.
 - F. Budget and termination: `Limits` in `src/config.rs` plus step, wall-time, cost, format-error, subagent depth, and subagent worker caps in `src/agent.rs` and `src/subagent.rs`.
 - G. Sandbox and environment: `LocalEnvironment` runs `/bin/sh -c` in the project cwd with the owner's shell privileges, output caps, and process-group kill on timeout (`src/env.rs`). Subagents share the parent working directory and shared checkout. No sandbox or network policy exists.
-- H. Observability and governance: `TrajectoryWriter` writes `trajectory.json` (`rig-1.1`) every step and offloads large output under `outputs/`; subagent files live under `subagents/<agent-id>/`; ledger marks, observations, and `rig` CLI validation cover governance (`src/agent.rs`, `src/subagent.rs`, `src/workflow.rs`, `src/observe.rs`).
+- H. Observability and governance: `TrajectoryWriter` writes `trajectory.json` (`rig-1.2`) every step and offloads large output under `outputs/`; subagent files live under `subagents/<agent-id>/`; ledger marks, observations, and `rig` CLI validation cover governance (`src/agent.rs`, `src/subagent.rs`, `src/workflow.rs`, `src/observe.rs`).
 - M. Meta: `Cargo.toml` and `Cargo.lock` pin dependencies; `rust-toolchain.toml` pins Rust 1.101.0; the crate is unpublished (`publish = false`) and MIT licensed.
 
 ## LangChain: anatomy of an agent harness
@@ -133,18 +133,19 @@ Arrows are module dependencies from [design.md](design.md); the Agency and Runti
 
 ## Harness decisions
 
-The accepted decisions are recorded as Backlog decisions `decision-1` through `decision-8` under `backlog/decisions/`.
+The accepted decisions are recorded as Backlog decisions `decision-1` through `decision-9` under `backlog/decisions/`.
 
 | Decision | Choice | Reason or source |
 |---|---|---|
 | Native harness | Native Rust CLI owns the loop, model adapter, bash environment, role runner, workflow ledger, observation store, and harness asset home | Rejected pi rendering and the Python mini-swe-agent runtime; `decision-1`; TASK-1 plan |
 | Tool surface | `bash` plus native `Agent`, `get_subagent_result`, and `steer_subagent` from one `ToolSpec` table; linear message list, independent subprocess actions, exception-driven exit flow, trajectory saved every step | One general-purpose tool covers commands without building a tool per action (LangChain, https://www.langchain.com/blog/the-anatomy-of-an-agent-harness); native subagents add in-process delegation (`decision-6`) |
-| Context compaction | Automatic threshold compaction in `src/compact.rs` with structured `compaction-1` summaries, raw messages kept in the trajectory, `rig-1.1` additive records | LangChain context-rot primitive (https://www.langchain.com/blog/the-anatomy-of-an-agent-harness); `decision-5` |
+| Context compaction | Automatic threshold compaction in `src/compact.rs` with structured `compaction-1` summaries, raw messages kept in the trajectory, `rig-1.2` additive records | LangChain context-rot primitive (https://www.langchain.com/blog/the-anatomy-of-an-agent-harness); `decision-5`, `decision-9` |
 | Model transport | Synchronous HTTP through ureq with rustls certificate verification; request and body read caps; bounded retries | The loop is synchronous and has no measured concurrency need; TASK-1 plan |
 | Model request controls | `RIG_REASONING_EFFORT` body field, one `CommandCode-Session-Id` header per conversation rotated on `/clear`, cached token usage and optional cache-read pricing, lossy REPL stdin decoding | Provider prompt-cache affinity and token accounting; `decision-8`; TASK-4 plan |
+| Reasoning history | Optional `Message.reasoning_content` is validated at response parsing, replayed on later requests, included in per-message compaction estimates, preserved in kept suffixes, and redacted in trajectories and inherited context | Additive `rig-1.2` message schema with old-message compatibility; `decision-9`; TASK-16 |
 | Trust boundary | Model commands run with the owner's shell privileges in the project cwd | Local-shell trust recorded in `decision-2`; matches mini-swe-agent execution model cited by HARNESS-DB (`docs/faq.md@a83fcae` in the HARNESS-DB example cell, https://github.com/harness-db/harness-db) |
 | Ledger | Per-project `.rig/ledger.jsonl` with `schema: 1`, exclusive `flock` around read-validate-append, `RIG_LEDGER` override | A host-global XDG ledger hides the audit trail from the project; `decision-3` |
-| Versioned records | Ledger `schema: 1`, trajectory `trajectory_format: "rig-1.1"`, observation TOML `version = 1`, harness asset front matter `version: 1` | Loaders reject unknown or missing versions; `decision-3`, `decision-5`; `src/harness.rs`, `src/observe.rs`, `src/workflow.rs` |
+| Versioned records | Ledger `schema: 1`, trajectory `trajectory_format: "rig-1.2"`, observation TOML `version = 1`, harness asset front matter `version: 1` | Loaders reject unknown or missing versions; `decision-3`, `decision-5`, `decision-9`; `src/harness.rs`, `src/observe.rs`, `src/workflow.rs` |
 | Observation store | `observations/` with TOML header, `observations/local/` untracked, due threshold 10 open entries or 14 days, archive moves | `src/observe.rs`; TASK-1 plan |
 | At-rest data | Conversation data, observations, and trajectories stay unencrypted on the single-owner local host; retention and deletion paths are documented | `decision-4`; TASK-1 plan |
 | Rejected alternatives | pi rendering; Python mini-swe-agent shell-out; async HTTP stack; host-global XDG ledger; chrono for timestamps (`RUSTSEC-2026-0543` unmaintained, replaced by time 0.3.55); more than one owner for limits | TASK-1 plan; `docs/design.md` carries the detailed rejection reasons |

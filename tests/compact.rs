@@ -1,4 +1,4 @@
-use serde_json::json;
+use serde_json::{json, Value};
 
 use rig::compact::{
     build_summary_prompt, estimate_context_tokens, plan_compaction, project_messages,
@@ -39,6 +39,15 @@ fn tool_call(id: &str, name: &str, arguments: &str) -> ToolCall {
 
 fn identity(text: &str) -> String {
     text.to_string()
+}
+
+fn with_reasoning(message: Message, reasoning: Value) -> Message {
+    let mut value = serde_json::to_value(message).expect("message json");
+    value
+        .as_object_mut()
+        .expect("message object")
+        .insert("reasoning_content".to_string(), reasoning);
+    serde_json::from_value(value).expect("message with reasoning")
 }
 
 #[test]
@@ -486,4 +495,67 @@ fn exit_messages_are_excluded_from_prompts() {
     assert_eq!(estimate_context_tokens(&messages), 3);
     let prompt = build_summary_prompt(None, &messages, SummaryKind::History, &identity);
     assert_eq!(prompt.user, "[User]: 12345678");
+}
+
+#[test]
+fn reasoning_content_compaction_and_projection() {
+    let reasoning = json!("r".repeat(10_000));
+    let no_usage = with_reasoning(
+        Message::assistant(None, Vec::new(), json!({})),
+        reasoning.clone(),
+    );
+    assert_eq!(estimate_context_tokens(&[no_usage]), 2_500);
+
+    let final_usage = with_reasoning(
+        Message::assistant(
+            None,
+            Vec::new(),
+            json!({"usage": {"prompt_tokens": 100, "completion_tokens": 20}}),
+        ),
+        reasoning.clone(),
+    );
+    assert_eq!(estimate_context_tokens(&[final_usage]), 120);
+
+    let trailing = vec![
+        Message::assistant(
+            None,
+            Vec::new(),
+            json!({"usage": {"prompt_tokens": 100, "completion_tokens": 20}}),
+        ),
+        // Five two-byte chars pin ceiling division and char-versus-byte counting.
+        with_reasoning(
+            Message::assistant(Some("abcd".into()), Vec::new(), json!({})),
+            json!("\u{00e9}".repeat(5)),
+        ),
+    ];
+    assert_eq!(estimate_context_tokens(&trailing), 123);
+
+    let kept = with_reasoning(
+        Message::assistant(None, Vec::new(), json!({})),
+        reasoning,
+    );
+    let messages = vec![
+        Message::system("sys"),
+        Message::user("a"),
+        text("assistant", 1),
+        Message::user("c"),
+        kept,
+        Message::user("abcd"),
+    ];
+    let plan = plan_compaction(&messages, &cfg(10_000, 0, 2_501), None).expect("plan");
+    assert_eq!(plan.first_kept_index, 4);
+    assert_eq!(plan.turn_start_index, Some(3));
+    assert_eq!(plan.history_end_index, 3);
+    assert_eq!(plan.tokens_before, 2_505);
+
+    let state = CompactionState {
+        summary: "SUM".into(),
+        first_kept_index: 4,
+    };
+    let projected = project_messages(&messages, Some(&state));
+    let kept = projected
+        .iter()
+        .find(|message| message.role == "assistant")
+        .expect("kept assistant");
+    assert_eq!(kept.api_value()["reasoning_content"], "r".repeat(10_000));
 }

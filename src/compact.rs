@@ -72,6 +72,11 @@ fn estimate_message_tokens(message: &Message) -> u64 {
         .as_deref()
         .map(|text| text.chars().count())
         .unwrap_or(0);
+    let reasoning_chars = message
+        .reasoning_content
+        .as_deref()
+        .map(|text| text.chars().count())
+        .unwrap_or(0);
     let tool_calls_chars: usize = message
         .tool_calls
         .as_deref()
@@ -88,7 +93,10 @@ fn estimate_message_tokens(message: &Message) -> u64 {
         .as_deref()
         .map(|id| id.chars().count())
         .unwrap_or(0);
-    ceil_div4(content_chars) + ceil_div4(tool_calls_chars) + ceil_div4(tool_call_id_chars)
+    ceil_div4(content_chars)
+        + ceil_div4(reasoning_chars)
+        + ceil_div4(tool_calls_chars)
+        + ceil_div4(tool_call_id_chars)
 }
 
 fn usage_baseline(message: &Message) -> Option<u64> {

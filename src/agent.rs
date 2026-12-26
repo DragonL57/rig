@@ -1206,7 +1206,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
 
     pub fn serialize(&self, exit_status: &str, submission: &str) -> Value {
         let raw = serde_json::json!({
-            "trajectory_format": "rig-1.1",
+            "trajectory_format": "rig-1.2",
             "info": {
                 "exit_status": exit_status,
                 "submission": submission,

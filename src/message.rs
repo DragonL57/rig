@@ -41,6 +41,8 @@ pub struct Message {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_content: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<Vec<ToolCall>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
@@ -247,6 +249,7 @@ impl Message {
         Message {
             role: "assistant".into(),
             content,
+            reasoning_content: None,
             tool_calls: if tool_calls.is_empty() {
                 None
             } else {
@@ -261,6 +264,7 @@ impl Message {
         Message {
             role: "tool".into(),
             content: Some(content.into()),
+            reasoning_content: None,
             tool_calls: None,
             tool_call_id: Some(tool_call_id.into()),
             extra: Some(extra),
@@ -271,6 +275,7 @@ impl Message {
         Message {
             role: "exit".into(),
             content: Some(content.into()),
+            reasoning_content: None,
             tool_calls: None,
             tool_call_id: None,
             extra: Some(json!({"exit_status": status, "submission": submission})),
@@ -322,6 +327,9 @@ impl Message {
         map.insert("role".into(), Value::String(self.role.clone()));
         if let Some(content) = &self.content {
             map.insert("content".into(), Value::String(content.clone()));
+        }
+        if let Some(reasoning) = &self.reasoning_content {
+            map.insert("reasoning_content".into(), Value::String(reasoning.clone()));
         }
         if let Some(calls) = &self.tool_calls {
             map.insert("tool_calls".into(), json!(calls));

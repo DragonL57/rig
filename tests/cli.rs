@@ -172,7 +172,7 @@ fn run_against_fake_server_saves_trajectory_and_hides_key() {
     assert!(!trajectory_text.contains("RIG_API_KEY"), "child env output must not expose RIG_API_KEY: {trajectory_text}");
     assert!(!trajectory_text.contains("RIG_API_KEY_FILE"));
     let trajectory: serde_json::Value = serde_json::from_str(&trajectory_text).expect("trajectory json");
-    assert_eq!(trajectory["trajectory_format"], "rig-1.1");
+    assert_eq!(trajectory["trajectory_format"], "rig-1.2");
     assert_eq!(trajectory["info"]["exit_status"], "Submitted");
     assert_eq!(trajectory["info"]["model"]["api_key"], "<redacted>");
     let messages = trajectory["messages"].as_array().unwrap();
@@ -784,7 +784,7 @@ fn role_wiring_model_turns_model_flag_and_output() {
         &std::fs::read_to_string(&custom_trajectory).expect("custom trajectory"),
     )
     .expect("custom trajectory json");
-    assert_eq!(custom["trajectory_format"], "rig-1.1");
+    assert_eq!(custom["trajectory_format"], "rig-1.2");
     let plain_run = std::fs::read_dir(project.join(".rig").join("runs"))
         .expect("runs dir")
         .map(|entry| entry.unwrap().path())
@@ -1137,7 +1137,7 @@ fn run_exposes_four_tools_and_spawns_foreground_and_background_subagents() {
     let trajectory_text = std::fs::read_to_string(&trajectory_path).expect("trajectory");
     assert!(!trajectory_text.contains(secret), "trajectory omits the key");
     let trajectory: serde_json::Value = serde_json::from_str(&trajectory_text).expect("trajectory json");
-    assert_eq!(trajectory["trajectory_format"], "rig-1.1");
+    assert_eq!(trajectory["trajectory_format"], "rig-1.2");
     assert_eq!(trajectory["info"]["stats"]["subagent_calls"], 2);
     assert!(trajectory["info"]["stats"]["subagent_steps"].as_u64().unwrap_or(0) >= 2);
     let run_dir = std::fs::read_dir(project.join(".rig").join("runs"))

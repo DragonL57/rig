@@ -102,7 +102,7 @@ fn run_submits_and_saves_trajectory() {
     assert_eq!(outcome.steps, 2);
 
     let trajectory = read_trajectory(&dir);
-    assert_eq!(trajectory["trajectory_format"], "rig-1.1");
+    assert_eq!(trajectory["trajectory_format"], "rig-1.2");
     assert_eq!(trajectory["info"]["exit_status"], "Submitted");
     assert_eq!(trajectory["info"]["model"]["api_key"], "<redacted>");
     let messages = trajectory["messages"].as_array().expect("messages array");
@@ -353,6 +353,68 @@ fn trajectory_redacts_key_in_assistant_tool_and_submission() {
     assert_eq!(last["extra"]["exit_status"], "Submitted");
     assert_eq!(last["extra"]["submission"], "done <redacted>");
     assert_eq!(last["content"], "done <redacted>");
+}
+
+#[test]
+fn trajectory_redacts_reasoning_content() {
+    let dir = temp_dir("redact-reasoning");
+    let secret = "sk-reasoning-secret";
+    let first: Message = serde_json::from_value(json!({
+        "role": "assistant",
+        "content": null,
+        "reasoning_content": format!("reason {secret}"),
+        "extra": {
+            "actions": [{"tool_call_id": "c1", "kind": {"tool": "bash", "command": "echo hi"}}],
+            "cost": 0.0,
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0}
+        }
+    }))
+    .expect("assistant message");
+    let model = ScriptedModel::new(vec![
+        QueryResult::Message(first),
+        tool_reply("submit", "c2"),
+    ])
+    .with_secret(secret);
+    let env = RecordingEnv::new(vec![
+        completed("hi", 0),
+        ExecOutcome::Submitted {
+            submission: "done".to_string(),
+            output: bash_output("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\ndone", 0),
+        },
+    ]);
+    let mut agent = Agent::new(model, env, config_for(&dir, Limits::default()));
+    let outcome = agent.run("demo", &base_vars("demo")).expect("run");
+    assert_eq!(outcome.exit_status, "Submitted");
+
+    let trajectory_text = std::fs::read_to_string(dir.join("run").join("trajectory.json"))
+        .expect("trajectory");
+    assert!(!trajectory_text.contains(secret));
+    let trajectory = read_trajectory(&dir);
+    let messages = trajectory["messages"].as_array().expect("messages");
+    assert_eq!(messages[2]["reasoning_content"], "reason <redacted>");
+}
+
+#[test]
+fn stored_message_without_reasoning_content_stays_absent() {
+    let old: Message = serde_json::from_value(json!({
+        "role": "assistant",
+        "content": "ok"
+    }))
+    .expect("old message");
+    let stored = serde_json::to_value(&old).expect("stored old message");
+    assert!(stored.get("reasoning_content").is_none());
+    assert!(old.api_value().get("reasoning_content").is_none());
+    let reparsed: Message = serde_json::from_value(stored).expect("reparsed old message");
+    assert_eq!(reparsed, old);
+
+    let with_reasoning: Message = serde_json::from_value(json!({
+        "role": "assistant",
+        "content": "ok",
+        "reasoning_content": "why"
+    }))
+    .expect("message with reasoning");
+    let stored = serde_json::to_value(with_reasoning).expect("stored reasoning");
+    assert_eq!(stored["reasoning_content"], "why");
 }
 
 #[test]
@@ -663,7 +725,7 @@ fn compaction_projects_summary_and_kept_suffix_into_next_request() {
     assert_eq!(outcome.exit_status, "Submitted");
     assert_eq!(outcome.cost_usd, 0.25, "compaction cost is added to the run cost");
     let trajectory = read_trajectory(&dir);
-    assert_eq!(trajectory["trajectory_format"], "rig-1.1");
+    assert_eq!(trajectory["trajectory_format"], "rig-1.2");
     assert_eq!(trajectory["info"]["stats"]["compactions"], 1);
     assert_eq!(trajectory["info"]["stats"]["compaction_cost_usd"].as_f64(), Some(0.25));
     let compactions = trajectory["compactions"].as_array().expect("compactions array");
