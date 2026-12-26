@@ -86,6 +86,7 @@ fn run_install(root: &Path, install_dir: &Path, extra_env: &[(&str, &str)]) -> O
         .env("RIG_INSTALL_DIR", install_dir)
         .env("RIG_DOWNLOAD_BASE", format!("file://{}", root.join("downloads").display()))
         .env("RIG_NO_MODIFY_PATH", "1")
+        .env("SHELL", "/bin/bash")
         .env("HOME", root.join("home"));
     for (key, value) in extra_env {
         command.env(key, value);
