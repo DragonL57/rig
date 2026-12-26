@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### TASK-11 chore: release rig 0.2.0
+
+- Package metadata advances from `0.1.0` to `0.2.0` for the native Linux `x86_64-unknown-linux-gnu` package and its `install.sh` checksum flow.
+
 ### TASK-6 feat: six-stage workflow, twelve roles, and bounded native role overrides
 
 - Runtime: `src/workflow.rs` replaces the nine-phase chain with six current phases, `plan` -> `plan-review` -> `build` -> `review` -> `verify` -> `commit`, titled Write the plan, Review the plan, Build units with tests first, Review, Verify and stop, and Hand off and commit once. `stop` stays a control phase outside the six graph nodes, legal after any phase except `commit` and never as a second consecutive stop. New marks allow only the single-phase skips `plan` -> `build` over `plan-review` and `build` -> `verify` over `review`, each with a note; statuses `ok`/`fail` apply only to `plan-review`, `review`, and `verify`; fail returns are `plan-review` -> `plan`, `review` -> `build`, and `verify` -> `plan` or `build` with branches exactly `step 1 plan defect` and `step 3 build defect`, and review runs again before verify after a fix. `rig graph` JSON and Mermaid emit exactly six nodes and five linear edges, and `reached` and `status` use exact stored phase-string equality with no legacy aliasing, so a legacy-only history leaves every current node `reached=false`, `status=null`, and emits no reached class.
