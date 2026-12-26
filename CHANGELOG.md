@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### TASK-15 chore: release rig 0.3.1
+
+- Package metadata advances from `0.3.0` to `0.3.1` for the TASK-16 reasoning-content protocol fix.
+
 ### TASK-16 fix: replay reasoning content in model history
 
 - Assistant `reasoning_content` is validated at the provider boundary, stored when returned as a string (including an empty string), and replayed on later Chat Completions requests. Missing or null values stay absent; other types produce a format error naming the field.
