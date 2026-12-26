@@ -4,7 +4,7 @@ version: 1
 
 # Observations review
 
-Run the observation loop at workflow step 9, at session start in Resume, and when the user asks. `rig observe brief` reports the open queue and whether a full review is due at 10 open entries or when the oldest entry is 14 days old. A clear, safe fix is handled at the next session start or task close without waiting for the threshold.
+Run the observation loop at workflow step 6, at session start in Resume, and when the user asks. `rig observe brief` reports the open queue and whether a full review is due at 10 open entries or when the oldest entry is 14 days old. A clear, safe fix is handled at the next session start or task close without waiting for the threshold.
 
 Run the commands through `rig observe` from inside the target project; targets resolve against the harness home in `{{RIG_HOME}}` (overridable with `RIG_HOME`; `rig info` confirms it).
 
@@ -24,7 +24,7 @@ When the user corrects a turn, a check fails for a workflow reason, the same wor
 
 ## Automatic upgrade
 
-At workflow step 9 after the main task commit, and at session start in Resume, apply one cluster that passes every gate below. Do not wait for the user to approve a safe upgrade. A full queue drain handles every qualifying cluster when `rig observe brief` reported `review due: yes`; a full drain is one review pass over every qualifying cluster, not a second automatic pass.
+At workflow step 6 after the main task commit, and at session start in Resume, apply one cluster that passes every gate below. Do not wait for the user to approve a safe upgrade. A full queue drain handles every qualifying cluster when `rig observe brief` reported `review due: yes`; a full drain is one review pass over every qualifying cluster, not a second automatic pass.
 
 Apply the cluster when all hold:
 

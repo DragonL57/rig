@@ -231,19 +231,24 @@ fn role_model_and_turn_precedence_is_resolved_in_launch_request() {
     manager.run_foreground(plain).expect("plain");
     let fallback = spec(&root, "plain");
     manager.run_foreground(fallback).expect("fallback");
+    let mut lower = spec(&root, "implementer");
+    lower.request.max_turns = Some(3);
+    manager.run_foreground(lower).expect("lower");
     let requests = launcher.requests();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 5);
     assert_eq!(requests[0].model, "pinned-model", "role model wins over call model");
     assert_eq!(requests[0].max_turns, 9, "call max_turns applies when role has no explicit max_turns");
     assert_eq!(requests[1].model, "call-model");
-    assert_eq!(requests[1].max_turns, 7, "explicit role max_turns wins over call max_turns");
+    assert_eq!(requests[1].max_turns, 7, "above-ceiling request clamps to the explicit role max_turns");
     assert_eq!(requests[2].model, "call-model");
     assert_eq!(requests[2].max_turns, 9);
     assert_eq!(requests[3].model, "parent-model");
     assert_eq!(requests[3].max_turns, 20, "role default max_turns is 20");
+    assert_eq!(requests[4].max_turns, 3, "a lower request takes effect under the explicit ceiling");
     assert_eq!(requests[0].limits.max_steps, 9);
     assert_eq!(requests[1].limits.max_steps, 7);
     assert_eq!(requests[3].limits.max_steps, 20);
+    assert_eq!(requests[4].limits.max_steps, 3);
     manager.shutdown_workers();
 }
 
@@ -369,7 +374,7 @@ fn resume_continues_finished_session_and_rejects_invalid_states() {
     let requests = launcher.requests();
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[1].agent_id, agent_id);
-    assert_eq!(requests[1].max_turns, 7, "explicit role max_turns still wins on resume");
+    assert_eq!(requests[1].max_turns, 4, "a lower request budget takes effect on resume under the explicit ceiling");
     assert!(requests[1].resume_state.is_some(), "resume carries the stored session");
 
     let mut unknown = spec(&root, "implementer");
@@ -639,5 +644,40 @@ fn result_json_contains_expected_fields_and_redacts_description() {
     assert_eq!(value["role"], "implementer");
     assert_eq!(value["steps"], 1);
     assert_eq!(value["cost_usd"], 0.0);
+    manager.shutdown_workers();
+}
+
+#[test]
+fn explicit_max_turns_ceiling_bounds_requests_without_touching_model_pins() {
+    let root = temp_dir("ceiling");
+    let launcher = Arc::new(FakeLauncher::new());
+    let manager = make_manager(&root, launcher.clone(), 1, 2);
+    // The implementer fixture card declares max_turns: 7 explicitly.
+    for (request_turns, expected) in [(None, 7), (Some(3), 3), (Some(7), 7), (Some(99), 7)] {
+        let mut item = spec(&root, "implementer");
+        item.request.max_turns = request_turns;
+        manager.run_foreground(item).expect("spawn");
+        let requests = launcher.requests();
+        let last = requests.last().expect("request");
+        assert_eq!(last.max_turns, expected, "request {request_turns:?}");
+        assert_eq!(last.limits.max_steps, expected, "request {request_turns:?} limits");
+    }
+    let mut plain = spec(&root, "plain");
+    plain.request.max_turns = Some(30);
+    manager.run_foreground(plain).expect("plain raise");
+    let mut pinned = spec(&root, "model-pinned");
+    pinned.request.model = Some("call-model".to_string());
+    pinned.request.max_turns = Some(2);
+    manager.run_foreground(pinned).expect("pinned");
+    let requests = launcher.requests();
+    assert_eq!(
+        requests[4].max_turns, 30,
+        "non-explicit role keeps the request raise path"
+    );
+    assert_eq!(requests[5].model, "pinned-model", "owner model pin unchanged");
+    assert_eq!(
+        requests[5].max_turns, 2,
+        "non-explicit pinned role keeps the request budget"
+    );
     manager.shutdown_workers();
 }

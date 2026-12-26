@@ -7,11 +7,15 @@ Notes for rig's native harness: open gaps, out-of-scope v1 items, sensitive path
 
 ## Open gaps and out-of-scope v1 items
 
-Rig does not include sandbox or container isolation, network policy, MCP tools, browser or web search tools, UI skills, a workspace manager, remote git operations, tool-layer enforcement of read-only reviewer roles, scheduled or RPC subagents, persistent subagent memory, a manual compaction command, or Windows. Context compaction and native in-process subagents (`Agent`, `get_subagent_result`, `steer_subagent`) are implemented; see `docs/knowledge.md` for settings and stores.
+Rig does not include sandbox or container isolation, network policy, MCP tools, browser or web search tools, UI skills, a workspace manager, remote git operations, tool-layer enforcement of read-only reviewer roles, scheduled or RPC subagents, persistent subagent memory, a manual compaction command, saved workflow or script orchestration of role waves, a separate fallback role, or Windows. Context compaction and native in-process subagents (`Agent`, `get_subagent_result`, `steer_subagent`) are implemented; see `docs/knowledge.md` for settings and stores.
+
+## Roles and orchestration
+
+The harness defines twelve roles under `harness/agents/`: `implementer`, `scout`, `planner`, `plan-critic`, `review-coordinator`, `spec-reviewer`, `taste-reviewer`, `test-reviewer`, `docs-reviewer`, `uiux-reviewer`, `security-reviewer`, and `performance-reviewer`. Orchestration is direct native `Agent` fan-out in one message or background `rig role` shell jobs; no saved workflow or script orchestrates the scout, planner, plan-critic, implementer, or reviewer waves, and no separate fallback role exists. The implementer is the only editing role; reviewer roles are read-only by instruction, not by tool-layer enforcement.
 
 ## Sensitive paths
 
-A change touching one of these waits for the owner's own read before sync or commit:
+Harness-home assets are read in place when a product session uses them; the owner-read gate applies to every listed path. A change touching one of these paths waits for the owner's own read of the exact diff before any sync or commit and before any product session relies on the edited asset:
 
 - `harness/contract.md`
 - `harness/HARNESS.md`

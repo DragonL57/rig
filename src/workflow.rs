@@ -11,7 +11,31 @@ use time::OffsetDateTime;
 
 use crate::error::{RigError, Result};
 
-pub const LINEAR_PHASES: [&str; 9] = [
+pub const LINEAR_PHASES: [&str; 6] = [
+    "plan",
+    "plan-review",
+    "build",
+    "review",
+    "verify",
+    "commit",
+];
+
+const fn phase_table() -> [&'static str; 7] {
+    let mut phases = [""; 7];
+    let mut index = 0;
+    while index < LINEAR_PHASES.len() {
+        phases[index] = LINEAR_PHASES[index];
+        index += 1;
+    }
+    phases[6] = "stop";
+    phases
+}
+
+pub const PHASES: [&str; 7] = phase_table();
+/// Phases that exist only in stored legacy nine-phase records; new marks reject them.
+pub const LEGACY_PHASES: [&str; 4] = ["proceed", "invariants", "dispatch", "handoff"];
+/// The legacy nine-phase chain; stored skip lists must follow its order.
+pub const LEGACY_CHAIN: [&str; 9] = [
     "plan",
     "plan-review",
     "proceed",
@@ -22,37 +46,37 @@ pub const LINEAR_PHASES: [&str; 9] = [
     "handoff",
     "commit",
 ];
-
-const fn phase_table() -> [&'static str; 10] {
-    let mut phases = [""; 10];
-    let mut index = 0;
-    while index < LINEAR_PHASES.len() {
-        phases[index] = LINEAR_PHASES[index];
-        index += 1;
-    }
-    phases[9] = "stop";
-    phases
-}
-
-pub const PHASES: [&str; 10] = phase_table();
+/// Phases a stored legacy skip list may name, in message order.
+pub const LEGACY_SKIPPABLE: [&str; 4] = ["plan-review", "review", "invariants", "dispatch"];
+/// Every phase a stored schema-1 record may name: current, legacy, and stop.
+pub const LEDGER_PHASES: [&str; 11] = [
+    "plan",
+    "plan-review",
+    "build",
+    "review",
+    "verify",
+    "commit",
+    "proceed",
+    "invariants",
+    "dispatch",
+    "handoff",
+    "stop",
+];
 pub const STATUSES: [&str; 2] = ["ok", "fail"];
-pub const SKIPPABLE_PHASES: [&str; 4] = ["plan-review", "invariants", "dispatch", "review"];
+pub const SKIPPABLE_PHASES: [&str; 2] = ["plan-review", "review"];
 pub const STATUS_PHASES: [&str; 3] = ["plan-review", "review", "verify"];
 pub const OWNING_RETURNS: [(&str, &[&str]); 3] = [
     ("plan-review", &["plan"]),
-    ("review", &["dispatch"]),
-    ("verify", &["plan", "invariants", "dispatch"]),
+    ("review", &["build"]),
+    ("verify", &["plan", "build"]),
 ];
-const PHASE_TITLES: [&str; 9] = [
+const PHASE_TITLES: [&str; 6] = [
     "Write the plan",
     "Review the plan",
-    "Resolve blockers and proceed",
-    "Write the invariants as failing tests",
-    "Hand off to the implementer",
+    "Build units with tests first",
     "Review",
     "Verify and stop",
-    "Hand off the session state",
-    "Learn and commit once",
+    "Hand off and commit once",
 ];
 
 const ISOLATIONS: [&str; 3] = ["shared", "worktree", "workspace"];
@@ -61,10 +85,9 @@ const LEDGER_KEYS: [&str; 9] = [
     "schema", "event", "ts", "phase", "task", "unit", "status", "note", "skipped",
 ];
 const NOTE_LIMIT: usize = 4096;
-const VERIFY_BRANCHES: [&str; 3] = [
+const VERIFY_BRANCHES: [&str; 2] = [
     "step 1 plan defect",
-    "step 4 invariant defect",
-    "step 5 implementer defect",
+    "step 3 build defect",
 ];
 const PLAN_BEGIN: &str = "<!-- SECTION:PLAN:BEGIN -->";
 const PLAN_END: &str = "<!-- SECTION:PLAN:END -->";
@@ -137,6 +160,10 @@ fn is_phase(phase: &str) -> bool {
     PHASES.contains(&phase)
 }
 
+fn is_ledger_phase(phase: &str) -> bool {
+    LEDGER_PHASES.contains(&phase)
+}
+
 fn is_status(status: &str) -> bool {
     STATUSES.contains(&status)
 }
@@ -150,6 +177,17 @@ fn next_phase(phase: &str) -> Option<&'static str> {
         .windows(2)
         .find(|pair| pair[0] == phase)
         .map(|pair| pair[1])
+}
+
+/// Map a stored legacy tail phase to the current phase work resumes at.
+fn legacy_next(phase: &str) -> Option<&'static str> {
+    if !LEGACY_PHASES.contains(&phase) {
+        return None;
+    }
+    match phase {
+        "handoff" => Some("commit"),
+        _ => Some("build"),
+    }
 }
 
 fn owning_returns(phase: &str) -> Option<&'static [&'static str]> {
@@ -234,7 +272,7 @@ fn display_value(value: &Value) -> String {
 fn skipped_problems(value: &Value) -> Vec<String> {
     let non_empty_list = format!(
         "skipped must be a non-empty list of phases drawn from {}",
-        SKIPPABLE_PHASES.join(", ")
+        LEGACY_SKIPPABLE.join(", ")
     );
     let Some(items) = value.as_array() else {
         return vec![non_empty_list];
@@ -249,18 +287,18 @@ fn skipped_problems(value: &Value) -> Vec<String> {
             None => return vec!["skipped must contain only phase strings".to_string()],
         }
     }
-    match skip_shape_problem(&phases) {
+    match skip_shape_problem(&phases, &LEGACY_SKIPPABLE, &LEGACY_CHAIN) {
         Some(problem) => vec![problem],
         None => Vec::new(),
     }
 }
 
-fn skip_shape_problem(phases: &[String]) -> Option<String> {
+fn skip_shape_problem(phases: &[String], skippable: &[&str], chain: &[&str]) -> Option<String> {
     for phase in phases {
-        if !SKIPPABLE_PHASES.contains(&phase.as_str()) {
+        if !skippable.contains(&phase.as_str()) {
             return Some(format!(
                 "skipped phase '{phase}' is not skippable; skip only {}",
-                SKIPPABLE_PHASES.join(", ")
+                skippable.join(", ")
             ));
         }
     }
@@ -268,7 +306,7 @@ fn skip_shape_problem(phases: &[String]) -> Option<String> {
     if unique.len() != phases.len() {
         return Some("skipped must list distinct phases; do not list a phase twice".to_string());
     }
-    let ordered: Vec<&str> = LINEAR_PHASES
+    let ordered: Vec<&str> = chain
         .iter()
         .copied()
         .filter(|phase| phases.iter().any(|item| item == phase))
@@ -305,12 +343,12 @@ fn validate_record(record: &Value) -> Vec<String> {
         }
     }
     if let Some(value) = obj.get("phase") {
-        let valid = matches!(value, Value::String(phase) if is_phase(phase));
+        let valid = matches!(value, Value::String(phase) if is_ledger_phase(phase));
         if !valid {
             problems.push(format!(
                 "phase {} is not one of {}; use a listed phase",
                 display_value(value),
-                PHASES.join(", ")
+                LEDGER_PHASES.join(", ")
             ));
         }
     }
@@ -536,6 +574,9 @@ fn unresolved_fail_returns(marks: &[MarkRecord]) -> Vec<String> {
 }
 
 fn advance_choices(phase: &str) -> Vec<(String, Vec<String>)> {
+    if let Some(target) = legacy_next(phase) {
+        return vec![(target.to_string(), Vec::new())];
+    }
     let Some(first_target) = next_phase(phase) else {
         return Vec::new();
     };
@@ -688,7 +729,7 @@ fn parse_skip_list(
             marks,
         ));
     }
-    if let Some(problem) = skip_shape_problem(&pieces) {
+    if let Some(problem) = skip_shape_problem(&pieces, &SKIPPABLE_PHASES, &LINEAR_PHASES) {
         return Err(mark_rejection(
             task_id,
             format!("--skip '{raw}': {problem}"),
@@ -819,6 +860,25 @@ fn validate_advance(
         return Err(mark_rejection(
             task_id,
             format!("phase '{phase}' is not allowed after commit; the task is done"),
+            marks,
+        ));
+    }
+    if let Some(target) = legacy_next(last_phase) {
+        if phase == target {
+            if requested_skip.is_empty() {
+                return Ok(Vec::new());
+            }
+            return Err(mark_rejection(
+                task_id,
+                format!(
+                    "phase '{phase}' is the resume phase after '{last_phase}' and takes no --skip"
+                ),
+                marks,
+            ));
+        }
+        return Err(mark_rejection(
+            task_id,
+            format!("phase '{phase}' is not allowed after '{last_phase}'"),
             marks,
         ));
     }
@@ -1085,6 +1145,9 @@ fn base_next_state(task_id: &str, marks: &[MarkRecord]) -> Result<NextPayload> {
         return node_payload(task_id, "plan");
     };
     let phase = last.phase.as_str();
+    if let Some(target) = legacy_next(phase) {
+        return node_payload(task_id, target);
+    }
     let fail_count = marks
         .iter()
         .filter(|mark| mark.phase == phase && is_fail(mark))
@@ -1099,7 +1162,7 @@ fn base_next_state(task_id: &str, marks: &[MarkRecord]) -> Result<NextPayload> {
         if fail_count >= 2 {
             return stopped_payload(task_id, "review", "review must-fix cap reached");
         }
-        return node_payload(task_id, "dispatch");
+        return node_payload(task_id, "build");
     }
     if phase == "verify" && is_fail(last) {
         let mut payload = node_payload(task_id, "verify")?;

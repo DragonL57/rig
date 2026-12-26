@@ -1,7 +1,7 @@
 #[path = "support/task_fixture.rs"]
 mod task_fixture;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 
@@ -83,64 +83,74 @@ fn first_mark_rules() {
     assert_eq!(validate_mark(&[], &req("plan")).unwrap(), Vec::<String>::new());
     validate_mark(&[], &req("stop")).expect("stop is legal first when it records a stop");
     verify_err(validate_mark(&[], &req("plan-review")), "--note");
-    validate_mark(&[], &with_note(req("proceed"), "chain: plan -> proceed"))
+    validate_mark(&[], &with_note(req("build"), "chain: plan -> build"))
         .expect("bootstrap mark with note");
     verify_err(
-        validate_mark(&[], &with_skip(with_note(req("invariants"), "chain"), "plan-review")),
+        validate_mark(&[], &with_skip(with_note(req("build"), "chain"), "plan-review")),
         "--skip",
     );
+    for legacy in ["proceed", "invariants", "dispatch", "handoff"] {
+        verify_err(
+            validate_mark(&[], &with_note(req(legacy), "chain")),
+            "unknown phase",
+        );
+    }
 }
 
 #[test]
 fn linear_advance_and_skip_rules() {
     let marks = vec![rec("plan", None, None)];
     validate_mark(&marks, &req("plan-review")).expect("direct next");
-    let marks = vec![rec("plan", None, None), rec("plan-review", Some("ok"), None)];
-    validate_mark(&marks, &req("proceed")).expect("direct next");
+    verify_err(validate_mark(&marks, &req("build")), "--skip");
     verify_err(
-        validate_mark(&marks, &with_skip(req("proceed"), "plan-review")),
-        "takes no --skip",
-    );
-    let marks = vec![
-        rec("plan", None, None),
-        rec("plan-review", Some("ok"), None),
-        rec("proceed", None, None),
-    ];
-    validate_mark(&marks, &req("invariants")).expect("direct next phase needs no skip");
-    verify_err(
-        validate_mark(
-            &marks,
-            &with_skip(with_note(req("invariants"), "odd skip"), "plan-review"),
-        ),
-        "takes no --skip",
-    );
-    verify_err(validate_mark(&marks, &req("dispatch")), "--skip");
-    verify_err(
-        validate_mark(&marks, &with_skip(req("dispatch"), "invariants")),
+        validate_mark(&marks, &with_skip(req("build"), "plan-review")),
         "--note",
     );
     let skipped = validate_mark(
         &marks,
-        &with_skip(with_note(req("dispatch"), "no invariants needed"), "invariants"),
+        &with_skip(with_note(req("build"), "plan review not needed"), "plan-review"),
     )
     .expect("skip move with note");
-    assert_eq!(skipped, vec!["invariants".to_string()]);
-    let skipped_many = validate_mark(
-        &marks,
-        &with_skip(
-            with_note(req("review"), "skip invariants and dispatch"),
-            "invariants,dispatch",
-        ),
-    )
-    .expect("multi skip");
-    assert_eq!(
-        skipped_many,
-        vec!["invariants".to_string(), "dispatch".to_string()]
+    assert_eq!(skipped, vec!["plan-review".to_string()]);
+
+    let marks = vec![rec("plan", None, None), rec("plan-review", Some("ok"), None)];
+    validate_mark(&marks, &req("build")).expect("direct next");
+    verify_err(
+        validate_mark(&marks, &with_skip(req("build"), "plan-review")),
+        "takes no --skip",
     );
+
+    let marks = vec![
+        rec("plan", None, None),
+        rec("plan-review", Some("ok"), None),
+        rec("build", None, None),
+    ];
+    validate_mark(&marks, &req("review")).expect("direct next phase needs no skip");
+    verify_err(validate_mark(&marks, &req("verify")), "--skip");
+    verify_err(
+        validate_mark(&marks, &with_skip(req("verify"), "review")),
+        "--note",
+    );
+    let skipped = validate_mark(
+        &marks,
+        &with_skip(with_note(req("verify"), "review not needed"), "review"),
+    )
+    .expect("skip move with note");
+    assert_eq!(skipped, vec!["review".to_string()]);
+
+    for raw in ["invariants", "dispatch", "invariants,dispatch"] {
+        verify_err(
+            validate_mark(
+                &marks,
+                &with_skip(with_note(req("verify"), "legacy skip"), raw),
+            ),
+            "skip only plan-review, review",
+        );
+    }
     verify_err(
         validate_mark(
             &marks,
-            &with_skip(with_note(req("review"), "wrong skip"), "dispatch"),
+            &with_skip(with_note(req("verify"), "multi skip"), "plan-review,review"),
         ),
         "--skip",
     );
@@ -154,16 +164,24 @@ fn fail_returns_allow_only_the_owning_node() {
         "owning-node return",
     );
     verify_err(
-        validate_mark(&marks, &with_note(req("proceed"), "advance")),
+        validate_mark(&marks, &with_note(req("build"), "advance")),
         "owning-node return",
     );
     validate_mark(&marks, &req("plan")).expect("plan-review fail returns to plan");
     let marks = vec![rec("verify", Some("fail"), None)];
-    for phase in ["plan", "invariants", "dispatch"] {
-        validate_mark(&marks, &req(phase)).expect("verify fail returns to one of its owning nodes");
+    for phase in ["plan", "build"] {
+        validate_mark(&marks, &req(phase)).expect("verify fail returns to plan or build");
     }
+    verify_err(
+        validate_mark(&marks, &req("review")),
+        "owning-node return",
+    );
     let marks = vec![rec("review", Some("fail"), None)];
-    validate_mark(&marks, &req("dispatch")).expect("review fail returns to dispatch");
+    validate_mark(&marks, &req("build")).expect("review fail returns to build");
+    verify_err(
+        validate_mark(&marks, &req("verify")),
+        "owning-node return",
+    );
 }
 
 #[test]
@@ -172,27 +190,51 @@ fn unresolved_fail_return_bans_skip() {
         rec("plan", None, None),
         rec("plan-review", Some("fail"), None),
         rec("plan", None, None),
-        rec("proceed", None, None),
+        rec("build", None, None),
     ];
     verify_err(
         validate_mark(
             &marks,
-            &with_skip(
-                with_note(req("verify"), "skip ahead"),
-                "invariants,dispatch,review",
-            ),
+            &with_skip(with_note(req("verify"), "skip ahead"), "review"),
         ),
         "unresolved",
     );
+    let marks = vec![rec("verify", Some("fail"), None), rec("build", None, None)];
+    verify_err(
+        validate_mark(
+            &marks,
+            &with_skip(with_note(req("verify"), "skip review again"), "review"),
+        ),
+        "unresolved",
+    );
+    let marks = vec![
+        rec("verify", Some("fail"), None),
+        rec("build", None, None),
+        rec("review", Some("ok"), None),
+    ];
+    validate_mark(&marks, &req("verify")).expect("review passes again before verify");
 }
 
 #[test]
 fn status_and_phase_validation() {
     let marks = vec![rec("plan", None, None), rec("plan-review", Some("ok"), None)];
-    verify_err(validate_mark(&marks, &with_status(req("proceed"), "ok")), "accepted only on");
+    verify_err(validate_mark(&marks, &with_status(req("build"), "ok")), "accepted only on");
     let marks = vec![rec("plan-review", Some("fail"), None)];
     verify_err(validate_mark(&marks, &with_status(req("plan"), "bogus")), "bogus");
     verify_err(validate_mark(&[rec("plan", None, None)], &req("nonsense")), "unknown phase");
+    for legacy in ["proceed", "invariants", "dispatch", "handoff"] {
+        let err = validate_mark(&[rec("plan", None, None)], &req(legacy))
+            .expect_err("legacy phase mark rejected");
+        assert!(
+            err.contains(&format!("unknown phase '{legacy}'")),
+            "legacy phase needle: {err}"
+        );
+        assert!(
+            err.contains("use one of: plan, plan-review, build, review, verify, commit, stop"),
+            "current phase list: {err}"
+        );
+        assert!(!err.contains("allowed next"), "no allowed-next text: {err}");
+    }
     let long_note = "x".repeat(5000);
     verify_err(
         validate_mark(&[rec("plan", None, None)], &with_note(req("plan-review"), &long_note)),
@@ -268,6 +310,34 @@ fn stop_rules_table() {
 }
 
 #[test]
+fn stop_rule_rejections_name_no_legacy_phase() {
+    let cases: Vec<(Vec<MarkRecord>, MarkRequest)> = vec![
+        (
+            vec![rec("plan", None, None)],
+            with_skip(req("stop"), "plan-review"),
+        ),
+        (vec![rec("commit", None, None)], req("stop")),
+        (
+            vec![rec("plan", None, None), rec("stop", None, Some("waiting"))],
+            req("stop"),
+        ),
+        (
+            vec![rec("dispatch", None, None)],
+            with_skip(req("stop"), "plan-review"),
+        ),
+    ];
+    for (marks, request) in cases {
+        let err = validate_mark(&marks, &request).expect_err("stop rule rejection");
+        for legacy in ["proceed", "invariants", "dispatch", "handoff"] {
+            assert!(
+                !err.contains(legacy),
+                "legacy phase {legacy} leaked into stop-rule text: {err}"
+            );
+        }
+    }
+}
+
+#[test]
 fn next_state_walks_the_chain_and_reports_caps() {
     let payload = next_state(&[], "TASK-1").expect("next");
     assert_eq!(payload.state, "next");
@@ -303,21 +373,38 @@ fn next_state_walks_the_chain_and_reports_caps() {
     assert_eq!(payload.note, "waiting on key");
     let payload = next_state(&[rec("commit", None, None)], "TASK-1").expect("next");
     assert_eq!(payload.state, "done");
+    let review_fail = next_state(&[rec("review", Some("fail"), None)], "TASK-1").expect("next");
+    assert_eq!(review_fail.phase, "build");
+    assert_eq!(review_fail.step, 3);
+    let capped_review = vec![
+        rec("review", Some("fail"), None),
+        rec("build", None, None),
+        rec("review", Some("fail"), None),
+    ];
+    let payload = next_state(&capped_review, "TASK-1").expect("next");
+    assert_eq!(payload.state, "stopped");
+    assert!(payload.reason.contains("cap"), "reason: {}", payload.reason);
     let failed_verify = vec![rec("plan", None, None), rec("verify", Some("fail"), None)];
     let payload = next_state(&failed_verify, "TASK-1").expect("next");
     assert!(payload.failed);
-    assert_eq!(payload.branches.len(), 3);
+    assert_eq!(
+        payload.branches,
+        vec![
+            "step 1 plan defect".to_string(),
+            "step 3 build defect".to_string()
+        ]
+    );
 }
 
 #[test]
 fn next_state_and_graph_order_marks_by_timestamp() {
     let reversed = vec![
-        rec_ts("proceed", None, "2026-01-03T00:00:00Z"),
+        rec_ts("build", None, "2026-01-03T00:00:00Z"),
         rec_ts("plan-review", Some("ok"), "2026-01-02T00:00:00Z"),
         rec_ts("plan", None, "2026-01-01T00:00:00Z"),
     ];
     let payload = next_state(&reversed, "TASK-1").expect("next");
-    assert_eq!(payload.phase, "invariants");
+    assert_eq!(payload.phase, "review");
     assert_eq!(payload.step, 4);
 
     let latest_fail = vec![
@@ -537,10 +624,11 @@ fn shape_errors_precede_ledger_creation_and_corrupt_ledger_reads() {
             "TASK-N",
         ),
         ("unknown phase", req("nonsense"), "unknown phase"),
+        ("legacy phase", req("proceed"), "unknown phase 'proceed'"),
         ("unknown status", with_status(req("plan-review"), "bogus"), "bogus"),
         (
             "status on non-status phase",
-            with_status(req("proceed"), "ok"),
+            with_status(req("build"), "ok"),
             "accepted only on",
         ),
         ("overlong note", with_note(req("plan"), &"x".repeat(4097)), "4096"),
@@ -806,49 +894,43 @@ fn graph_payload_lists_phases_edges_and_mermaid() {
     let phases = [
         ("plan", 1, "Write the plan"),
         ("plan-review", 2, "Review the plan"),
-        ("proceed", 3, "Resolve blockers and proceed"),
-        ("invariants", 4, "Write the invariants as failing tests"),
-        ("dispatch", 5, "Hand off to the implementer"),
-        ("review", 6, "Review"),
-        ("verify", 7, "Verify and stop"),
-        ("handoff", 8, "Hand off the session state"),
-        ("commit", 9, "Learn and commit once"),
+        ("build", 3, "Build units with tests first"),
+        ("review", 4, "Review"),
+        ("verify", 5, "Verify and stop"),
+        ("commit", 6, "Hand off and commit once"),
     ];
     let expected_edges = [
         ("plan", "plan-review"),
-        ("plan-review", "proceed"),
-        ("proceed", "invariants"),
-        ("invariants", "dispatch"),
-        ("dispatch", "review"),
+        ("plan-review", "build"),
+        ("build", "review"),
         ("review", "verify"),
-        ("verify", "handoff"),
-        ("handoff", "commit"),
+        ("verify", "commit"),
     ];
     let marks = vec![
         rec("plan", None, None),
         rec("plan-review", Some("fail"), None),
         rec("plan-review", Some("ok"), None),
-        rec("proceed", None, None),
+        rec("build", None, None),
     ];
     let payload = graph_payload(&marks, "TASK-1");
     assert_eq!(payload["task"], "TASK-1");
     let nodes = payload["nodes"].as_array().expect("nodes array");
-    assert_eq!(nodes.len(), 9);
+    assert_eq!(nodes.len(), 6);
     for (index, (phase, step, title)) in phases.iter().enumerate() {
         let node = &nodes[index];
         assert_eq!(node["phase"], *phase);
         assert_eq!(node["step"], *step);
         assert_eq!(node["title"], *title);
-        let reached = matches!(*phase, "plan" | "plan-review" | "proceed");
+        let reached = matches!(*phase, "plan" | "plan-review" | "build");
         assert_eq!(node["reached"], reached, "{phase} reached");
         match *phase {
-            "plan" | "proceed" => assert!(node["status"].is_null(), "{phase}: {node:?}"),
+            "plan" | "build" => assert!(node["status"].is_null(), "{phase}: {node:?}"),
             "plan-review" => assert_eq!(node["status"], "ok", "last mark status for plan-review"),
             _ => assert!(node["status"].is_null(), "{phase}: {node:?}"),
         }
     }
     let edges = payload["edges"].as_array().expect("edges array");
-    assert_eq!(edges.len(), 8);
+    assert_eq!(edges.len(), 5);
     for (edge, (from, to)) in edges.iter().zip(expected_edges.iter()) {
         assert_eq!(edge["from"], *from);
         assert_eq!(edge["to"], *to);
@@ -859,4 +941,369 @@ fn graph_payload_lists_phases_edges_and_mermaid() {
         assert!(mermaid.contains(&arrow), "mermaid missing {arrow}: {mermaid}");
     }
     assert_eq!(mermaid, graph_mermaid(&marks, "TASK-1"));
+}
+
+#[test]
+fn graph_matches_stored_phase_strings_without_legacy_aliasing() {
+    let legacy_history = vec![
+        rec("plan", None, None),
+        rec("plan-review", Some("ok"), None),
+        rec("proceed", None, None),
+        rec("invariants", None, None),
+        rec("dispatch", None, None),
+    ];
+    let payload = graph_payload(&legacy_history, "TASK-1");
+    let nodes = payload["nodes"].as_array().expect("nodes array");
+    assert_eq!(nodes.len(), 6);
+    for node in nodes {
+        let phase = node["phase"].as_str().expect("phase");
+        let reached = node["reached"].as_bool().expect("reached");
+        match phase {
+            "plan" => assert!(reached, "plan reached"),
+            "plan-review" => {
+                assert!(reached, "plan-review reached");
+                assert_eq!(node["status"], "ok");
+            }
+            _ => {
+                assert!(!reached, "{phase} must not alias a legacy mark: {node:?}");
+                assert!(node["status"].is_null(), "{phase}: {node:?}");
+            }
+        }
+    }
+
+    let legacy_only = vec![rec("proceed", None, None), rec("handoff", None, None)];
+    let payload = graph_payload(&legacy_only, "TASK-1");
+    let nodes = payload["nodes"].as_array().expect("nodes array");
+    assert_eq!(nodes.len(), 6);
+    for node in nodes {
+        assert_eq!(node["reached"], false, "legacy-only history: {node:?}");
+        assert!(node["status"].is_null(), "legacy-only history: {node:?}");
+    }
+    let mermaid = graph_mermaid(&legacy_only, "TASK-1");
+    assert_eq!(
+        mermaid.matches("reached").count(),
+        1,
+        "only the classDef line names reached; no reached class is emitted: {mermaid}"
+    );
+}
+
+fn stored_record(phase: &str, skipped: Option<serde_json::Value>) -> serde_json::Value {
+    let mut record = serde_json::json!({
+        "schema": 1,
+        "event": "mark",
+        "ts": "2026-01-01T00:00:00Z",
+        "phase": phase,
+        "task": "TASK-1"
+    });
+    if let Some(skipped) = skipped {
+        record["skipped"] = skipped;
+    }
+    record
+}
+
+fn write_jsonl(path: &Path, records: &[serde_json::Value]) -> Vec<u8> {
+    let text: String = records
+        .iter()
+        .map(|record| format!("{record}\n"))
+        .collect();
+    std::fs::write(path, &text).unwrap();
+    text.into_bytes()
+}
+
+#[test]
+fn stored_stop_record_is_readable() {
+    let dir = temp_dir("stored-stop");
+    let path = dir.join("stop.jsonl");
+    write_jsonl(&path, &[stored_record("stop", None)]);
+    let check = check_ledger(&path).expect("check reads");
+    assert!(check.problems.is_empty(), "{:?}", check.problems);
+    assert_eq!(check.records, 1);
+    let records = read_ledger(&path).expect("stored stop readable");
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].phase, "stop");
+}
+
+#[test]
+fn stored_skip_lists_read_in_legacy_chain_order() {
+    let dir = temp_dir("stored-skips");
+    let readable: Vec<(&str, &str, serde_json::Value)> = vec![
+        ("proceed", "plan-review", serde_json::json!(["plan-review"])),
+        ("dispatch", "invariants", serde_json::json!(["invariants"])),
+        ("review", "dispatch", serde_json::json!(["dispatch"])),
+        ("verify", "review", serde_json::json!(["review"])),
+        (
+            "review",
+            "invariants,dispatch",
+            serde_json::json!(["invariants", "dispatch"]),
+        ),
+        (
+            "verify",
+            "dispatch,review",
+            serde_json::json!(["dispatch", "review"]),
+        ),
+        (
+            "verify",
+            "invariants,dispatch,review",
+            serde_json::json!(["invariants", "dispatch", "review"]),
+        ),
+        (
+            "verify",
+            "plan-review,invariants,dispatch,review",
+            serde_json::json!(["plan-review", "invariants", "dispatch", "review"]),
+        ),
+    ];
+    for (index, (phase, name, skipped)) in readable.iter().enumerate() {
+        let path = dir.join(format!("readable-{index}.jsonl"));
+        write_jsonl(&path, &[stored_record(phase, Some(skipped.clone()))]);
+        let check = check_ledger(&path).expect("check reads");
+        assert!(check.problems.is_empty(), "{name}: {:?}", check.problems);
+        assert_eq!(check.records, 1, "{name}");
+        let records = read_ledger(&path).expect("legacy skip list readable");
+        assert_eq!(records.len(), 1, "{name}");
+        assert_eq!(records[0].phase, *phase, "{name}");
+    }
+
+    // A stored optional unit field is readable; MarkRecord drops it, so no round-trip is claimed.
+    let path = dir.join("unit-field.jsonl");
+    let mut record = stored_record("build", None);
+    record["unit"] = serde_json::json!("R");
+    write_jsonl(&path, &[record]);
+    let check = check_ledger(&path).expect("check reads");
+    assert!(check.problems.is_empty(), "{:?}", check.problems);
+    assert_eq!(read_ledger(&path).expect("unit field readable").len(), 1);
+
+    let problems: Vec<(&str, serde_json::Value, &str)> = vec![
+        (
+            "reversed-dispatch-invariants",
+            stored_record("review", Some(serde_json::json!(["dispatch", "invariants"]))),
+            "skipped must list phases in chain order: invariants,dispatch",
+        ),
+        (
+            "reversed-review-plan-review",
+            stored_record("verify", Some(serde_json::json!(["review", "plan-review"]))),
+            "skipped must list phases in chain order: plan-review,review",
+        ),
+        (
+            "duplicate",
+            stored_record("verify", Some(serde_json::json!(["review", "review"]))),
+            "skipped must list distinct phases; do not list a phase twice",
+        ),
+        (
+            "non-skippable",
+            stored_record("build", Some(serde_json::json!(["plan"]))),
+            "skipped phase 'plan' is not skippable; skip only plan-review, review, invariants, dispatch",
+        ),
+        (
+            "stored-proceed",
+            stored_record("build", Some(serde_json::json!(["proceed"]))),
+            "skipped phase 'proceed' is not skippable; skip only plan-review, review, invariants, dispatch",
+        ),
+        (
+            "stored-handoff",
+            stored_record("commit", Some(serde_json::json!(["handoff"]))),
+            "skipped phase 'handoff' is not skippable; skip only plan-review, review, invariants, dispatch",
+        ),
+        (
+            "wrong-type",
+            stored_record("review", Some(serde_json::json!(["review", 5]))),
+            "skipped must contain only phase strings",
+        ),
+        (
+            "empty",
+            stored_record("review", Some(serde_json::json!([]))),
+            "skipped must be a non-empty list of phases drawn from plan-review, review, invariants, dispatch",
+        ),
+        (
+            "non-list",
+            stored_record("review", Some(serde_json::json!("review"))),
+            "skipped must be a non-empty list of phases drawn from plan-review, review, invariants, dispatch",
+        ),
+    ];
+    for (name, record, needle) in problems {
+        let path = dir.join(format!("{name}.jsonl"));
+        write_jsonl(&path, &[record]);
+        let check = check_ledger(&path).expect("check reads");
+        assert_eq!(check.records, 0, "{name}: invalid record not counted");
+        let joined = check.problems.join(" | ");
+        assert!(
+            joined.contains(needle),
+            "{name}: expected {needle:?} in {joined:?}"
+        );
+        let err = read_ledger(&path).expect_err(name);
+        assert!(
+            err.to_string().contains(needle),
+            "{name}: read_ledger error {err}"
+        );
+    }
+
+    let mut bad_schema = stored_record("plan", None);
+    bad_schema["schema"] = serde_json::json!(2);
+    let mut unknown_field = stored_record("plan", None);
+    unknown_field["owner"] = serde_json::json!("me");
+    let cases = [
+        ("bad-schema", bad_schema, "schema must be 1"),
+        (
+            "unknown-field",
+            unknown_field,
+            "unknown field owner; use only schema, event, ts, phase, task, unit, status, note, skipped",
+        ),
+    ];
+    for (name, record, needle) in cases {
+        let path = dir.join(format!("{name}.jsonl"));
+        write_jsonl(&path, &[record]);
+        let check = check_ledger(&path).expect("check reads");
+        let joined = check.problems.join(" | ");
+        assert!(
+            joined.contains(needle),
+            "{name}: expected {needle:?} in {joined:?}"
+        );
+        assert!(read_ledger(&path).is_err(), "{name}");
+    }
+}
+
+#[test]
+fn legacy_tails_resume_at_build_or_commit() {
+    let cases: Vec<(&str, &str, u32, &str)> = vec![
+        ("proceed", "build", 3, "verify"),
+        ("invariants", "build", 3, "review"),
+        ("dispatch", "build", 3, "verify"),
+        ("handoff", "commit", 6, "build"),
+    ];
+    for (tail, target, step, wrong) in cases {
+        let marks = vec![rec("plan", None, None), rec(tail, None, None)];
+        let payload = next_state(&marks, "TASK-1").expect("next");
+        assert_eq!(payload.phase, target, "{tail} next phase");
+        assert_eq!(payload.step, step, "{tail} next step");
+        assert_eq!(payload.state, "next", "{tail}");
+
+        let err = validate_mark(&marks, &req(wrong)).expect_err("wrong phase refused");
+        assert!(
+            err.contains(&format!("allowed next: {target}")),
+            "{tail}: expected 'allowed next: {target}' in {err}"
+        );
+        let err = validate_mark(
+            &marks,
+            &with_skip(with_note(req(target), "n"), "review"),
+        )
+        .expect_err("skip-bearing resume mark refused");
+        assert!(
+            err.contains("takes no --skip"),
+            "{tail}: expected 'takes no --skip' in {err}"
+        );
+        assert!(
+            err.contains(&format!("allowed next: {target}")),
+            "{tail}: expected 'allowed next: {target}' in {err}"
+        );
+        validate_mark(&marks, &req(target)).expect("legacy tail accepts the resume mark");
+    }
+}
+
+#[test]
+fn legacy_ledger_mark_appends_and_preserves_prefix() {
+    let dir = temp_dir("legacy-append");
+    let cases: Vec<(&str, &str, &str)> = vec![
+        ("proceed", "build", "verify"),
+        ("invariants", "build", "review"),
+        ("dispatch", "build", "verify"),
+        ("handoff", "commit", "build"),
+    ];
+    for (tail, target, wrong) in cases {
+        let path = dir.join(format!("{tail}.jsonl"));
+        let original = write_jsonl(
+            &path,
+            &[stored_record("plan", None), stored_record(tail, None)],
+        );
+        let err = mark_at(&path, &req(wrong)).expect_err("wrong phase refused");
+        assert!(
+            err.to_string().contains(&format!("allowed next: {target}")),
+            "{tail}: {err}"
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            original,
+            "{tail}: refused mark appended"
+        );
+
+        let err = mark_at(&path, &with_skip(with_note(req(target), "n"), "review"))
+            .expect_err("skip-bearing resume mark refused");
+        assert!(err.to_string().contains("takes no --skip"), "{tail}: {err}");
+        assert!(
+            err.to_string().contains(&format!("allowed next: {target}")),
+            "{tail}: {err}"
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            original,
+            "{tail}: skip-bearing resume mark appended"
+        );
+
+        mark_at(&path, &req(target)).expect("legacy tail accepts the resume mark");
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(
+            bytes.starts_with(&original),
+            "{tail}: original byte prefix changed"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap().lines().count(),
+            3,
+            "{tail}: one line appended"
+        );
+        let records = read_ledger(&path).expect("ledger still readable");
+        assert_eq!(records.len(), 3, "{tail}");
+        assert_eq!(records[2].phase, target, "{tail}");
+    }
+}
+
+#[test]
+fn trailing_stop_resumes_legacy_tail_at_build() {
+    let marks = vec![
+        rec("plan", None, None),
+        rec("dispatch", None, None),
+        rec("stop", None, Some("waiting on owner")),
+    ];
+    let payload = next_state(&marks, "TASK-1").expect("next");
+    assert_eq!(payload.state, "stopped");
+    assert_eq!(payload.reason, "stop condition reached");
+    assert_eq!(payload.note, "waiting on owner");
+    assert_eq!(payload.phase, "build");
+    assert_eq!(payload.step, 3);
+    assert_eq!(payload.mark.as_deref(), Some("build"));
+    validate_mark(&marks, &req("build")).expect("resume mark accepted after trailing stop");
+}
+
+#[test]
+fn plan_lint_placeholder_boundaries() {
+    let inline = format!(
+        "{}\nUse `???` and `TODO` as inline code.\n",
+        VALID_TASK_PLAN.trim_end()
+    );
+    assert!(
+        check_plan("TASK-1", &inline).is_empty(),
+        "{:?}",
+        check_plan("TASK-1", &inline)
+    );
+
+    let fenced = format!(
+        "{}\n```text\n??? TODO FIXME\n```\n",
+        VALID_TASK_PLAN.trim_end()
+    );
+    assert!(
+        check_plan("TASK-1", &fenced).is_empty(),
+        "{:?}",
+        check_plan("TASK-1", &fenced)
+    );
+
+    let boundaries = format!(
+        "{}\nTODOS FIXMEISH a???b ????? stay word-boundaried.\n",
+        VALID_TASK_PLAN.trim_end()
+    );
+    assert!(
+        check_plan("TASK-1", &boundaries).is_empty(),
+        "{:?}",
+        check_plan("TASK-1", &boundaries)
+    );
+
+    let bare = format!("{}\nA bare ??? placeholder.\n", VALID_TASK_PLAN.trim_end());
+    let problems = check_plan("TASK-1", &bare);
+    assert!(problems.join(" ").contains("???"), "{problems:?}");
 }

@@ -22,6 +22,10 @@ cargo test
 cargo build --release
 ```
 
+## Workflow and roles
+
+Work follows six stages, `plan` -> `plan-review` -> `build` -> `review` -> `verify` -> `commit`, with `stop` as a control phase outside the six graph nodes. `rig mark` appends those stages to the per-project `.rig/ledger.jsonl`, a schema-1 JSONL ledger written under an exclusive `flock`; `rig next` and `rig graph` read it. Twelve role cards in `harness/agents/` cover planning, building, and review, and the orchestrator runs them directly as native `Agent` calls or background `rig role` shell jobs, with no saved workflow or script scheduler. Harness assets carry `version: 1` front matter and are read in place from `RIG_HOME`, with no pi-style rendering, include compilation, or sync step. [docs/knowledge.md](docs/knowledge.md) and [docs/design.md](docs/design.md) carry the full phase, legacy-compatibility, role, and override rules.
+
 ## Documents
 
 - [docs/knowledge.md](docs/knowledge.md): configuration variables, stores, CLI reference, workflow phases, smoke run.

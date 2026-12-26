@@ -4,15 +4,16 @@ version: 1
 
 # Parallel agents
 
-Read this at plan time (workflow step 1) for any work that writes two or more files, and at workflow steps 5 and 6 for handoff and review. It owns units, the fan-out default, isolation, the brief, global verification, tail handling, and batched review.
+Read this at plan time (workflow step 1) for any work that writes two or more files, and at workflow steps 3, 4, and 5 for build, review, and global verification. It owns units, the fan-out default, isolation, the brief, global verification, tail handling, and batched review.
 
 ## The fan-out default
 
-When a task or batch has two or more units that write disjoint files, launch one role run per unit in one step. A session with subagent tools launches background `Agent` calls in one response and collects them with `get_subagent_result`; a bash-only session launches background shell jobs together (`rig role ... --out <file.json> & ... wait`) and reads each JSON result file (`role`, `exit_status`, `submission`, `steps`, `cost_usd`, `trajectory`). A single serial implementer is the exception the plan justifies in one clause. Three moments carry the work:
+When a task or batch has two or more units that write disjoint files, launch one role run per unit in one step. A session with subagent tools launches background `Agent` calls in one response and collects them with `get_subagent_result`; a bash-only session launches background shell jobs together (`rig role ... --out <file.json> & ... wait`) and reads each JSON result file (`role`, `exit_status`, `submission`, `steps`, `cost_usd`, `trajectory`). A single serial implementer is the exception the plan justifies in one clause. Four moments carry the work:
 
-- Read-only recon: during plan drafting (workflow step 1), when the sweep spans two or more independent areas, split 2 to 4 read-only searches into background jobs in one step. Read-only recon needs no isolation and no go-ahead; keep it within 25 turns.
-- Build units: after the plan, launch one `implementer` role per ready unit in one step; budget 50 turns per unit with `--max-turns 50` or `max_turns`, and narrow the unit instead of raising the budget.
-- Review batches: after units land, launch every reviewer of a batch in one step (the review playbook owns the roles and budgets).
+- Read-only recon: during plan drafting (workflow step 1), when the sweep spans two or more independent areas, launch 2 to 4 read-only `scout` role runs in one step as background `Agent` calls or background `rig role scout --brief <file> --out <file.json> &` jobs, each with its area's question and paths. Read-only recon needs no isolation and no go-ahead; keep it within 25 turns.
+- Plan drafts: when the work has two or more units with disjoint files, launch one read-only `planner` role run per unit in one step from a shared settled-facts brief, each with its unit's owned files; one `planner` synthesizes the merged plan, and 2 to 4 `plan-critic` role runs critique it by lens. The orchestrator verifies each draft against the repository and writes the only accepted plan, card, and graph.
+- Build units: after the plan, compute the wait-ordered waves from the plan's `### Graph` and launch one test-first `implementer` role per ready unit of a wave in one step; budget 50 turns per unit with `--max-turns 50` or `max_turns`, and narrow the unit instead of raising the budget.
+- Review batches: after a unit's check passes, launch every reviewer of a batch in one step (the review playbook owns the roles and budgets); when two or more reports cover one unit, one `review-coordinator` consolidates them.
 
 A feature stream is one ready Backlog task that runs its own plan, units, review, and verification on its own branch, worktree, or workspace. A task waits when a dependency is not done, when another active unit or stream writes one of its files, or when its reviewer has not closed the last must-fix. Work in two or more active streams that touch no shared file runs at the same time.
 
@@ -43,7 +44,7 @@ Persistent worktrees (`git worktree add`) and worktree removal keep the user's g
 
 ## The brief is the whole context
 
-Give each role run the goal, the files it owns, and its check command in the brief; step 5's brief covers the rest. Do not rely on context outside the brief: a fresh role run knows only what its brief contains. Do not split a task into a brief you cannot write. Put the brief on a durable path inside the repo or the worktree, pass it with `--brief <file>`, and when it points at `/tmp`, repeat the essentials in the brief.
+Give each role run the goal, the files it owns, and its check command in the brief; step 3's brief covers the rest. Do not rely on context outside the brief: a fresh role run knows only what its brief contains. Do not split a task into a brief you cannot write. Put the brief on a durable path inside the repo or the worktree, pass it with `--brief <file>`, and when it points at `/tmp`, repeat the essentials in the brief.
 
 Every unit brief also carries the owned file list, the invariants, the anti-goals and banned patterns, the check command, and the reply fields. A reference example is labelled "example of quality, not a template to copy"; the unit learns from its quality and chooses its own form.
 
@@ -110,7 +111,7 @@ When a stream runs a server, database, containers, or service-backed tests, give
 
 ## Reviewing landed streams
 
-Review each landed unit or stream as soon as it is ready, while the others keep running. A batch whose combined diff stays within the 400-line cap in `{{RIG_HOME}}/playbooks/reviewing.md` gets one review round launched in one step as background `Agent` calls or background `rig role` jobs, with one verdict per stream or tree and the brief naming each stream's revision and tree. When the batch is over the 400-line cap, split the diff into under-cap batches by unit and launch every batch's reviewers in the same step; mark a batch that cannot start within the active role-run cap `Unverified` until its own round. Never approve one tree from another tree's review.
+Review each landed unit or stream as soon as its check passes and it is ready, while the others keep running. A batch whose combined diff stays within the 400-line cap in `{{RIG_HOME}}/playbooks/reviewing.md` gets one review round launched in one step as background `Agent` calls or background `rig role` jobs, with one verdict per stream or tree and the brief naming each stream's revision and tree. When the batch is over the 400-line cap, split the diff into under-cap batches by unit and launch every batch's reviewers in the same step; mark a batch that cannot start within the active role-run cap `Unverified` until its own round. When two or more reports cover one unit, one `review-coordinator` consolidates duplicates, conflicts, findings, coverage, and user decisions for the orchestrator; it returns no verdict and accepts no finding, and the orchestrator computes the verdict and states the decision. Never approve one tree from another tree's review.
 
 After each merge, run the combined-tree build and test before the next merge or the batch report; a failure returns to that stream's implementer.
 

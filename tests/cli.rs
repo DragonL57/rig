@@ -303,19 +303,21 @@ fn workflow_commands_mark_next_graph_plan_and_ledger() {
     assert_eq!(payload["phase"], "plan-review");
 
     let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", "proceed", "--task", "TASK-1"], None);
-    assert_eq!(code_of(&output), 2, "invalid transition exits 2");
-    assert!(stderr_of(&output).contains("allowed next"), "stderr: {}", stderr_of(&output));
+    assert_eq!(code_of(&output), 2, "unknown legacy phase exits 2");
+    assert!(stderr_of(&output).contains("unknown phase 'proceed'"), "stderr: {}", stderr_of(&output));
+    assert!(!stderr_of(&output).contains("allowed next"), "stderr: {}", stderr_of(&output));
     assert_eq!(std::fs::read_to_string(&ledger).unwrap().lines().count(), 1, "rejected mark did not append");
 
     let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", "plan-review", "--task", "TASK-1"], None);
     assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
-    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", "proceed", "--task", "TASK-1"], None);
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", "build", "--task", "TASK-1"], None);
     assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
 
     let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "graph", "--task", "TASK-1", "--json"], None);
     assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
     let graph: serde_json::Value = serde_json::from_str(stdout_of(&output).trim()).expect("graph json");
     assert_eq!(graph["task"], "TASK-1");
+    assert_eq!(graph["nodes"].as_array().expect("nodes").len(), 6, "six current phase nodes");
     assert!(graph["mermaid"].as_str().unwrap_or("").contains("plan"));
     let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "graph", "--task", "TASK-1"], None);
     assert_eq!(code_of(&output), 0);
@@ -333,6 +335,158 @@ fn workflow_commands_mark_next_graph_plan_and_ledger() {
     std::fs::OpenOptions::new().append(true).open(&ledger).unwrap().write_all(b"junk line\n").unwrap();
     let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "ledger", "check"], None);
     assert_eq!(code_of(&output), 1, "malformed ledger line fails check");
+}
+
+#[test]
+fn legacy_phase_marks_and_legacy_skips_are_rejected() {
+    let project = temp_dir("legacy-reject");
+    write_task(&project, "TASK-1", VALID_TASK_PLAN);
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", "plan", "--task", "TASK-1"], None);
+    assert_eq!(code_of(&output), 0, "stderr: {}", stderr_of(&output));
+    let ledger = project.join(".rig").join("ledger.jsonl");
+
+    for legacy in ["proceed", "invariants", "dispatch", "handoff"] {
+        let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", legacy, "--task", "TASK-1"], None);
+        assert_eq!(code_of(&output), 2, "{legacy}: {}", stderr_of(&output));
+        let err = stderr_of(&output);
+        assert!(err.contains(&format!("unknown phase '{legacy}'")), "{legacy}: {err}");
+        assert!(
+            err.contains("use one of: plan, plan-review, build, review, verify, commit, stop"),
+            "{legacy}: {err}"
+        );
+        assert!(!err.contains("allowed next"), "{legacy}: {err}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(&ledger).unwrap().lines().count(),
+        1,
+        "no legacy phase mark appended"
+    );
+
+    for raw in ["invariants", "dispatch", "invariants,dispatch"] {
+        let output = rig(
+            &project,
+            &[],
+            &[
+                "--cwd", project.to_str().unwrap(),
+                "mark", "build", "--task", "TASK-1",
+                "--skip", raw, "--note", "legacy skip",
+            ],
+            None,
+        );
+        assert_eq!(code_of(&output), 2, "{raw}: {}", stderr_of(&output));
+        assert!(
+            stderr_of(&output).contains("skip only plan-review, review"),
+            "{raw}: {}",
+            stderr_of(&output)
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(&ledger).unwrap().lines().count(),
+        1,
+        "no legacy skip mark appended"
+    );
+}
+
+#[test]
+fn legacy_ledger_resumes_at_build_or_commit() {
+    let cases: Vec<(&str, &str, u32, &str, &str)> = vec![
+        ("proceed", "build", 3, "verify", "allowed next: build"),
+        ("invariants", "build", 3, "review", "allowed next: build"),
+        ("dispatch", "build", 3, "verify", "allowed next: build"),
+        ("handoff", "commit", 6, "build", "allowed next: commit"),
+    ];
+    for (tail, target, step, wrong, needle) in cases {
+        let project = temp_dir(&format!("legacy-{tail}"));
+        write_task(&project, "TASK-1", VALID_TASK_PLAN);
+        let ledger = project.join(".rig").join("ledger.jsonl");
+        std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+        let original = format!(
+            "{{\"schema\":1,\"event\":\"mark\",\"ts\":\"2026-01-01T00:00:00Z\",\"phase\":\"plan\",\"task\":\"TASK-1\"}}\n{{\"schema\":1,\"event\":\"mark\",\"ts\":\"2026-01-02T00:00:00Z\",\"phase\":\"{tail}\",\"task\":\"TASK-1\"}}\n"
+        );
+        std::fs::write(&ledger, &original).unwrap();
+
+        let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "next", "--task", "TASK-1", "--json"], None);
+        assert_eq!(code_of(&output), 0, "{tail}: {}", stderr_of(&output));
+        let payload: serde_json::Value = serde_json::from_str(stdout_of(&output).trim()).expect("next json");
+        assert_eq!(payload["phase"], target, "{tail} next phase");
+        assert_eq!(payload["step"], step, "{tail} next step");
+
+        let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", wrong, "--task", "TASK-1"], None);
+        assert_eq!(code_of(&output), 2, "{tail}: {}", stderr_of(&output));
+        assert!(stderr_of(&output).contains(needle), "{tail}: {}", stderr_of(&output));
+        assert_eq!(
+            std::fs::read_to_string(&ledger).unwrap(),
+            original,
+            "{tail}: refused mark appended"
+        );
+
+        let output = rig(
+            &project,
+            &[],
+            &[
+                "--cwd", project.to_str().unwrap(),
+                "mark", target, "--task", "TASK-1",
+                "--skip", "review", "--note", "n",
+            ],
+            None,
+        );
+        assert_eq!(code_of(&output), 2, "{tail}: {}", stderr_of(&output));
+        assert!(
+            stderr_of(&output).contains("takes no --skip"),
+            "{tail}: {}",
+            stderr_of(&output)
+        );
+        assert!(stderr_of(&output).contains(needle), "{tail}: {}", stderr_of(&output));
+        assert_eq!(
+            std::fs::read_to_string(&ledger).unwrap(),
+            original,
+            "{tail}: skip-bearing resume mark appended"
+        );
+
+        let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "mark", target, "--task", "TASK-1"], None);
+        assert_eq!(code_of(&output), 0, "{tail}: {}", stderr_of(&output));
+        let bytes = std::fs::read(&ledger).unwrap();
+        assert!(bytes.starts_with(original.as_bytes()), "{tail}: original byte prefix changed");
+        assert_eq!(
+            std::fs::read_to_string(&ledger).unwrap().lines().count(),
+            3,
+            "{tail}: one line appended"
+        );
+    }
+}
+
+#[test]
+fn ledger_problems_fail_check_and_block_read_consumers() {
+    let project = temp_dir("ledger-problems");
+    write_task(&project, "TASK-1", VALID_TASK_PLAN);
+    let ledger = project.join(".rig").join("ledger.jsonl");
+    std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+    let bad = "{\"schema\":1,\"event\":\"mark\",\"ts\":\"2026-01-01T00:00:00Z\",\"phase\":\"review\",\"task\":\"TASK-1\",\"skipped\":[\"dispatch\",\"invariants\"]}\n";
+    std::fs::write(&ledger, bad).unwrap();
+
+    let output = rig(&project, &[], &["--cwd", project.to_str().unwrap(), "ledger", "check"], None);
+    assert_eq!(code_of(&output), 1, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    assert!(
+        stderr_of(&output).contains("skipped must list phases in chain order: invariants,dispatch"),
+        "stderr: {}",
+        stderr_of(&output)
+    );
+
+    for args in [
+        vec!["mark", "plan", "--task", "TASK-1"],
+        vec!["next", "--task", "TASK-1"],
+        vec!["graph", "--task", "TASK-1"],
+    ] {
+        let mut full = vec!["--cwd", project.to_str().unwrap()];
+        full.extend(args.iter().copied());
+        let output = rig(&project, &[], &full, None);
+        assert_eq!(code_of(&output), 2, "{args:?}: {}", stderr_of(&output));
+        assert_eq!(
+            std::fs::read_to_string(&ledger).unwrap(),
+            bad,
+            "{args:?}: ledger bytes changed"
+        );
+    }
 }
 
 #[test]

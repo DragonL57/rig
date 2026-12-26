@@ -14,14 +14,19 @@ use rig::harness;
 use asset_walk::collect_files_recursive;
 use write_file::write_file;
 
-const ROLES: &[&str] = &[
-    "docs-reviewer",
-    "fallback-runner",
-    "implementer",
-    "spec-reviewer",
-    "taste-reviewer",
-    "test-reviewer",
-    "uiux-reviewer",
+const ROLES: &[(&str, u32)] = &[
+    ("docs-reviewer", 30),
+    ("implementer", 60),
+    ("performance-reviewer", 40),
+    ("plan-critic", 40),
+    ("planner", 40),
+    ("review-coordinator", 40),
+    ("scout", 40),
+    ("security-reviewer", 40),
+    ("spec-reviewer", 30),
+    ("taste-reviewer", 30),
+    ("test-reviewer", 30),
+    ("uiux-reviewer", 40),
 ];
 
 const SKILLS: &[(&str, &[&str])] = &[
@@ -96,18 +101,74 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
     }
 }
 
+fn role_text(home: &Path, name: &str) -> String {
+    let path = home.join("agents").join(format!("{name}.md"));
+    assert!(path.is_file(), "missing role card: {}", path.display());
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("read role {}: {error}", path.display()))
+}
+
+fn front_matter_header(text: &str) -> &str {
+    let rest = text
+        .strip_prefix("---\n")
+        .unwrap_or_else(|| panic!("missing front matter"));
+    let end = rest
+        .find("\n---")
+        .unwrap_or_else(|| panic!("unterminated front matter"));
+    &rest[..end]
+}
+
+fn assert_single_line_description(name: &str, text: &str) {
+    let header = front_matter_header(text);
+    let mut descriptions = header
+        .lines()
+        .filter(|line| line.starts_with("description:"));
+    let description = descriptions
+        .next()
+        .unwrap_or_else(|| panic!("{name}: missing single-line description"));
+    assert!(
+        descriptions.next().is_none(),
+        "{name}: description must appear once"
+    );
+    assert!(
+        !description.trim_end().ends_with(": >-")
+            && !description.trim_end().ends_with(": >")
+            && !description.trim_end().ends_with(": |")
+            && !description.trim_end().ends_with(": |-"),
+        "{name}: description must not use a folded or literal block"
+    );
+    assert!(
+        header
+            .lines()
+            .all(|line| !line.starts_with(' ') && !line.starts_with('\t')),
+        "{name}: description must be single-line, without continuation lines"
+    );
+}
+
+fn assert_contains(text: &str, needle: &str, context: &str) {
+    assert!(text.contains(needle), "{context}: missing {needle:?}");
+}
+
 #[test]
 fn roles_are_present_versioned_and_load() {
     let home = harness::default_home();
     let agents_dir = home.join("agents");
 
-    let mut expected: Vec<String> = ROLES.iter().map(|name| format!("{name}.md")).collect();
+    let mut expected: Vec<String> = ROLES
+        .iter()
+        .map(|(name, _)| format!("{name}.md"))
+        .collect();
     expected.sort();
-    assert_eq!(entries(&agents_dir), expected, "agents/ must hold exactly the seven roles");
+    assert_eq!(
+        entries(&agents_dir),
+        expected,
+        "agents/ must hold exactly the twelve roles"
+    );
 
-    for name in ROLES {
+    for &(name, expected_turns) in ROLES {
         let path = agents_dir.join(format!("{name}.md"));
         let text = asset_checks::assert_asset_markdown(&path, &["{{RIG_HOME}}"]);
+        assert_single_line_description(name, &text);
         let (fields, _) = harness::parse_front_matter(&text)
             .unwrap_or_else(|error| panic!("{}: front matter: {error}", path.display()));
         assert_eq!(
@@ -115,24 +176,63 @@ fn roles_are_present_versioned_and_load() {
             Some("1"),
             "{name}: front matter version"
         );
-        for key in ["tools", "exclude_extensions", "thinking"] {
+        assert_eq!(
+            fields.len(),
+            3,
+            "{name}: only version, description, and max_turns are allowed"
+        );
+        for key in ["version", "description", "max_turns"] {
+            assert!(fields.contains_key(key), "{name}: missing front matter key {key:?}");
+        }
+        for key in [
+            "tools",
+            "exclude_extensions",
+            "thinking",
+            "model",
+            "allowed_subagents",
+        ] {
             assert!(
                 !fields.contains_key(key),
-                "{name}: pi-only front matter key {key:?} must be dropped"
+                "{name}: forbidden front matter key {key:?} must be omitted"
             );
         }
+        for token in [
+            "{{include:",
+            "{{AGENT_STATE}}",
+            ".rig/playbooks",
+            "pi/agents/",
+            "pi/skills/",
+        ] {
+            assert!(
+                !text.contains(token),
+                "{name}: pi or compiled-include token {token:?} must be absent"
+            );
+        }
+        assert_contains(&text, "{{RIG_HOME}}/contract.md", name);
+        assert_contains(&text, "{{RIG_HOME}}/playbooks/", name);
 
         let spec = harness::load_role(&home, name)
             .unwrap_or_else(|error| panic!("load role {name}: {error}"));
-        assert_eq!(spec.name, *name);
+        assert_eq!(spec.name, name.to_string());
         assert!(
             !spec.description.trim().is_empty(),
             "{name}: description must be non-empty"
         );
+        assert!(
+            spec.max_turns_explicit,
+            "{name}: max_turns must be explicit"
+        );
         assert!(spec.max_turns > 0, "{name}: max_turns must be positive");
-        if let Some(model) = &spec.model {
-            assert!(!model.trim().is_empty(), "{name}: pinned model must be non-empty");
-        }
+        assert_eq!(
+            spec.max_turns, expected_turns,
+            "{name}: max_turns budget changed"
+        );
+        assert!(spec.model.is_none(), "{name}: model must be omitted");
+        assert_eq!(
+            spec.allowed_subagents,
+            harness::AllowedSubagents::None,
+            "{name}: allowed_subagents must be omitted (none)"
+        );
         assert!(
             !spec.body.contains("{{RIG_HOME}}"),
             "{name}: rendered body still contains the RIG_HOME token"
@@ -140,19 +240,6 @@ fn roles_are_present_versioned_and_load() {
         assert!(
             !spec.body.contains("{{"),
             "{name}: rendered body still contains a template token"
-        );
-    }
-
-    for name in ROLES {
-        let spec = harness::load_role(&home, name).expect("load shipped role");
-        assert_eq!(
-            spec.allowed_subagents,
-            harness::AllowedSubagents::None,
-            "{name}: shipped roles keep allowed_subagents unset (none)"
-        );
-        assert!(
-            spec.max_turns_explicit,
-            "{name}: shipped roles keep an explicit max_turns"
         );
         assert!(
             !spec.body.contains("one bash tool"),
@@ -170,6 +257,170 @@ fn roles_are_present_versioned_and_load() {
     assert!(
         implementer.body.contains(&playbooks_path),
         "implementer body must name the playbooks path {playbooks_path}"
+    );
+}
+
+#[test]
+fn spec_owns_s1_through_s6_and_specialists_own_s7_and_s8() {
+    let home = harness::default_home();
+    let spec = role_text(&home, "spec-reviewer");
+    for check in ["S1", "S2", "S3", "S4", "S5", "S6"] {
+        assert_contains(&spec, &format!("**{check}**"), "spec-reviewer");
+    }
+    for check in ["S7", "S8"] {
+        assert!(
+            !spec.contains(check),
+            "spec-reviewer must not own or retain {check}"
+        );
+    }
+
+    let security = role_text(&home, "security-reviewer");
+    assert_contains(&security, "**S7**", "security-reviewer");
+    assert!(!security.contains("**S8**"), "security-reviewer must not own S8");
+    let performance = role_text(&home, "performance-reviewer");
+    assert_contains(&performance, "**S8**", "performance-reviewer");
+    assert_contains(&performance, "unmeasured claims", "performance-reviewer");
+    assert_contains(&performance, "Reject unmeasured claims", "performance-reviewer");
+    assert!(
+        !performance.contains("**S7**"),
+        "performance-reviewer must not own S7"
+    );
+}
+
+#[test]
+fn implementer_card_requires_build_handoff_test_first_and_resume() {
+    let home = harness::default_home();
+    let implementer = role_text(&home, "implementer");
+    for needle in [
+        "Work from the build handoff in the brief and the reviewed plan.",
+        "When the orchestrator resumes your session for a must-fix",
+        "Work test-first: write the failing test for the behavior before the implementation",
+    ] {
+        assert_contains(&implementer, needle, "implementer");
+    }
+}
+
+#[test]
+fn taste_card_attributes_rules_to_contract_not_agents() {
+    let home = harness::default_home();
+    let taste = role_text(&home, "taste-reviewer");
+    for needle in [
+        "`contract.md` comment rule",
+        "`contract.md` rules no tool enforces",
+        "the `contract.md` rule",
+    ] {
+        assert_contains(&taste, needle, "taste-reviewer contract.md attribution");
+    }
+    for needle in [
+        "`AGENTS.md` comment rule",
+        "`AGENTS.md` rules no tool enforces",
+        "the `AGENTS.md` rule",
+    ] {
+        assert!(
+            !taste.contains(needle),
+            "taste-reviewer retains former AGENTS.md rule-home needle {needle:?}"
+        );
+    }
+    assert_contains(
+        &taste,
+        "read any `AGENTS.md` in the repository root",
+        "taste-reviewer legitimate repository-root read",
+    );
+}
+
+#[test]
+fn planning_cards_return_the_required_schemas() {
+    let home = harness::default_home();
+    let scout = role_text(&home, "scout");
+    for needle in ["`area`", "`facts`", "`risks`", "`open`", "`ref`", "`fact`", "Stay read-only"] {
+        assert_contains(&scout, needle, "scout schema");
+    }
+
+    let planner = role_text(&home, "planner");
+    for needle in [
+        "`unit`",
+        "`steps`",
+        "`files`",
+        "`checks`",
+        "`risks`",
+        "`decisions`",
+        "`plan_markdown`",
+        "`card`",
+        "`open_decisions`",
+        "You do not edit files, approve a plan",
+    ] {
+        assert_contains(&planner, needle, "planner schema");
+    }
+
+    let critic = role_text(&home, "plan-critic");
+    for needle in [
+        "`lens`",
+        "`must_fix`",
+        "`minor`",
+        "`claim`",
+        "`evidence`",
+        "`fix`",
+        "at most five",
+        "one lens",
+    ] {
+        assert_contains(&critic, needle, "plan-critic schema");
+    }
+}
+
+#[test]
+fn coordinator_consolidates_without_a_verdict() {
+    let home = harness::default_home();
+    let coordinator = role_text(&home, "review-coordinator");
+    for needle in [
+        "consolidate",
+        "Remove duplicates",
+        "conflict",
+        "coverage",
+        "Do not return a verdict",
+        "orchestrator computes the verdict",
+        "both reports' positions quoted",
+        "the orchestrator resolves it",
+    ] {
+        assert_contains(&coordinator, needle, "review-coordinator");
+    }
+}
+
+#[test]
+fn grilling_routes_fact_finding_to_a_read_only_scout() {
+    let home = harness::default_home();
+    let path = home.join("skills").join("grilling").join("SKILL.md");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+    for needle in [
+        "read-only `scout`",
+        "native `Agent`",
+        "`subagent_type: scout`",
+        "fresh full-brief `rig role scout",
+    ] {
+        assert_contains(&text, needle, "grilling scout routing");
+    }
+}
+
+#[test]
+fn role_and_skill_assets_exclude_fallback_runner() {
+    let home = harness::default_home();
+    for dir in [home.join("agents"), home.join("skills")] {
+        let mut paths = Vec::new();
+        collect_files_recursive(&dir, &mut paths);
+        assert!(!paths.is_empty(), "asset directory {} must not be empty", dir.display());
+        for path in paths {
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+            assert!(
+                !text.contains("fallback-runner"),
+                "{}: fallback-runner token must be absent",
+                path.display()
+            );
+        }
+    }
+    assert!(
+        !home.join("agents").join("fallback-runner.md").exists(),
+        "fallback-runner.md must be deleted"
     );
 }
 

@@ -461,7 +461,8 @@ impl SubagentManager {
             .or_else(|| spec.request.model.clone())
             .unwrap_or_else(|| spec.parent_model.clone());
         let max_turns = if role.max_turns_explicit {
-            role.max_turns
+            // An explicit card ceiling is owner-controlled: a request lowers it, never raises it.
+            spec.request.max_turns.unwrap_or(role.max_turns).min(role.max_turns)
         } else {
             spec.request.max_turns.unwrap_or(role.max_turns)
         };

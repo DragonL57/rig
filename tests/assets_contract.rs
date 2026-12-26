@@ -156,3 +156,415 @@ fn contract_carries_load_bearing_mechanics() {
         assert!(contract.contains(needle), "contract must carry {needle:?}");
     }
 }
+
+fn read_asset(home: &Path, relative: &str) -> String {
+    let path = home.join(relative);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
+}
+
+// Role-file counts belong to unit A; this list pins only the inventory text in C-owned assets.
+const TWELVE_ROLES: &[&str] = &[
+    "implementer",
+    "scout",
+    "planner",
+    "plan-critic",
+    "review-coordinator",
+    "spec-reviewer",
+    "taste-reviewer",
+    "test-reviewer",
+    "docs-reviewer",
+    "uiux-reviewer",
+    "security-reviewer",
+    "performance-reviewer",
+];
+
+#[test]
+fn run_graph_documents_six_stages_two_skips_and_legacy_reads() {
+    let home = rig::harness::default_home();
+    let contract = read_asset(&home, "contract.md");
+    let workflow = read_asset(&home, "playbooks/workflow.md");
+    let harness_notes = read_asset(&home, "HARNESS.md");
+
+    assert!(
+        contract.contains("six nodes in fixed order: `plan` -> `plan-review` -> `build` -> `review` -> `verify` -> `commit`"),
+        "contract.md must name the six-stage chain"
+    );
+    assert!(!contract.contains("nine nodes"), "contract.md must drop the nine-node chain");
+    // Step titles mirror the runtime PHASE_TITLES in src/workflow.rs.
+    for title in [
+        "1. **Write the plan.**",
+        "2. **Review the plan.**",
+        "3. **Build units with tests first.**",
+        "4. **Review.**",
+        "5. **Verify and stop.**",
+        "6. **Hand off and commit once.**",
+    ] {
+        assert!(workflow.contains(title), "workflow.md must carry the stage title {title:?}");
+    }
+    for retired in [
+        "**Resolve blockers and proceed.**",
+        "**Write the invariants as failing tests**",
+        "**Hand off to the implementer**",
+        "**Hand off the session state**",
+        "**Learn and commit once.**",
+    ] {
+        assert!(!workflow.contains(retired), "workflow.md must drop the retired step title {retired:?}");
+    }
+
+    assert!(
+        contract.contains("(`plan-review` to `plan`, `review` to `build`, `verify` to `plan` or `build`)"),
+        "contract.md must name the fail returns"
+    );
+    assert!(
+        workflow.contains("a must-fix verdict returns to step 3 and resumes the unit's implementer session"),
+        "workflow.md must route a review must-fix back to build"
+    );
+    assert!(
+        workflow.contains("returns to step 1 on a plan defect or step 3 on a build defect"),
+        "workflow.md must name the verify branches"
+    );
+
+    assert!(
+        contract.contains("`plan` -> `build` over `plan-review` and `build` -> `verify` over `review`"),
+        "contract.md must name the two single skip moves"
+    );
+    assert!(
+        workflow.contains("`plan` -> `build` with `--skip plan-review` and `build` -> `verify` with `--skip review`"),
+        "workflow.md must name the two single skip moves"
+    );
+    for (label, text) in [("contract.md", &contract), ("workflow.md", &workflow)] {
+        assert!(
+            text.contains("multi-phase skip lists are stored-legacy compatibility only"),
+            "{label} must limit multi-phase skip lists to stored-legacy compatibility"
+        );
+    }
+    assert!(
+        workflow.contains("record `build` with `--skip plan-review`"),
+        "workflow.md must record the exemption skip on the build mark"
+    );
+    assert!(
+        workflow.contains("record `verify` with `--skip review`"),
+        "workflow.md must record the exemption skip on the verify mark"
+    );
+
+    assert!(
+        contract.contains("Stored legacy marks (`proceed`, `invariants`, `dispatch`, `handoff`) stay readable"),
+        "contract.md must keep stored legacy marks readable"
+    );
+    assert!(
+        contract.contains("resumes at `build` (`proceed`, `invariants`, `dispatch`) or `commit` (`handoff`), with no `--skip`"),
+        "contract.md must name the legacy resume targets"
+    );
+    assert!(
+        workflow.contains("`proceed`, `invariants`, or `dispatch` to `build`, and `handoff` to `commit`, with no `--skip`"),
+        "workflow.md must name the legacy resume targets"
+    );
+    assert!(
+        workflow.contains("rejects a legacy phase on a new mark"),
+        "workflow.md must reject legacy phases on new marks"
+    );
+
+    for (label, text) in [("contract.md", &contract), ("workflow.md", &workflow), ("HARNESS.md", &harness_notes)] {
+        for retired in ["rig mark proceed", "rig mark invariants", "rig mark dispatch", "rig mark handoff"] {
+            assert!(!text.contains(retired), "{label} must not carry the retired command line {retired:?}");
+        }
+    }
+}
+
+#[test]
+fn role_inventory_documents_twelve_roles_and_bounded_overrides() {
+    let home = rig::harness::default_home();
+    let contract = read_asset(&home, "contract.md");
+    let workflow = read_asset(&home, "playbooks/workflow.md");
+    let harness_notes = read_asset(&home, "HARNESS.md");
+
+    for name in TWELVE_ROLES {
+        let needle = format!("`{name}`");
+        for (label, text) in [("contract.md", &contract), ("workflow.md", &workflow), ("HARNESS.md", &harness_notes)] {
+            assert!(text.contains(&needle), "{label} must name the role {needle}");
+        }
+    }
+    let ownership = "`spec-reviewer` owns S1-S6, `security-reviewer` owns S7, and `performance-reviewer` owns S8";
+    assert!(contract.contains(ownership), "contract.md must assign S1-S6, S7, and S8");
+    assert!(workflow.contains(ownership), "workflow.md must assign S1-S6, S7, and S8");
+
+    for (label, text) in [("contract.md", &contract), ("workflow.md", &workflow), ("HARNESS.md", &harness_notes)] {
+        assert!(!text.contains("fallback-runner"), "{label} must not name a fallback-runner role");
+    }
+    let fallback = "launch the same role again with an explicit different `model` override";
+    assert!(contract.contains(fallback), "contract.md must name the same-role explicit-different-model fallback");
+    assert!(workflow.contains(fallback), "workflow.md must name the same-role explicit-different-model fallback");
+    const SAME_ROLE_FALLBACK: &str = "When a role cannot launch or complete, launch the same role again with an explicit different `model` override when the role is model-less; a native `Agent` call keeps role-pin precedence, so a pinned-model role uses a fresh `rig role --model <model>` whose CLI override wins over the card model; report the substitution as a defect in the run's report; no separate fallback role exists.";
+    assert!(contract.contains(SAME_ROLE_FALLBACK), "contract.md must carry the qualified same-role fallback byte-identically");
+    assert!(workflow.contains(SAME_ROLE_FALLBACK), "workflow.md must carry the qualified same-role fallback byte-identically");
+    for (label, text) in [("contract.md", &contract), ("workflow.md", &workflow)] {
+        assert!(!text.contains("with an explicit `model` override when the role is model-less"), "{label} must not keep the fallback wording that lacks a different model");
+    }
+
+    assert!(
+        contract.contains("role card's `model:`, then the request's `model`, then the parent model"),
+        "contract.md must state the model resolution order"
+    );
+    assert!(
+        contract.contains("lower-only clamp `request.unwrap_or(role_ceiling).min(role_ceiling)`"),
+        "contract.md must state the native lower-only clamp"
+    );
+    assert!(
+        contract.contains("without an explicit ceiling keeps its existing request/default raise path"),
+        "contract.md must state the non-explicit raise path"
+    );
+    assert!(
+        workflow.contains("then the request's `model`, then the parent model"),
+        "workflow.md must state the request/parent model order"
+    );
+    assert!(
+        workflow.contains("`rig role --model` wins over the card model"),
+        "workflow.md must state the rig role CLI model precedence"
+    );
+    assert!(
+        !workflow.contains("Each specialist runs the model in its agent definition's `model:` front matter"),
+        "workflow.md must drop the stale model-default sentence"
+    );
+    for (label, text) in [("contract.md", &contract), ("workflow.md", &workflow)] {
+        assert!(text.contains("unclamped CLI override"), "{label} must state the unclamped rig role CLI override");
+        assert!(text.contains("wins over the card value"), "{label} must state the CLI override wins over the card value");
+        assert!(text.contains("owner card-ceiling edit"), "{label} must route an above-ceiling increase through an owner card-ceiling edit");
+    }
+    const CEILING_SENTENCE: &str = "A native `Agent` call clamps an above-ceiling `max_turns` request to an explicit role ceiling, and only an increase above an explicit ceiling requires an owner card-ceiling edit reported with the run's report; a role without an explicit ceiling keeps its existing request/default raise path.";
+    assert!(contract.contains(CEILING_SENTENCE), "contract.md must carry the scoped ceiling sentence byte-identically");
+    assert!(workflow.contains(CEILING_SENTENCE), "workflow.md must carry the scoped ceiling sentence byte-identically");
+    for (label, text) in [("contract.md", &contract), ("workflow.md", &workflow)] {
+        assert!(!text.contains("a real increase requires an owner card-ceiling edit"), "{label} must drop the unscoped increase wording");
+    }
+    assert!(
+        !contract.contains("overrides are bounded by the role card"),
+        "contract.md must drop the blanket bounded-override wording"
+    );
+    assert!(
+        !contract.contains("no launch-call increase remains"),
+        "contract.md must drop the no-launch-call-increase wording"
+    );
+    assert!(
+        !contract.contains("Raise a reviewer's turn budget"),
+        "contract.md must drop the old raise-a-budget clause"
+    );
+
+    for (label, text) in [("contract.md", &contract), ("workflow.md", &workflow)] {
+        assert!(text.contains("only after its check passes"), "{label} must gate reviewers on a passing check");
+        assert!(text.contains("coverage, and user decisions only"), "{label} must include user decisions in coordinator consolidation");
+        assert!(text.contains("returns no verdict"), "{label} must give the review-coordinator no verdict");
+        assert!(!text.contains("`spec-reviewer` on the security checklist"), "{label} must not route the security checklist to spec-reviewer");
+    }
+    assert_eq!(
+        contract.matches("`security-reviewer` on the security checklist").count(),
+        2,
+        "contract.md must route both security-checklist mentions to security-reviewer"
+    );
+    assert_eq!(
+        workflow.matches("`security-reviewer` on the security checklist").count(),
+        1,
+        "workflow.md must route its security-checklist mention to security-reviewer"
+    );
+    assert!(
+        contract.contains("direct native `Agent` calls or background `rig role` shell jobs"),
+        "contract.md must keep both fan-out paths"
+    );
+    assert!(
+        !contract.contains("direct native `Agent` calls only"),
+        "contract.md must drop the native-only fan-out wording"
+    );
+}
+
+#[test]
+fn workflow_documents_readiness_card_check_brief_and_native_waves() {
+    let home = rig::harness::default_home();
+    let workflow_path = home.join("playbooks").join("workflow.md");
+    assert_asset_markdown(&workflow_path, CONTRACT_TOKENS);
+    let workflow = read_asset(&home, "playbooks/workflow.md");
+
+    assert!(
+        workflow.contains("plan-readiness card of at most 12 lines"),
+        "workflow.md must cap the plan-readiness card at 12 lines"
+    );
+    let anchor = workflow.find("plan-readiness card").expect("readiness card spec");
+    let block_start = workflow[anchor..]
+        .find("```text")
+        .map(|offset| anchor + offset)
+        .expect("fenced readiness card block");
+    let after_open = block_start + "```text".len();
+    let block_end = workflow[after_open..]
+        .find("```")
+        .map(|offset| after_open + offset)
+        .expect("readiness card block close");
+    let block = &workflow[block_start..block_end];
+    let field_lines = block.lines().filter(|line| !line.starts_with("```")).count();
+    assert!(
+        field_lines <= 12,
+        "readiness card must stay within the 12-line cap, found {field_lines} field lines"
+    );
+    let mut cursor = 0;
+    for field in [
+        "Goal: <one sentence>",
+        "Scope: <what the change does>",
+        "Requirements: <acceptance criterion id and requirement>",
+        "Files: <each owned path: the change>",
+        "Units and waits: <unit IDs, waits, and the Fan-out line>",
+        "Routed playbooks: <playbook paths and skills>",
+        "Defaults: <open decision and chosen default>",
+        "Out of scope: <non-goals>",
+        "Risks: <unverified assumptions and known limits>",
+        "Checks: <done-when and routed check commands>",
+    ] {
+        let found = block[cursor..]
+            .find(field)
+            .unwrap_or_else(|| panic!("readiness card missing field {field:?} in order"));
+        cursor += found + field.len();
+    }
+
+    assert!(
+        workflow.contains("plan-readiness card and a `Check:` line naming the `rig check-plan` gate result"),
+        "workflow.md must carry the Check brief text"
+    );
+    assert!(
+        workflow.contains("gate skipped: no backlog/"),
+        "workflow.md must name the skipped-gate Check value"
+    );
+    assert!(
+        workflow.contains("`max_turns` on the native `Agent` call or `--max-turns <n>` on `rig role`"),
+        "workflow.md step 2 must name both path-specific budget flags"
+    );
+    assert!(
+        workflow.contains("path-specific ceiling rule"),
+        "workflow.md step 2 must reference the path-specific ceiling rule"
+    );
+
+    assert!(
+        workflow.contains("direct native `Agent` calls in one response"),
+        "workflow.md must fan out with direct native Agent calls"
+    );
+    assert_eq!(
+        workflow.matches("or background `rig role` shell jobs").count(),
+        2,
+        "workflow.md must keep both fan-out paths in the sweep and build waves"
+    );
+    assert!(
+        !workflow.contains("Run the waves as direct native calls:"),
+        "workflow.md must drop the native-only build-wave wording"
+    );
+    assert!(workflow.contains("name 2 to 4 areas"), "workflow.md must use the name verb for areas");
+    assert!(!workflow.contains("compute 2 to 4 areas"), "workflow.md must drop the compute placeholder verb");
+    assert!(workflow.contains("one read-only `scout` per area"), "workflow.md must name the scout wave");
+    assert!(workflow.contains("one `plan-critic` per lens"), "workflow.md must name the plan-critic wave");
+    assert!(
+        workflow.contains("No saved workflow or script orchestrates"),
+        "workflow.md must exclude saved-workflow orchestration"
+    );
+    assert!(
+        workflow.contains("spawn every ready unit's `implementer` in one message"),
+        "workflow.md must name the implementer wave"
+    );
+
+    assert!(
+        workflow.contains("resume the unit's implementer session with the accepted finding"),
+        "workflow.md must resume the implementer session for a must-fix"
+    );
+    assert!(
+        workflow.contains("resume the raising reviewer's session for the correction check with only the delta"),
+        "workflow.md must resume the raising reviewer for the correction check"
+    );
+    assert!(
+        workflow.contains("re-brief a fresh agent only when resume cannot run"),
+        "workflow.md must make resume the first correction path"
+    );
+
+    for mark in [
+        "`rig mark plan --task <TASK-id>`",
+        "`rig mark plan-review --task <TASK-id>`",
+        "`rig mark build --task <TASK-id>`",
+        "`rig mark review --task <TASK-id>`",
+        "`rig mark verify --task <TASK-id>`",
+        "`rig mark commit --task <TASK-id>`",
+    ] {
+        assert!(workflow.contains(mark), "workflow.md must carry the stage mark command {mark}");
+    }
+
+    assert!(
+        workflow.contains("read in place from `{{RIG_HOME}}`"),
+        "workflow.md must keep the read-in-place rule"
+    );
+    assert!(workflow.contains("no remote sync"), "workflow.md must keep the no-sync rule");
+}
+
+#[test]
+fn harness_notes_document_the_live_asset_owner_read_window() {
+    let home = rig::harness::default_home();
+    let contract = read_asset(&home, "contract.md");
+    let harness_notes = read_asset(&home, "HARNESS.md");
+
+    assert!(
+        harness_notes.contains("waits for the owner's own read of the exact diff"),
+        "HARNESS.md must require the owner read of the exact diff"
+    );
+    assert!(
+        harness_notes.contains("before any product session relies on the edited asset"),
+        "HARNESS.md must gate live-asset reliance on the owner read"
+    );
+    assert!(
+        contract.contains("waits for the owner's own read of the exact diff"),
+        "contract.md must require the owner read of the exact diff"
+    );
+    assert!(
+        contract.contains("relies on the edited asset until that read"),
+        "contract.md must gate live-asset reliance on the owner read"
+    );
+
+    assert!(
+        harness_notes.contains("direct native `Agent` fan-out"),
+        "HARNESS.md must name the native orchestration"
+    );
+    assert!(
+        harness_notes.contains("direct native `Agent` fan-out in one message or background `rig role` shell jobs"),
+        "HARNESS.md must keep both fan-out paths"
+    );
+    assert!(
+        harness_notes.contains("Harness-home assets are read in place when a product session uses them"),
+        "HARNESS.md must scope liveness to harness-home assets"
+    );
+    assert!(
+        !harness_notes.contains("These assets are live: every `rig run`"),
+        "HARNESS.md must drop the blanket liveness claim"
+    );
+    assert!(
+        contract.contains("no product session (including interactive rig) relies on the edited asset until that read"),
+        "contract.md must gate every product session on the owner read"
+    );
+    assert!(
+        !contract.contains("no `rig run` or `rig role` session relies on the edited asset"),
+        "contract.md must drop the rig-run/rig-role-only reliance scope"
+    );
+    assert!(
+        harness_notes.contains("no separate fallback role"),
+        "HARNESS.md must exclude a separate fallback role"
+    );
+    assert!(
+        harness_notes.contains("tool-layer enforcement of read-only reviewer roles"),
+        "HARNESS.md must keep disclaiming tool-layer read-only enforcement"
+    );
+    for path in [
+        "harness/contract.md",
+        "harness/HARNESS.md",
+        "harness/agents/",
+        "harness/playbooks/",
+        "harness/skills/",
+        "harness/templates/task.md",
+        "src/cli.rs",
+        "src/roles.rs",
+        "docs/design.md",
+        "docs/harness-engineering.md",
+    ] {
+        assert!(
+            harness_notes.contains(&format!("`{path}`")),
+            "HARNESS.md sensitive-path list must keep {path}"
+        );
+    }
+}

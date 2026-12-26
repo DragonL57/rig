@@ -26,7 +26,7 @@ All statements here describe the code in `src/` at this commit. [harness-enginee
 | `src/roles.rs` | E | Wires `Config`, `ModelConfig`, `EnvConfig`, `TrajectoryWriter`, `AgentConfig`, `OpenAiModel`, `LocalEnvironment`, `Agent`, and `SubagentManager` for `run_main` and `run_role`; production `RoleLauncher` builds child agents; creates run directories; writes `result.json`; owns `Session` (`open`, `run_turn`, `reset`, `trajectory_path`, `close`) for interactive sessions. |
 | `src/cli.rs` | E | Clap `Cli` definition with an optional subcommand, per-subcommand help and an `after_help` line naming bare-`rig` behavior, `RunOptions` flattening, subcommand dispatch, bare `rig` terminal and piped stdin behavior, `chat` dispatch, command-result printing, and exit codes. |
 | `src/interactive.rs` | E | Session loop: prints the session banner, reads lines, prints `rig> ` and `working...` per turn in terminal mode while piped mode suppresses the prompt and per-turn start line, handles `/help`, `/clear`, `/exit`, `/quit`, and EOF, runs one session turn per line, and prints per-turn status, submission, steps, session cost, and trajectory path. |
-| `harness/` | H, I, J | Contract, `HARNESS.md`, task template, 18 playbooks, 7 role definitions, 5 skills; `version: 1` front matter on each markdown asset. |
+| `harness/` | H, I, J | Contract, `HARNESS.md`, task template, 18 playbooks, 12 role definitions, 5 skills; `version: 1` front matter on each markdown asset. |
 | `docs/`, `README.md`, `AGENTS.md`, `CHANGELOG.md` | G | Harness-engineering sources, this design, knowledge reference, orientation, agent entry, and change log. |
 
 ## Module owners and dependency direction
@@ -209,70 +209,52 @@ Observation formatting and environment details:
 
 ## Workflow run graph
 
-Phases and their fixed metadata from `src/workflow.rs`:
+The six current phases and their fixed metadata from `src/workflow.rs` (`LINEAR_PHASES`, `PHASE_TITLES`):
 
-| Step | Phase | Title | Skippable | Status phase | Owning fail returns |
+| Step | Phase | Title | Skippable on new marks | Status phase | Owning fail returns |
 |---:|---|---|---|---|---|
 | 1 | `plan` | Write the plan | no | no | none |
 | 2 | `plan-review` | Review the plan | yes | yes | `plan` |
-| 3 | `proceed` | Resolve blockers and proceed | no | no | none |
-| 4 | `invariants` | Write the invariants as failing tests | yes | no | none |
-| 5 | `dispatch` | Hand off to the implementer | yes | no | none |
-| 6 | `review` | Review | yes | yes | `dispatch` |
-| 7 | `verify` | Verify and stop | no | yes | `plan`, `invariants`, `dispatch` |
-| 8 | `handoff` | Hand off the session state | no | no | none |
-| 9 | `commit` | Learn and commit once | no | no | none |
-| - | `stop` | Stop condition | no | no | none |
+| 3 | `build` | Build units with tests first | no | no | none |
+| 4 | `review` | Review | yes | yes | `build` |
+| 5 | `verify` | Verify and stop | no | yes | `plan`, `build` |
+| 6 | `commit` | Hand off and commit once | no | no | none |
+
+`stop` is a control phase outside these six table rows and outside the six graph nodes. The normal chain is `plan` -> `plan-review` -> `build` -> `review` -> `verify` -> `commit`.
 
 ```mermaid
-stateDiagram-v2
-  [*] --> plan
-  state "plan" as plan
-  state "plan-review" as plan_review
-  state "proceed" as proceed
-  state "invariants" as invariants
-  state "dispatch" as dispatch
-  state "review" as review
-  state "verify" as verify
-  state "handoff" as handoff
-  state "commit" as commit
-  state "done" as done
-  state "stop" as stop
-  note right of stop : legal from any active phase except commit
+flowchart LR
+  plan["plan: Write the plan"]
+  plan_review["plan-review: Review the plan"]
+  build["build: Build units with tests first"]
+  review["review: Review"]
+  verify["verify: Verify and stop"]
+  commit["commit: Hand off and commit once"]
   plan --> plan_review
-  plan --> proceed : skip plan-review with skip and note
-  plan_review --> proceed
-  plan_review --> plan : status fail
-  plan_review --> stop : second plan-review fail reported by next
-  proceed --> invariants
-  proceed --> review : skip invariants and dispatch with note
-  proceed --> verify : skip three phases with note
-  invariants --> dispatch
-  invariants --> review : skip dispatch with note
-  dispatch --> review
-  dispatch --> verify : skip review with note
+  plan_review --> build
+  build --> review
   review --> verify
-  review --> dispatch : status fail
-  review --> stop : second review fail reported by next
-  verify --> handoff
-  verify --> plan : status fail, plan defect
-  verify --> invariants : status fail, invariant defect
-  verify --> dispatch : status fail, implementer defect
-  handoff --> commit
-  commit --> done
+  verify --> commit
+  classDef reached fill:#d7f5d7,stroke:#2e7d32
 ```
+
+The diagram matches `graph_mermaid`: six nodes and five linear edges in a `flowchart LR`; fail returns, skips, and `stop` are transition rules below, not extra graph nodes. `graph_payload` emits `{task, nodes, edges, mermaid}` with the same six nodes and five edges. `reached` and `status` compare stored phase strings by exact equality with no legacy aliasing, so a legacy-only history leaves every current node `reached=false` and `status=null` and emits no reached class (only the `classDef` line names `reached`). There are no stored-mark history nodes, no `marks` JSON field, and no plan-unit graph output.
 
 Transition rules in `validate_mark` and `mark_at`:
 
 - A mark has `phase`, `task` matching `TASK-<digits>`, optional `status` in `ok` or `fail`, optional `note` up to 4,096 characters, and optional `skip` listing phases. `status` is accepted only on `plan-review`, `review`, and `verify`.
-- The first mark anywhere in the chain: `plan` and `stop` need no note; any other first phase requires a non-empty `--note` naming the recorded phase chain. `--skip` is rejected on a first mark.
-- `stop` is legal from any active phase except after `commit` or as a second consecutive stop; `--skip` is rejected on `stop`. The diagram draws the two common stop edges; every other active phase can also stop.
-- A direct next linear phase takes no `--skip` and needs no note. Jumping to a later phase is allowed only by skipping the consecutive skippable phases before it, listed in chain order, distinct, with a non-empty `--note`. The record stores that list in `skipped`.
-- The skip ban: `--skip` is rejected from a stopped state, on a first mark, while any `plan-review`, `review`, or `verify` fail mark is unresolved, and after a fail return from an owning status phase.
-- A `fail` mark on a status phase moves to one of its owning returns on the next mark. A non-fail status mark advances normally. `verify` fail leaves `next` on `verify` with `failed: true` and branches `step 1 plan defect`, `step 4 invariant defect`, and `step 5 implementer defect`.
-- Two total `plan-review` fail marks or two total `review` fail marks make `next_state` return `state: "stopped"` with reason `plan-review must-fix cap reached` or `review must-fix cap reached`. The count is all fail marks of that phase in the task history.
-- Trailing `stop` marks are ignored when computing the base state. While a trailing stop exists and the base state is not `done` or `stopped`, `next_state` returns `state: "stopped"`, reason `stop condition reached`, with the last stop mark's note. A later normal mark resumes the chain from the base phase.
-- A rejected mark makes `mark` return `RigError::Workflow`, which prints `rig: workflow: ...` with the allowed next move and exits 2 without appending.
+- The first mark anywhere in the chain: `plan` and `stop` need no note; any other first phase, including `commit`, requires a non-empty `--note` naming the recorded phase chain. `--skip` is rejected on a first mark.
+- `stop` is legal from any active phase except after `commit` or as a second consecutive stop; `--skip` is rejected on `stop` and from a stopped state.
+- A direct next linear phase takes no `--skip` and needs no note. New marks allow only two single-phase skips, each with a non-empty `--note`: `plan` -> `build` with `--skip plan-review`, and `build` -> `verify` with `--skip review`. The record stores the skipped phase in `skipped`; new multi-phase skip lists are rejected.
+- The skip ban: `--skip` is rejected from a stopped state, on a first mark, while any `plan-review`, `review`, or `verify` fail mark is unresolved, and after a fail return from an owning status phase. A fail return is unresolved from a `fail` mark until that same phase records without `fail`.
+- A `fail` mark on a status phase moves to one of its owning returns on the next mark: `plan-review` -> `plan`, `review` -> `build`, and `verify` -> `plan` or `build`. A non-fail status mark advances normally. `verify` fail leaves `next` on `verify` with `failed: true` and branches exactly `step 1 plan defect` and `step 3 build defect`; after the fix the run reaches `verify` again through `review`.
+- When the latest mark is a failed `plan-review` or `review` and that phase has at least two fail marks, `next_state` returns `state: "stopped"` with reason `plan-review must-fix cap reached` or `review must-fix cap reached`. The count is all fail marks of that phase in the task history.
+- Trailing `stop` marks are ignored when computing the base state. While a trailing stop exists and the base state is not `done` or `stopped`, `next_state` returns `state: "stopped"`, reason `stop condition reached`, with the last stop mark's note. A later normal mark resumes the chain from the base phase, and a stop after a fail cap keeps the cap's stopped payload and adds the stop note.
+- A rejected mark makes `mark` return `RigError::Workflow`, which prints `rig: workflow: ...` with the allowed next move and exits 2 without appending. New marks accept only the six current phases plus `stop`.
+
+### Legacy compatibility
+
+Stored schema-1 records remain readable for the eleven `LEDGER_PHASES` strings: the six current phases, the four legacy phases `proceed`, `invariants`, `dispatch`, `handoff`, and `stop`. New marks reject the four legacy phases with `unknown phase '<name>'; use one of: plan, plan-review, build, review, verify, commit, stop`. Stored legacy skip lists may name `plan-review`, `review`, `invariants`, and `dispatch` in legacy chain order, where `LEGACY_CHAIN` is `plan`, `plan-review`, `proceed`, `invariants`, `dispatch`, `review`, `verify`, `handoff`, `commit`; new multi-phase or legacy skip lists are rejected. Legacy tails resume without skip through `legacy_next`, wired into `advance_choices`, `validate_advance`, and `base_next_state`: `proceed`, `invariants`, or `dispatch` to `build`, and `handoff` to `commit`. There is no history migration and no graph aliasing from legacy phases to current nodes.
 
 Ledger locking: `mark_at` creates the ledger parent directory, opens the file read, append, create, calls `flock(LOCK_EX)` on its descriptor, reads from offset 0, validates every existing line, filters to the task, validates the new mark, and appends one JSON line with a trailing newline. Concurrent marks serialize on the lock and validate against the current tail.
 
@@ -348,13 +330,13 @@ flowchart LR
 
 ### Detailed store records
 
-**Ledger record (`MarkRecord`, schema 1).** Fields: `schema` (number `1`), `event` (`"mark"`), `ts` (UTC ISO-8601/RFC 3339 string), `phase` (one of the ten phases), `task` (`TASK-N`), optional `status` (`ok` or `fail`), optional `note` (string, at most 4,096 characters), optional `skipped` (ordered, distinct, non-empty list of skippable phases). A `unit` string field is accepted by the reader's known-key list; `MarkRecord` does not carry it. Unknown fields, wrong types, unknown phase or status, non-`TASK-N` task, unparsable timestamp, and invalid `skipped` are problems. `rig ledger check` reports all problems; `read_ledger` and `mark_at` refuse on the first.
+**Ledger record (`MarkRecord`, schema 1).** Fields: `schema` (number `1`), `event` (`"mark"`), `ts` (UTC ISO-8601/RFC 3339 string), `phase` (one of the eleven `LEDGER_PHASES` strings when read; new marks accept only the six current phases plus `stop`), `task` (`TASK-N`), optional `status` (`ok` or `fail`), optional `note` (string, at most 4,096 characters), optional `skipped` (ordered, distinct, non-empty list of the phases the mark passed over). A `unit` string field is accepted by the reader's known-key list; `MarkRecord` does not carry it. Unknown fields, wrong types, unknown phase or status, non-`TASK-N` task, unparsable timestamp, and invalid `skipped` are problems. `rig ledger check` reports all problems; `read_ledger` and `mark_at` refuse on the first. The stored-versus-new phase and skip rules are in [Legacy compatibility](#legacy-compatibility).
 
 **Trajectory JSON.** Every string value in the stored JSON has occurrences of the API key replaced with `<redacted>` by `Agent::serialize`, including assistant content, tool call arguments, raw response JSON in `extra`, submissions, stored errors, compaction summaries, and subagent snapshots; the model config block also writes `"api_key": "<redacted>"`. Top-level keys: `trajectory_format` (`"rig-1.1"`), `info`, `compactions`, and `messages` (the linear raw message array). `info` holds `exit_status`, `submission`, `stats` (`cost_usd`, `model_calls`, `messages`, `compactions`, `compaction_cost_usd`, `subagent_calls`, `subagent_steps`, `subagent_cost_usd`, `prompt_tokens`, `completion_tokens`, `cached_tokens`), `agent.config` (`max_consecutive_format_errors`, `limits` with `max_steps`, `time_limit_secs`, `command_timeout_secs`, `request_timeout_secs`, `max_output_tokens`, `max_response_bytes`, `retries`, `retry_base_ms`, `cost_limit_usd`, `input_cost_per_mtok`, `output_cost_per_mtok`, `keep_runs`, `context_window_tokens`, `compact_reserve_tokens`, `compact_keep_tokens`, `compact_model`, `cache_read_cost_per_mtok`, `reasoning_effort`, `max_subagents`, `subagent_depth`), `model` (`model`, `api_base`, `api_key: "<redacted>"`, `max_output_tokens`, `request_timeout_secs`, `retries`, `max_response_bytes`, `session_id`), and `env` (`type: "local"`, `cwd`, `command_timeout_secs`, `output_cap_bytes`). Each `compactions` record carries `first_kept_index`, `summarized_end_index`, `tokens_before`, `summary`, `usage` (with `prompt_tokens`, `completion_tokens`, and `cached_tokens`), `cost_usd`, `model`, `prompt_version`, and `split_turn`. Each message serializes `role`, optional `content`, `tool_calls`, `tool_call_id`, and `extra`; exit messages carry `extra.exit_status` and `extra.submission`. The format bump is additive: no reader in rig parses trajectory files, so old `rig-1.0` run directories stay untouched and rollback is reverting the binary (`decision-5`).
 
 **Observation TOML header.** Delimited by `+++` on line 1 and a closing `+++` line. Fields: `version = 1` (required integer 1), `title` (non-empty string, at most 200 characters, no control characters), `date` (TOML local date `YYYY-MM-DD`, matching the first eight digits of the file name), `targets` (non-empty array of `<type>:<name>`), `kind` (`correction`, `gap`, `blindspot`), `status` (`open`, `done`, `declined`, `superseded`, `parked`), optional `task`, `session`, `commit`, `resolution`, `resolved`, `parked_until`. Closed statuses (`done`, `declined`, `superseded`) require `resolution` and `resolved`; open and parked forbid them; parked requires `parked_until`; other statuses forbid it. File names are `YYYYMMDDTHHMMSSZ-<slug>.md` with a lowercase slug. `new_observation` caps the slug it generates at 60 characters; names accepted from elsewhere are not length-limited. The body must be non-empty. Target rules: `skill:<name>` resolves `harness/skills/<name>/SKILL.md`, `agent:<name>` resolves `harness/agents/<name>.md`, `playbook:<name>` resolves `harness/playbooks/<name>.md`, names match `^[a-z0-9][a-z0-9-]*$`; `contract:<slug>` matches a heading slug in `harness/contract.md`; `tool:<name>` matches `^[a-z0-9][a-z0-9_]*$` and resolves `<project>/src/<name>.rs`. Validation checks the name shape before any path join, then checks existence; closed entries skip target resolution.
 
-**Role front matter (`harness/agents/<name>.md`).** Required `version: 1`; required non-empty `description`; optional non-empty `model`; `max_turns` positive integer, default 20; optional `allowed_subagents` (`none` default, `all`, `*`, or a comma-separated role list validated by `validate_role_name`). The body renders `{{RIG_HOME}}`. `load_role` rejects a missing or wrong version naming the path, rejects a missing description, rejects a non-positive or non-integer `max_turns`, and rejects an invalid `allowed_subagents` naming the path.
+**Role front matter (`harness/agents/<name>.md`).** Required `version: 1`; required non-empty `description`; optional non-empty `model`; `max_turns` positive integer, default 20 when not explicit; optional `allowed_subagents` (`none` default, `all`, `*`, or a comma-separated role list validated by `validate_role_name`). The body renders `{{RIG_HOME}}`. `load_role` rejects a missing or wrong version naming the path, rejects a missing description, rejects a non-positive or non-integer `max_turns`, and rejects an invalid `allowed_subagents` naming the path. The loader still accepts the optional `model` and `allowed_subagents` fields; all twelve shipped cards are model-less, omit `allowed_subagents`, and carry explicit positive budgets. Model and turn-budget resolution for native `Agent` calls and `rig role` is in [Role cards, overrides, and orchestration](#role-cards-overrides-and-orchestration).
 
 **Role result JSON (`<run-dir>/result.json`).** Fields: `role`, `exit_status`, `submission`, `steps`, `cost_usd`, `prompt_tokens`, `cached_tokens`, `trajectory` (path string or null). The same bytes are written to `--out` when given.
 
@@ -409,13 +391,29 @@ At-rest handling and deletion:
 - Delete a run directory or `.rig/runs/` to remove trajectories and offloaded outputs. Delete `.rig/ledger.jsonl` after task closure only by the owner's choice. Resolve observations with `--archive` or delete the observation file to remove it. `.rig/loops/` is kept by the owner and deleted with the project `.rig` directory. `observations/local/` is listed in `.gitignore` as `/observations/local/`; `rig observe check` reports any local entry tracked in git or present in HEAD.
 - Rotation procedure: export a new `RIG_API_KEY` or update the key file, then start a new `rig run` or `rig role`. The running process keeps the key read at its start.
 
+## Role cards, overrides, and orchestration
+
+Twelve role files ship in `harness/agents/`: `docs-reviewer`, `implementer`, `performance-reviewer`, `plan-critic`, `planner`, `review-coordinator`, `scout`, `security-reviewer`, `spec-reviewer`, `taste-reviewer`, `test-reviewer`, `uiux-reviewer`. The implementer is the only editing role; `spec-reviewer` owns S1-S6, `security-reviewer` owns S7, and `performance-reviewer` owns S8; `review-coordinator` consolidates reports without a verdict. Reviewer read-only behavior stays a prompt-level instruction, not tool-layer permission enforcement (see Rejected options).
+
+Loader capability is broader than shipped-card policy: `harness::load_role` accepts optional `model` and `allowed_subagents` and defaults a non-explicit `max_turns` to 20, while all twelve shipped cards are model-less, omit `allowed_subagents`, and carry explicit positive budgets.
+
+Override paths:
+
+- Native `Agent` model resolution in `src/subagent.rs` `prepare` is role card `model:`, then request `model`, then parent model.
+- For an explicit native role ceiling, the effective request is `request.unwrap_or(role_ceiling).min(role_ceiling)`: lower requests work and higher requests clamp. A role without an explicit ceiling keeps its existing request/default raise path. Parent cost and timeout limits are unchanged.
+- After a native clamp, the orchestrator manually reports the requested and effective budgets in the run's report; the runtime does not automatically log the clamp.
+- `rig role --model` wins over the card model in `src/roles.rs` `run_role` (`args.model.or_else(|| spec.model)`). `rig role --max-turns` is deliberately an unclamped CLI override that wins over the card value (`args.max_turns.or(Some(spec.max_turns))`); callers are instructed to pass it at or below an explicit ceiling. The CLI does not clamp or reject an increase.
+- Fallback relaunches the same role with an explicit different model when model-less; a pinned-model role uses a fresh `rig role --model <model>` because native role-pin precedence remains. Every substitution is reported as a defect, and no separate fallback role exists.
+
+Orchestration is direct native `Agent` calls and background `rig role` shell jobs, with no saved workflow or script scheduler. The workflow ledger stays the per-project schema-1 `.rig/ledger.jsonl` written under `flock`, and harness assets stay versioned (`version: 1`) and read in place from `RIG_HOME`. The harness keeps exactly 18 playbooks and five skills.
+
 ## Port map from the agent-state pi rig
 
 | agent-state source | rig v1 destination | Notes |
 |---|---|---|
 | `pi/AGENTS.md` | `harness/contract.md` | Ported with `version: 1` front matter, `{{RIG_HOME}}` tokens, and rig tool and CLI names. |
 | `.rig/playbooks/*.md` (18 files) | `harness/playbooks/*.md` | 18 playbooks, each `version: 1`, native `Agent` tool and `rig role` replace the pi Agent tool, `rig mark`/`rig next` replace riglog, `{{RIG_HOME}}` replaces the host token. |
-| `pi/agents/*.md` (7 files) | `harness/agents/*.md` | `docs-reviewer`, `fallback-runner`, `implementer`, `spec-reviewer`, `taste-reviewer`, `test-reviewer`, `uiux-reviewer`; `version: 1`, description, optional model, `max_turns`, optional `allowed_subagents`. |
+| `pi/agents/*.md` (12 files) | `harness/agents/*.md` (12 files) | Twelve source role files map to twelve rig role files: `docs-reviewer`, `implementer`, `performance-reviewer`, `plan-critic`, `planner`, `review-coordinator`, `scout`, `security-reviewer`, `spec-reviewer`, `taste-reviewer`, `test-reviewer`, `uiux-reviewer`; `version: 1`, description, explicit positive `max_turns`, no `model`, no `allowed_subagents`. |
 | `pi/skills/` | `harness/skills/<name>/SKILL.md` | Five skills ported: `agentic-system-design`, `instruction-craft`, `project-knowledge`, `grilling`, `verify-app`. `apple-design`, `browser-sessions`, and `agent-state` are excluded. |
 | `tools/riglog.py` | `src/workflow.rs` and `rig mark`, `rig next`, `rig graph`, `rig check-plan`, `rig ledger check` | Per-project `.rig/ledger.jsonl` with `schema: 1` and `flock`. |
 | `tools/observe.py` | `src/observe.rs` and `rig observe new`, `list`, `brief`, `check`, `resolve` | `observations/` store with TOML `version = 1`; local store `observations/local/`; archive destinations `observations/archive/` and `observations/local/archive/`. |
@@ -454,6 +452,8 @@ Out of scope for v1, from the TASK-1 plan:
 - Remote git operations and automatic commits. The workflow `commit` phase is a ledger mark; commit messages and git commands are the model's or owner's.
 - Windows support. `env.rs` uses Unix `setsid`, `libc::kill`, `/bin/sh`, and `src/workflow.rs` uses `libc::flock`.
 - Encryption at rest. Files are plaintext on the single-owner host per `decision-4`.
+
+Focused TASK-6 exclusions, stated here and in [knowledge.md](knowledge.md): pi rendering and include compilation, saved JavaScript workflows, the workspace manager, a host-global ledger, MCP, browser tools, extensions, pi-only skills, new dependencies, history migration, stored-mark Mermaid history, a `marks` JSON field, plan-unit graph output, `core-rules.md`, broad core-rule folding, unrelated drift, and TASK-7 reset-authority changes. Reset and destructive-git authority is unchanged and still requires the owner's explicit go-ahead per `harness/contract.md`; the separate reset-authority contradiction between `harness/contract.md` and `harness/playbooks/loop.md` is tracked as TASK-7, and TASK-6 does not fix it. Store versions, retention, trust boundaries, at-rest handling, and prompt-only read-only limitations are unchanged.
 
 Known gaps in the v1 code:
 

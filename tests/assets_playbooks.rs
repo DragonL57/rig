@@ -176,3 +176,85 @@ fn adapted_playbooks_carry_native_command_shapes() {
         );
     }
 }
+
+#[test]
+fn routed_playbooks_keep_native_six_stage_links() {
+    let dir = playbooks_dir();
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|error| panic!("read {}: {error}", dir.display()))
+        .map(|entry| {
+            entry
+                .expect("directory entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    let expected: Vec<String> = EXPECTED.iter().map(|name| (*name).to_string()).collect();
+    assert_eq!(
+        names, expected,
+        "playbooks directory must hold exactly the expected 18 files, with no missing or extra entry"
+    );
+    assert!(
+        !dir.join("core-rules.md").exists(),
+        "playbooks directory must not gain core-rules.md"
+    );
+
+    const P_OWNED: &[&str] = &[
+        "debugging.md",
+        "design.md",
+        "docs.md",
+        "observations.md",
+        "performance.md",
+        "security.md",
+        "workspaces.md",
+    ];
+    let mut texts = BTreeMap::new();
+    for name in P_OWNED {
+        let path = dir.join(name);
+        let text = asset_checks::assert_asset_markdown(&path, &["{{RIG_HOME}}"]);
+        texts.insert(*name, text);
+    }
+
+    let observations = texts.get("observations.md").expect("observations.md checked");
+    assert!(
+        observations.contains("Run the observation loop at workflow step 6"),
+        "observations.md must run the observation loop at workflow step 6"
+    );
+    assert!(
+        observations.contains("At workflow step 6 after the main task commit"),
+        "observations.md must run the automatic upgrade at workflow step 6"
+    );
+
+    let workspaces = texts.get("workspaces.md").expect("workspaces.md checked");
+    assert!(
+        workspaces.contains("routes this playbook at plan step 1, build step 3, and commit step 6"),
+        "workspaces.md must route this playbook at plan step 1, build step 3, and commit step 6"
+    );
+    assert!(
+        workspaces.contains("commit workflow step 3's failing tests"),
+        "workspaces.md must commit the failing tests from build step 3"
+    );
+
+    for (name, text) in &texts {
+        assert!(
+            !text.contains("workflow step 9"),
+            "{name}: must not reference the retired workflow step 9"
+        );
+        assert!(
+            !text.contains("step 4's failing tests"),
+            "{name}: must not reference the old step-4 failing tests"
+        );
+        assert!(
+            text.contains("{{RIG_HOME}}"),
+            "{name}: must keep native RIG_HOME links"
+        );
+        for token in ["{{include:", "SubagentWorkflow", "plan-swarm", "build-review", "fusion_"] {
+            assert!(
+                !text.contains(token),
+                "{name}: must not carry compiled-include or saved-workflow token {token:?}"
+            );
+        }
+    }
+}
