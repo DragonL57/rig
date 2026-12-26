@@ -1800,10 +1800,9 @@ fn chat_prints_live_transcript_without_ansi_when_piped() {
     );
     let tagged = "<command>\nprintf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nfirst answer\\n'\n</command>\n<output>\nCOMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nfirst answer\n</output>\n<returncode>0</returncode>\n";
     assert!(chat_stdout.contains(tagged), "tagged source, multiline output, and return code: {chat_stdout:?}");
-    assert!(
-        chat_stdout.lines().any(|line| line == "-".repeat(80)),
-        "rule line at exactly the piped fallback width: {chat_stdout:?}"
-    );
+    let rules = chat_stdout.lines().filter(|line| *line == "-".repeat(80)).count();
+    assert_eq!(rules, 2, "separate step and run-info rules at the piped fallback width: {chat_stdout:?}");
+    assert!(chat_stdout.contains("Run info:\nexit: Submitted"), "separated run-info block: {chat_stdout:?}");
     assert!(!chat_stdout.contains('\u{1b}'), "piped output carries no escape byte: {chat_stdout:?}");
     assert!(chat_stdout.contains("exit: Submitted"), "stats block kept: {chat_stdout}");
     assert!(chat_stdout.contains("steps: 1"), "stats block kept: {chat_stdout}");

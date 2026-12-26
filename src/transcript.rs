@@ -11,9 +11,29 @@ use crate::model::{truncate_head, OFFLOAD_THRESHOLD_BYTES};
 use crate::subagent::Notification;
 
 const FALLBACK_RULE_WIDTH: usize = 80;
-const RED_BOLD: &str = "\x1b[1;31m";
-const GREEN_BOLD: &str = "\x1b[1;32m";
-const RESET: &str = "\x1b[0m";
+pub(crate) const ASSISTANT: &str = "\x1b[31m";
+pub(crate) const ASSISTANT_BOLD: &str = "\x1b[1;31m";
+pub(crate) const SECTION: &str = "\x1b[1;32m";
+pub(crate) const SEPARATOR: &str = "\x1b[92m";
+pub(crate) const PROMPT: &str = "\x1b[1;33m";
+pub(crate) const RESET: &str = "\x1b[0m";
+
+pub(crate) fn paint(color: bool, code: &str, text: &str) -> String {
+    if color {
+        format!("{code}{text}{RESET}")
+    } else {
+        text.to_string()
+    }
+}
+
+pub(crate) fn rule_text(width: usize, color: bool) -> String {
+    let rule = if color {
+        "\u{2500}".repeat(width)
+    } else {
+        "-".repeat(width)
+    };
+    paint(color, SEPARATOR, &rule)
+}
 
 /// Render control bytes harmless for terminal display: ESC becomes the
 /// visible marker `^[`, other C0 controls, DEL, and C1 are dropped, and
@@ -31,7 +51,7 @@ pub fn sanitize(text: &str) -> String {
     out
 }
 
-fn terminal_width() -> usize {
+pub(crate) fn terminal_width() -> usize {
     let mut size = libc::winsize {
         ws_row: 0,
         ws_col: 0,
@@ -187,11 +207,7 @@ impl Transcript {
     }
 
     fn paint(&self, code: &str, text: &str) -> String {
-        if self.color {
-            format!("{code}{text}{RESET}")
-        } else {
-            text.to_string()
-        }
+        paint(self.color, code, text)
     }
 
     pub fn step_text(
@@ -204,15 +220,25 @@ impl Transcript {
     ) -> String {
         let mut out = String::from("\n");
         let width = self.rule_width.unwrap_or_else(terminal_width);
-        out.push_str(&"-".repeat(width));
+        out.push_str(&rule_text(width, self.color));
         out.push('\n');
-        out.push_str(&self.paint(RED_BOLD, &format!("rig (step {step}, ${cost_usd:.6}):")));
+        out.push_str(&self.paint(ASSISTANT_BOLD, "rig"));
+        out.push_str(&self.paint(ASSISTANT, " (step "));
+        out.push_str(&self.paint(ASSISTANT_BOLD, &step.to_string()));
+        out.push_str(&self.paint(ASSISTANT, ", "));
+        out.push_str(&self.paint(ASSISTANT_BOLD, &format!("${cost_usd:.6}")));
+        out.push_str(&self.paint(ASSISTANT, "):"));
         out.push('\n');
+        let mut has_prose = false;
         if let Some(content) = &message.content {
             let content = sanitize(&redact(content));
             if !content.trim().is_empty() {
                 push_line(&mut out, &content);
+                has_prose = true;
             }
+        }
+        if has_prose && !actions.is_empty() {
+            out.push('\n');
         }
         for action in actions {
             push_line(&mut out, &action_line(action, redact));
@@ -227,8 +253,8 @@ impl Transcript {
         redact: &dyn Fn(&str) -> String,
     ) -> String {
         let mut out = String::from("\n");
-        out.push_str(&self.paint(GREEN_BOLD, "Observation:"));
-        out.push('\n');
+        out.push_str(&self.paint(SECTION, "Observation"));
+        out.push_str(":\n");
         out.push_str(&body_text(action, output, redact));
         out
     }
@@ -239,8 +265,8 @@ impl Transcript {
         redact: &dyn Fn(&str) -> String,
     ) -> String {
         let mut out = String::from("\n");
-        out.push_str(&self.paint(GREEN_BOLD, "Background:"));
-        out.push('\n');
+        out.push_str(&self.paint(SECTION, "Background"));
+        out.push_str(":\n");
         for notification in notifications {
             let name = notification.name.as_deref().unwrap_or("-");
             let redacted = redact(&notification.submission);
@@ -394,12 +420,21 @@ mod tests {
         let plain = Transcript::with_width(false, 80).step_text(1, 0.001313, &message, &actions, &identity);
         assert!(plain.starts_with(&format!("\n{}", "-".repeat(80))), "rule first: {plain:?}");
         assert!(plain.contains("rig (step 1, $0.001313):"), "header: {plain:?}");
-        assert!(plain.contains("thinking"), "content: {plain:?}");
-        assert!(plain.contains("$ echo hi"), "command line: {plain:?}");
+        assert!(plain.contains("thinking\n\n$ echo hi"), "prose and action stay separate: {plain:?}");
         assert!(!plain.contains('\x1b'), "plain carries no escape: {plain:?}");
         let colored =
             Transcript::with_width(true, 80).step_text(1, 0.001313, &message, &actions, &identity);
-        assert!(colored.contains("\x1b[1;31mrig (step 1, $0.001313):\x1b[0m"), "red header: {colored:?}");
+        let header = concat!(
+            "\x1b[1;31mrig\x1b[0m",
+            "\x1b[31m (step \x1b[0m",
+            "\x1b[1;31m1\x1b[0m",
+            "\x1b[31m, \x1b[0m",
+            "\x1b[1;31m$0.001313\x1b[0m",
+            "\x1b[31m):\x1b[0m"
+        );
+        assert!(colored.contains(header), "partial bold-red header: {colored:?}");
+        let rule = format!("\x1b[92m{}\x1b[0m", "\u{2500}".repeat(80));
+        assert!(colored.starts_with(&format!("\n{rule}\n")), "bright-green Unicode rule: {colored:?}");
     }
 
     #[test]
@@ -410,8 +445,25 @@ mod tests {
             ..Message::default()
         };
         let text = Transcript::with_width(false, 10).step_text(1, 0.5, &message, &[bash("echo hi")], &identity);
-        let expected = format!("\n{}\nrig (step 1, $0.500000):\nthinking\n$ echo hi\n", "-".repeat(10));
+        let expected = format!("\n{}\nrig (step 1, $0.500000):\nthinking\n\n$ echo hi\n", "-".repeat(10));
         assert_eq!(text, expected, "exact block: {text:?}");
+    }
+
+    #[test]
+    fn step_text_separation_pins_prose_only_and_actions_only() {
+        let transcript = Transcript::with_width(false, 10);
+        let prose = Message {
+            role: "assistant".to_string(),
+            content: Some("thinking".to_string()),
+            ..Message::default()
+        };
+        let prose_only = transcript.step_text(1, 0.5, &prose, &[], &identity);
+        let prose_expected = format!("\n{}\nrig (step 1, $0.500000):\nthinking\n", "-".repeat(10));
+        assert_eq!(prose_only, prose_expected, "prose-only block: {prose_only:?}");
+
+        let actions_only = transcript.step_text(2, 0.0, &Message::default(), &[bash("echo hi")], &identity);
+        let actions_expected = format!("\n{}\nrig (step 2, $0.000000):\n$ echo hi\n", "-".repeat(10));
+        assert_eq!(actions_only, actions_expected, "actions-only block: {actions_only:?}");
     }
 
     #[test]
@@ -466,7 +518,7 @@ mod tests {
     }
 
     #[test]
-    fn observation_color_paints_only_the_header() {
+    fn observation_color_paints_label_and_leaves_colon_and_body_plain() {
         let transcript = Transcript::with_width(true, 80);
         let action = bash("echo hi");
         let mut output = bash_output("hi\n", 1);
@@ -474,8 +526,8 @@ mod tests {
             *exception_info = "boom".to_string();
         }
         let text = transcript.observation_text(Some(&action), &output, &identity);
-        let expected = "\n\x1b[1;32mObservation:\x1b[0m\n<command>\necho hi\n</command>\n<output>\nhi\n</output>\n<returncode>1</returncode>\n[exception: boom]\n";
-        assert_eq!(text, expected, "only the header carries ANSI color: {text:?}");
+        let expected = "\n\x1b[1;32mObservation\x1b[0m:\n<command>\necho hi\n</command>\n<output>\nhi\n</output>\n<returncode>1</returncode>\n[exception: boom]\n";
+        assert_eq!(text, expected, "only the label carries ANSI color: {text:?}");
     }
 
     #[test]
@@ -680,6 +732,8 @@ mod tests {
         assert!(text.contains("exit_status=Submitted steps=3"), "stats: {text:?}");
         assert!(text.contains("cost_usd=0.010000"), "six-decimal cost: {text:?}");
         assert!(!text.contains("hint:"), "no model-facing hint: {text:?}");
+        let colored = Transcript::with_width(true, 80).background_text(&[notification("done", 0.01)], &identity);
+        assert!(colored.starts_with("\n\x1b[1;32mBackground\x1b[0m:\n"), "plain colon after green label: {colored:?}");
     }
 
     #[test]
