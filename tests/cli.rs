@@ -127,6 +127,15 @@ fn chat_tool_call_body_with_usage(
     .to_string()
 }
 
+fn chat_two_bash_tool_calls_body(first: &str, second: &str) -> String {
+    let mut body: serde_json::Value = serde_json::from_str(&chat_tool_call_body(first, "c1")).expect("base tool call body");
+    let calls = body["choices"][0]["message"]["tool_calls"].as_array_mut().expect("tool calls");
+    let mut second_call = calls[0].clone();
+    second_call["id"] = json!("c2");
+    second_call["function"]["arguments"] = serde_json::Value::String(json!({"command": second}).to_string());
+    calls.push(second_call);
+    body.to_string()
+}
 
 #[test]
 fn run_against_fake_server_saves_trajectory_and_hides_key() {
@@ -1789,6 +1798,8 @@ fn chat_prints_live_transcript_without_ansi_when_piped() {
         chat_stdout.contains("OUTPUT\nfirst answer"),
         "observation body with a real newline, not the command echo or submission line: {chat_stdout:?}"
     );
+    let tagged = "<command>\nprintf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nfirst answer\\n'\n</command>\n<output>\nCOMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nfirst answer\n</output>\n<returncode>0</returncode>\n";
+    assert!(chat_stdout.contains(tagged), "tagged source, multiline output, and return code: {chat_stdout:?}");
     assert!(
         chat_stdout.lines().any(|line| line == "-".repeat(80)),
         "rule line at exactly the piped fallback width: {chat_stdout:?}"
@@ -1832,12 +1843,20 @@ fn chat_transcript_sanitizes_escape_bytes_from_command_output() {
         chat_stdout[observation..].contains("^[[2Jb"),
         "escape rendered as a visible marker in the observation body, past the command echo: {chat_stdout:?}"
     );
+    assert!(
+        chat_stdout[observation..].contains("<command>\nprintf '^[[2Jb\\n'\n</command>"),
+        "source command is sanitized inside its tag: {chat_stdout:?}"
+    );
+    assert!(
+        chat_stdout[observation..].contains("<output>\n^[[2Jb\n</output>"),
+        "output body is sanitized inside its tag: {chat_stdout:?}"
+    );
     assert!(!chat_stdout.contains('\u{1b}'), "no raw escape byte reaches the terminal: {chat_stdout:?}");
 }
 
 #[test]
-fn chat_transcript_shows_exit_code_only_when_nonzero() {
-    let project = temp_dir("chat-transcript-exit-code");
+fn chat_transcript_shows_returncode_for_zero_and_nonzero() {
+    let project = temp_dir("chat-transcript-returncode");
     let home = fixture_harness(&project);
     let server = FakeServer::start(vec![
         Reply::ok(chat_tool_call_body("exit 3", "c1")),
@@ -1862,12 +1881,47 @@ fn chat_transcript_shows_exit_code_only_when_nonzero() {
     );
     assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
     let chat_stdout = stdout_of(&output);
-    assert!(chat_stdout.contains("[exit code: 3]"), "nonzero exit code shown: {chat_stdout}");
-    assert_eq!(
-        chat_stdout.matches("[exit code:").count(),
-        1,
-        "a zero exit code shows no line: {chat_stdout}"
+    assert!(
+        chat_stdout.contains("<command>\nexit 3\n</command>\n<output>\n</output>\n<returncode>3</returncode>\n"),
+        "nonzero return code with empty output: {chat_stdout}"
     );
+    assert!(chat_stdout.contains("<returncode>0</returncode>"), "zero return code shown: {chat_stdout}");
+    assert_eq!(chat_stdout.matches("<returncode>").count(), 2, "one return code per bash result: {chat_stdout}");
+    assert!(!chat_stdout.contains("[exit code:"), "old exit note is replaced: {chat_stdout}");
+}
+
+#[test]
+fn chat_transcript_tags_each_action_with_its_own_output() {
+    let project = temp_dir("chat-transcript-multi-action");
+    let home = fixture_harness(&project);
+    let server = FakeServer::start(vec![
+        Reply::ok(chat_two_bash_tool_calls_body("printf 'first\\n'; exit 3", "true")),
+        Reply::ok(chat_tool_call_body(
+            "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\ndone\\n'",
+            "c3",
+        )),
+    ]);
+    let api_base = server.url();
+    let envs = [
+        ("RIG_MODEL", "test-model"),
+        ("RIG_API_BASE", api_base.as_str()),
+        ("RIG_API_KEY", "sk-chat-multi-action"),
+        ("RIG_HOME", home.to_str().unwrap()),
+        ("RIG_RETRY_BASE_MS", "1"),
+    ];
+    let output = rig(
+        &project,
+        &envs,
+        &["--cwd", project.to_str().unwrap(), "chat"],
+        Some("q\n/exit\n"),
+    );
+    assert_eq!(code_of(&output), 0, "stdout: {}\nstderr: {}", stdout_of(&output), stderr_of(&output));
+    let chat_stdout = stdout_of(&output);
+    let first_block = "<command>\nprintf 'first\\n'; exit 3\n</command>\n<output>\nfirst\n</output>\n<returncode>3</returncode>\n";
+    let second_block = "<command>\ntrue\n</command>\n<output>\n</output>\n<returncode>0</returncode>\n";
+    let first_at = chat_stdout.find(first_block).unwrap_or_else(|| panic!("first action block: {chat_stdout:?}"));
+    let second_at = chat_stdout.find(second_block).unwrap_or_else(|| panic!("second action block: {chat_stdout:?}"));
+    assert!(first_at < second_at, "actions and outputs stay in order: {chat_stdout:?}");
 }
 
 #[test]
@@ -1897,4 +1951,6 @@ fn run_one_shot_prints_no_transcript() {
     assert!(run_stdout.contains("exit: Submitted"), "one-shot keeps its output: {run_stdout}");
     assert!(!run_stdout.contains("rig (step"), "one-shot prints no transcript: {run_stdout}");
     assert!(!run_stdout.contains("Observation:"), "one-shot prints no transcript: {run_stdout}");
+    assert!(!run_stdout.contains("<command>"), "one-shot prints no command tags: {run_stdout}");
+    assert!(!run_stdout.contains("<output>"), "one-shot prints no output tags: {run_stdout}");
 }

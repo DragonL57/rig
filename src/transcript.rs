@@ -1,7 +1,8 @@
 //! Live session transcript, printed in the classic mini-swe-agent console
 //! style: a rule line and a `rig (step N, $cost):` header per assistant step,
-//! then one `Observation:` block per executed action. Every untrusted string
-//! is redacted here through the caller-supplied `Model::redact` closure and
+//! then one `Observation:` block per executed action. Bash blocks label their
+//! source command, output, and return code with human-readable tags. Every
+//! untrusted string is redacted here through the caller-supplied `Model::redact` closure and
 //! sanitized before it reaches the terminal, so command output cannot inject
 //! escape sequences.
 
@@ -77,23 +78,63 @@ fn action_line(action: &Action, redact: &dyn Fn(&str) -> String) -> String {
     }
 }
 
-/// One head-capped body plus its elision, offload, exit-code, and exception
-/// notes, each on its own line. The head cap applies to the redacted text,
-/// the same call the model view makes, so the live head and elision count
-/// match the trajectory exactly; sanitize runs on the head for printing only.
-fn body_text(output: &EnvOutput, redact: &dyn Fn(&str) -> String) -> String {
-    let mut out = String::new();
+/// Cap the redacted output before sanitizing it for the terminal. None means
+/// the capped head was empty; Some can hold an empty sanitized string.
+fn output_head(output: &EnvOutput, redact: &dyn Fn(&str) -> String) -> (Option<String>, usize) {
     let redacted = redact(&output.output);
     let (head, elided_chars) = truncate_head(&redacted, OFFLOAD_THRESHOLD_BYTES);
-    if !head.is_empty() {
-        push_line(&mut out, &sanitize(head));
-    }
+    let head = if head.is_empty() { None } else { Some(sanitize(head)) };
+    (head, elided_chars)
+}
+
+fn push_output_metadata(
+    out: &mut String,
+    output: &EnvOutput,
+    elided_chars: usize,
+    redact: &dyn Fn(&str) -> String,
+) {
     if elided_chars > 0 {
         out.push_str(&format!("[... {elided_chars} chars elided]\n"));
     }
     if let Some(path) = &output.offload_path {
         out.push_str(&format!("[full output: {}]\n", sanitize(&redact(path))));
     }
+}
+
+fn push_exception_note(out: &mut String, exception_info: &str, redact: &dyn Fn(&str) -> String) {
+    if !exception_info.is_empty() {
+        out.push_str(&format!("[exception: {}]\n", sanitize(&redact(exception_info))));
+    }
+}
+
+fn tagged_bash_text(
+    command: &str,
+    output: &EnvOutput,
+    returncode: i32,
+    exception_info: &str,
+    redact: &dyn Fn(&str) -> String,
+) -> String {
+    let (head, elided_chars) = output_head(output, redact);
+    let mut out = String::from("<command>\n");
+    push_line(&mut out, &sanitize(&redact(command)));
+    out.push_str("</command>\n<output>\n");
+    if let Some(head) = head {
+        push_line(&mut out, &head);
+    }
+    out.push_str("</output>\n");
+    push_output_metadata(&mut out, output, elided_chars, redact);
+    out.push_str(&format!("<returncode>{returncode}</returncode>\n"));
+    push_exception_note(&mut out, exception_info, redact);
+    out
+}
+
+fn legacy_body_text(output: &EnvOutput, redact: &dyn Fn(&str) -> String) -> String {
+    let mut out = String::new();
+    let (head, elided_chars) = output_head(output, redact);
+    if let Some(head) = head {
+        push_line(&mut out, &head);
+    }
+    push_output_metadata(&mut out, output, elided_chars, redact);
     match &output.detail {
         ObservationDetail::Bash {
             returncode,
@@ -102,9 +143,7 @@ fn body_text(output: &EnvOutput, redact: &dyn Fn(&str) -> String) -> String {
             if *returncode != 0 {
                 out.push_str(&format!("[exit code: {returncode}]\n"));
             }
-            if !exception_info.is_empty() {
-                out.push_str(&format!("[exception: {}]\n", sanitize(&redact(exception_info))));
-            }
+            push_exception_note(&mut out, exception_info, redact);
         }
         ObservationDetail::Subagent(_) => {}
         ObservationDetail::Skipped { tool, reason } => {
@@ -116,6 +155,19 @@ fn body_text(output: &EnvOutput, redact: &dyn Fn(&str) -> String) -> String {
         }
     }
     out
+}
+
+fn body_text(action: Option<&Action>, output: &EnvOutput, redact: &dyn Fn(&str) -> String) -> String {
+    match (action.map(|action| &action.kind), &output.detail) {
+        (
+            Some(ActionKind::Bash { command }),
+            ObservationDetail::Bash {
+                returncode,
+                exception_info,
+            },
+        ) => tagged_bash_text(command, output, *returncode, exception_info, redact),
+        _ => legacy_body_text(output, redact),
+    }
 }
 
 impl Transcript {
@@ -168,11 +220,16 @@ impl Transcript {
         out
     }
 
-    pub fn observation_text(&self, output: &EnvOutput, redact: &dyn Fn(&str) -> String) -> String {
+    pub fn observation_text(
+        &self,
+        action: Option<&Action>,
+        output: &EnvOutput,
+        redact: &dyn Fn(&str) -> String,
+    ) -> String {
         let mut out = String::from("\n");
         out.push_str(&self.paint(GREEN_BOLD, "Observation:"));
         out.push('\n');
-        out.push_str(&body_text(output, redact));
+        out.push_str(&body_text(action, output, redact));
         out
     }
 
@@ -225,9 +282,15 @@ impl Transcript {
         print!("{}", self.step_text(step, cost_usd, message, actions, redact));
     }
 
-    pub fn print_observations(&self, outputs: &[EnvOutput], redact: &dyn Fn(&str) -> String) {
-        for output in outputs {
-            print!("{}", self.observation_text(output, redact));
+    /// Print each output with the action at the same index, matching the model view.
+    pub fn print_observations(
+        &self,
+        actions: &[Action],
+        outputs: &[EnvOutput],
+        redact: &dyn Fn(&str) -> String,
+    ) {
+        for (index, output) in outputs.iter().enumerate() {
+            print!("{}", self.observation_text(actions.get(index), output, redact));
         }
     }
 
@@ -366,55 +429,138 @@ mod tests {
     }
 
     #[test]
-    fn observation_shows_exit_code_only_when_nonzero() {
+    fn observation_tags_command_output_and_returncode() {
         let transcript = Transcript::with_width(false, 80);
-        let ok = transcript.observation_text(&bash_output("out\n", 0), &identity);
-        assert!(!ok.contains("[exit code:"), "zero exit shows no line: {ok:?}");
-        assert!(ok.contains("Observation:"), "header: {ok:?}");
-        assert!(ok.contains("out"), "body: {ok:?}");
-        let failed = transcript.observation_text(&bash_output("", 3), &identity);
-        assert!(failed.contains("[exit code: 3]"), "nonzero exit shown: {failed:?}");
+        let action = bash("printf 'out\\n'");
+        let ok = transcript.observation_text(Some(&action), &bash_output("out\n", 0), &identity);
+        let expected = "\nObservation:\n<command>\nprintf 'out\\n'\n</command>\n<output>\nout\n</output>\n<returncode>0</returncode>\n";
+        assert_eq!(ok, expected, "exact tagged block: {ok:?}");
+        assert!(!ok.contains("[exit code:"), "old exit note is replaced: {ok:?}");
+
+        let failed_action = bash("exit 3");
+        let failed = transcript.observation_text(Some(&failed_action), &bash_output("", 3), &identity);
+        assert_eq!(
+            failed,
+            "\nObservation:\n<command>\nexit 3\n</command>\n<output>\n</output>\n<returncode>3</returncode>\n",
+            "empty output and nonzero return code: {failed:?}"
+        );
+
+        let negative_action = bash("false");
+        let negative = transcript.observation_text(Some(&negative_action), &bash_output("", -1), &identity);
+        assert_eq!(
+            negative,
+            "\nObservation:\n<command>\nfalse\n</command>\n<output>\n</output>\n<returncode>-1</returncode>\n",
+            "negative return code: {negative:?}"
+        );
+    }
+
+    #[test]
+    fn observation_tags_multiline_and_missing_trailing_newline() {
+        let transcript = Transcript::with_width(false, 80);
+        let action = bash("printf 'a\\nb'");
+        let expected = "\nObservation:\n<command>\nprintf 'a\\nb'\n</command>\n<output>\na\nb\n</output>\n<returncode>0</returncode>\n";
+        let multiline = transcript.observation_text(Some(&action), &bash_output("a\nb\n", 0), &identity);
+        assert_eq!(multiline, expected, "multiline body: {multiline:?}");
+        let no_trailing_newline = transcript.observation_text(Some(&action), &bash_output("a\nb", 0), &identity);
+        assert_eq!(no_trailing_newline, expected, "closing tag starts on a fresh line: {no_trailing_newline:?}");
+    }
+
+    #[test]
+    fn observation_color_paints_only_the_header() {
+        let transcript = Transcript::with_width(true, 80);
+        let action = bash("echo hi");
+        let mut output = bash_output("hi\n", 1);
+        if let ObservationDetail::Bash { exception_info, .. } = &mut output.detail {
+            *exception_info = "boom".to_string();
+        }
+        let text = transcript.observation_text(Some(&action), &output, &identity);
+        let expected = "\n\x1b[1;32mObservation:\x1b[0m\n<command>\necho hi\n</command>\n<output>\nhi\n</output>\n<returncode>1</returncode>\n[exception: boom]\n";
+        assert_eq!(text, expected, "only the header carries ANSI color: {text:?}");
     }
 
     #[test]
     fn observation_elides_at_the_head_cap_with_offload_path() {
+        let transcript = Transcript::with_width(false, 80);
+        let action = bash("large");
         let mut output = bash_output(&"x".repeat(10_500), 0);
         output.offload_path = Some("/tmp/out.txt".to_string());
-        let text = Transcript::with_width(false, 80).observation_text(&output, &identity);
+        let text = transcript.observation_text(Some(&action), &output, &identity);
         assert!(text.contains(&"x".repeat(10_000)), "head kept: length {}", text.len());
-        assert!(text.contains("[... 500 chars elided]"), "elision note: {text:?}");
-        assert!(text.contains("[full output: /tmp/out.txt]"), "offload path: {text:?}");
+        assert!(!text.contains(&"x".repeat(10_001)), "head excludes the elided suffix");
+        assert!(
+            text.contains("</output>\n[... 500 chars elided]\n[full output: /tmp/out.txt]\n<returncode>0</returncode>\n"),
+            "metadata stays outside output in order: {text:?}"
+        );
     }
 
     #[test]
     fn observation_cap_boundary_exactly_at_the_limit() {
+        let transcript = Transcript::with_width(false, 80);
+        let action = bash("cap");
         let output = bash_output(&"x".repeat(10_000), 0);
-        let text = Transcript::with_width(false, 80).observation_text(&output, &identity);
+        let text = transcript.observation_text(Some(&action), &output, &identity);
         assert!(!text.contains("chars elided"), "exactly at the cap shows no note: {text:?}");
         assert!(text.contains(&"x".repeat(10_000)), "full head kept: length {}", text.len());
     }
 
     #[test]
     fn observation_cap_retreats_to_a_char_boundary() {
+        let transcript = Transcript::with_width(false, 80);
+        let action = bash("cap");
         let mut raw = "x".repeat(9_999);
         raw.push('\u{e9}');
         raw.push_str("tail");
-        let text = Transcript::with_width(false, 80).observation_text(&bash_output(&raw, 0), &identity);
+        let text = transcript.observation_text(Some(&action), &bash_output(&raw, 0), &identity);
         assert!(text.contains(&"x".repeat(9_999)), "head retreats to the boundary: length {}", text.len());
         assert!(!text.contains('\u{e9}'), "straddling char stays out of the head: {text:?}");
         assert!(text.contains("[... 5 chars elided]"), "elided count is chars: {text:?}");
     }
 
     #[test]
+    fn observation_cap_precedes_control_byte_sanitizing() {
+        let transcript = Transcript::with_width(false, 80);
+        let action = bash("boundary");
+        let mut raw = "x".repeat(9_999);
+        raw.push('\x1b');
+        raw.push_str("tail");
+        let text = transcript.observation_text(Some(&action), &bash_output(&raw, 0), &identity);
+        let expected = format!(
+            "\nObservation:\n<command>\nboundary\n</command>\n<output>\n{}^[\n</output>\n[... 4 chars elided]\n<returncode>0</returncode>\n",
+            "x".repeat(9_999)
+        );
+        assert_eq!(text, expected, "cap runs before ESC sanitizing: {text:?}");
+    }
+
+    #[test]
     fn observation_notes_cover_exception_and_skipped() {
         let transcript = Transcript::with_width(false, 80);
+        let action = bash("boom");
         let mut output = bash_output("body\n", 0);
         if let ObservationDetail::Bash { exception_info, .. } = &mut output.detail {
             *exception_info = "boom".to_string();
         }
-        let text = transcript.observation_text(&output, &identity);
-        assert!(text.contains("[exception: boom]"), "exception note: {text:?}");
-        let skipped = EnvOutput {
+        let text = transcript.observation_text(Some(&action), &output, &identity);
+        assert!(
+            text.contains("</output>\n<returncode>0</returncode>\n[exception: boom]\n"),
+            "exception follows return code outside output: {text:?}"
+        );
+
+        let skipped_bash = EnvOutput {
+            output: String::new(),
+            offload_path: None,
+            detail: ObservationDetail::Skipped {
+                tool: "bash".to_string(),
+                reason: "submit deferred".to_string(),
+            },
+        };
+        let skipped_action = bash("echo later");
+        let skipped_text = transcript.observation_text(Some(&skipped_action), &skipped_bash, &identity);
+        assert!(skipped_text.contains("bash skipped: submit deferred"), "skipped line: {skipped_text:?}");
+        for tag in ["<command>", "<output>", "<returncode>"] {
+            assert!(!skipped_text.contains(tag), "skipped bash stays untagged: {skipped_text:?}");
+        }
+
+        let skipped_agent = EnvOutput {
             output: String::new(),
             offload_path: None,
             detail: ObservationDetail::Skipped {
@@ -422,8 +568,46 @@ mod tests {
                 reason: "submit deferred".to_string(),
             },
         };
-        let skipped_text = transcript.observation_text(&skipped, &identity);
-        assert!(skipped_text.contains("Agent skipped: submit deferred"), "skipped line: {skipped_text:?}");
+        let agent = agent_action("desc", "implementer");
+        let agent_text = transcript.observation_text(Some(&agent), &skipped_agent, &identity);
+        assert!(agent_text.contains("Agent skipped: submit deferred"), "agent skipped line: {agent_text:?}");
+    }
+
+    #[test]
+    fn observation_falls_back_when_the_action_does_not_match_bash_detail() {
+        let transcript = Transcript::with_width(false, 80);
+        let output = bash_output("plain\n", 2);
+        let missing = transcript.observation_text(None, &output, &identity);
+        let wrong_action = agent_action("desc", "implementer");
+        let wrong = transcript.observation_text(Some(&wrong_action), &output, &identity);
+        assert_eq!(missing, wrong, "both fallbacks use the legacy renderer");
+        assert!(!missing.contains("<command>"), "no empty command label: {missing:?}");
+        assert!(missing.contains("[exit code: 2]"), "legacy note remains: {missing:?}");
+    }
+
+    #[test]
+    fn legacy_observation_preserves_zero_exception_and_cap_notes() {
+        let transcript = Transcript::with_width(false, 80);
+        let zero = transcript.observation_text(None, &bash_output("out\n", 0), &identity);
+        assert_eq!(zero, "\nObservation:\nout\n", "legacy zero exit has no note: {zero:?}");
+
+        let mut exception = bash_output("body\n", 0);
+        if let ObservationDetail::Bash { exception_info, .. } = &mut exception.detail {
+            *exception_info = "boom".to_string();
+        }
+        let exception_text = transcript.observation_text(None, &exception, &identity);
+        assert_eq!(exception_text, "\nObservation:\nbody\n[exception: boom]\n", "legacy exception remains: {exception_text:?}");
+
+        let mut large = bash_output(&"x".repeat(10_500), 0);
+        large.offload_path = Some("/tmp/out.txt".to_string());
+        let large_text = transcript.observation_text(None, &large, &identity);
+        assert!(large_text.contains(&"x".repeat(10_000)), "legacy head remains capped");
+        assert!(!large_text.contains(&"x".repeat(10_001)), "legacy head excludes the elided suffix");
+        assert!(
+            large_text.ends_with("[... 500 chars elided]\n[full output: /tmp/out.txt]\n"),
+            "legacy metadata remains in order: {large_text:?}"
+        );
+        assert!(!large_text.contains("<returncode>"), "legacy path stays untagged: {large_text:?}");
     }
 
     #[test]
@@ -453,7 +637,8 @@ mod tests {
         if let ObservationDetail::Bash { exception_info, .. } = &mut bash_out.detail {
             *exception_info = "exc secret".to_string();
         }
-        let observation = transcript.observation_text(&bash_out, &redact);
+        let observation_action = bash("cat secret\u{1b}[2J");
+        let observation = transcript.observation_text(Some(&observation_action), &bash_out, &redact);
         let skipped = EnvOutput {
             output: String::new(),
             offload_path: None,
@@ -462,7 +647,7 @@ mod tests {
                 reason: "reason secret".to_string(),
             },
         };
-        let skipped_text = transcript.observation_text(&skipped, &redact);
+        let skipped_text = transcript.observation_text(None, &skipped, &redact);
         let mut note = notification("sub secret", 0.0);
         note.agent_id = "secret-agent".to_string();
         note.name = Some("secret-name".to_string());
@@ -480,6 +665,11 @@ mod tests {
             assert!(!text.contains("secret"), "{name} leaks the raw marker: {text:?}");
             assert!(text.contains("<redacted>"), "{name} applies redaction: {text:?}");
         }
+        assert!(
+            observation.contains("<command>\ncat <redacted>^[[2J\n</command>"),
+            "source command is redacted and sanitized: {observation:?}"
+        );
+        assert!(!observation.contains('\x1b'), "source command has no raw escape: {observation:?}");
     }
 
     #[test]

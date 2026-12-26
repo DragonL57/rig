@@ -522,7 +522,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
         self.messages.extend(observations);
         if let Some(transcript) = &self.transcript {
             let redact = |text: &str| self.model.redact(text);
-            transcript.print_observations(outputs, &redact);
+            transcript.print_observations(actions, outputs, &redact);
         }
     }
 
