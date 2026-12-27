@@ -9,10 +9,11 @@ use std::sync::atomic::Ordering;
 
 use contracts::gate::{Effect, Gate, Needs, Subject, Verdict};
 use contracts::inbox::Inbox;
+use contracts::tool::ToolSpec;
 
 use super::kit::{BASH, PATCH};
 use super::part::Own;
-use super::spec::{ASIDE, Splits};
+use super::spec::{ASIDE, NAME, Splits};
 use super::watch::Watch;
 use super::{POLL, Registry};
 use crate::output::Output;
@@ -32,6 +33,8 @@ pub(crate) struct MainInbox<'a> {
     pub cwd: String,
     /// Whether the main agent may split its work of its own accord.
     pub splits: Splits,
+    /// What the main agent is offered now ([`super::kit::Kit::main`]).
+    pub offered: &'a Mutex<Vec<ToolSpec>>,
     pub gate: &'a dyn Gate,
 }
 
@@ -101,7 +104,9 @@ impl Inbox for MainInbox<'_> {
     }
 
     fn aside(&self) -> Option<String> {
-        let may = self.splits == Splits::Yes && !self.registry.split.load(Ordering::SeqCst);
+        let offered = (crate::sync::lock(self.offered).iter()).any(|tool| tool.name == NAME);
+        let may = offered && self.splits == Splits::Yes;
+        let may = may && !self.registry.split.load(Ordering::SeqCst);
         (may && self.unasked()).then(|| ASIDE.into())
     }
 

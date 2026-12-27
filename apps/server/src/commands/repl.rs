@@ -80,6 +80,7 @@ fn command(rig: &mut Rig, ui: &Ui, entry: Entry) -> Option<String> {
         Entry::Task(task) => return Some(task),
         Entry::Login => login::run(rig, ui),
         Entry::Model => model::run_model(rig, ui),
+        Entry::Autocompact(size) => super::autocompact::run(rig, ui, &size),
         Entry::Rewind => crate::commands::rewind::run(rig, ui),
         Entry::Help => note(HELP),
         Entry::Diff => note(&super::extras::diff(&rig.shared.workspace)),
@@ -130,11 +131,12 @@ fn command(rig: &mut Rig, ui: &Ui, entry: Entry) -> Option<String> {
 /// `/status`: what the next task runs with.
 pub(crate) fn status(rig: &Rig) -> String {
     format!(
-        "model      {} ({})\nworkspace  {}\nmode       {}\nsession    {} ({} tasks)\n",
+        "model      {} ({})\nworkspace  {}\nmode       {}\ncompact    {}\nsession    {} ({} tasks)\n",
         rig.choice.label(),
         login::signed(&rig.choice, rig.shared.workspace.env()),
         super::sessions::home_relative(rig.shared.workspace.root()),
         rig.mode.get().name(),
+        super::autocompact::holds(rig),
         rig.session.id,
         rig.session.turns.len(),
     )

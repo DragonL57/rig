@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use protocol::{Asked, Command, Event, Input as Sent, Label, Outcome};
+use protocol::{Asked, Command, End, Event, Input as Sent, Label, Outcome};
 
 use super::app::App;
 use super::event::Out;
@@ -58,12 +58,13 @@ pub(crate) fn lane_started(id: &str, name: &str) -> Event {
 
 /// A task of one turn that cost nothing ended as `status` after `millis`.
 pub(crate) fn task_ended(status: &str, millis: u64) -> Event {
-    Event::TaskEnded {
+    Event::TaskEnded(End {
         status: status.into(),
         millis,
         turns: 1,
+        speed: None,
         cost: 0.0,
-    }
+    })
 }
 
 /// A call that ended well with `report`.

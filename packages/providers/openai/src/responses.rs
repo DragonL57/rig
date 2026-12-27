@@ -180,6 +180,8 @@ impl Chat for ChatModel {
         let shown = |piece: Piece<'_>| match piece {
             Piece::More(text) => request.words.more(text),
             Piece::Thought(text) => request.words.thought(text),
+            // The API says none.
+            Piece::Pace(_) => {}
             Piece::Again => request.words.again(),
         };
         let mut reading = Reading::new(text, &shown);
@@ -257,6 +259,7 @@ impl Chat for ChatModel {
                                 .collect();
                             completion.usage.millis =
                                 u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                            completion.usage.clocked(reading.clock(), 0);
                             completion
                         },
                     )

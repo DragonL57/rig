@@ -11,6 +11,8 @@ pub(crate) enum Entry {
     Login,
     /// `/model`: a model of a provider signed in to, and its reasoning level.
     Model,
+    /// `/autocompact`, and the size and the way typed after it (none: chosen on a screen).
+    Autocompact(String),
     New,
     Status,
     Help,
@@ -42,6 +44,10 @@ pub(crate) fn commands() -> Vec<(String, String)> {
             "sign in to a provider, then choose its model and reasoning",
         ),
         ("mode", "show the modes, or switch: /mode plan"),
+        (
+            "autocompact",
+            "when a conversation is compacted, and how: /autocompact 200k summary",
+        ),
         (
             "rewind",
             "the conversation back to before a task; the files stay",
@@ -92,6 +98,7 @@ pub(crate) fn entry(text: &str) -> Option<Entry> {
         (name, "") if protocol::EXIT.contains(&name) => Entry::Exit,
         ("login", "") => Entry::Login,
         ("model" | "models", "") => Entry::Model,
+        ("autocompact", size) => Entry::Autocompact(size.to_string()),
         ("rewind" | "undo" | "checkpoint", "") => Entry::Rewind,
         ("diff", "") => Entry::Diff,
         ("copy", "") => Entry::Copy,

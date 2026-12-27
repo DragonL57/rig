@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use protocol::Event;
+use protocol::{End, Event};
 
 use super::*;
 use crate::test_support::{self, done, ran, result, task_ended};
@@ -22,12 +22,13 @@ fn drawn(trace: &mut Trace, events: &[Event]) -> String {
 #[test]
 fn a_person_reads_each_call_once_done_then_how_the_task_ended() {
     let [call, result] = call("cargo test");
-    let end = Event::TaskEnded {
+    let end = Event::TaskEnded(End {
         status: "done".into(),
         millis: 10,
         turns: 0,
+        speed: None,
         cost: 0.0,
-    };
+    });
     let spend = Event::Note("session  1-ab\n".into());
     let trace = drawn(&mut Trace::new(false, 100), &[call, result, end, spend]);
     insta::assert_snapshot!(trace, @"

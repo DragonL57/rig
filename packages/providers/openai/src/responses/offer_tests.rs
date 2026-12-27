@@ -41,6 +41,7 @@ fn selection() -> Selection {
         output: 0,
         marks: false,
         sight: None,
+        price: contracts::catalog::Price::Even,
     })
 }
 

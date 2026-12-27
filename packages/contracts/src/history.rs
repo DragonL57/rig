@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::chat::Usage;
+use crate::pace::Rate;
 
 #[derive(Debug, Clone, Default)]
 pub struct Session {
@@ -77,6 +78,11 @@ pub struct Spent {
     pub output_tokens: u64,
     /// US dollars.
     pub cost: f64,
+    /// What of the prompt was read, and what was written, where how fast is known.
+    #[serde(default, skip_serializing_if = "Rate::is_empty")]
+    pub reading: Rate,
+    #[serde(default, skip_serializing_if = "Rate::is_empty")]
+    pub writing: Rate,
 }
 
 impl Spent {
@@ -88,12 +94,15 @@ impl Spent {
 
 impl From<&Usage> for Spent {
     fn from(usage: &Usage) -> Self {
+        let pace = usage.pace.unwrap_or_default();
         Self {
             input_tokens: usage.input_tokens,
             cached_tokens: usage.cached_tokens,
             written_tokens: usage.written_tokens,
             output_tokens: usage.output_tokens,
             cost: usage.cost,
+            reading: pace.reading,
+            writing: pace.writing,
         }
     }
 }

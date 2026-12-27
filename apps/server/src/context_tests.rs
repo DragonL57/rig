@@ -47,8 +47,9 @@ fn an_answer_the_interface_draws_is_told_the_forms_it_draws_and_a_plain_one_is_n
     let drawn = gather(&Environment {
         answer: Answer::Drawn(flowdown_widgets::Sections::none()),
         ..environment(scratch.path())
-    })
-    .lasting;
+    });
+    let asked_lean = drawn.plain;
+    let drawn = drawn.lasting;
     let (forms, instructions) = (
         drawn.find("<answer_format>\n# Answer format").unwrap(),
         drawn.find("No project instructions").unwrap(),
@@ -61,6 +62,8 @@ fn an_answer_the_interface_draws_is_told_the_forms_it_draws_and_a_plain_one_is_n
         !plain.contains("answer_format") && !plain.contains("[!"),
         "{plain}"
     );
+    // A lean conversation is told none, whatever draws its answer (K10).
+    assert_eq!(asked_lean, plain);
 }
 
 #[cfg(unix)]

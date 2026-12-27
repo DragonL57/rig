@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::time::Instant;
 
+use agent::conversation::Conversation;
 use contracts::history::Turn;
 use contracts::tool::Image;
 use serde_json::Value;
@@ -75,6 +76,7 @@ impl Rig<'_> {
             workspace: &workspace,
         });
         attached.extend(self.pictures());
+        self.settle();
         // `ask` is offered where a person watches the run: a session, not `exec`.
         let attended = match self.shared.asks {
             true => Attended::Yes,
@@ -88,15 +90,16 @@ impl Rig<'_> {
         } else {
             crate::meta::title::start(self, goal);
         }
-        self.agent.tools = self.offer.now();
+        self.agent.tools = self.offer.now(self.agent.rules);
         self.jobs.queue().begin();
-        let at = self.conversation.as_ref().map_or(0, |c| c.messages().len());
+        let at = self.conversation.as_ref().map_or(0, Conversation::place);
         self.checkpoints.push(crate::checkpoints::Task {
             goal: goal.to_string(),
             at,
         });
         // The model may have changed since the last task: its window decides when to compact.
-        self.agent.window = self.choice.selection.model().context;
+        let model = self.choice.selection.model();
+        (self.agent.window, self.agent.price) = (model.context, model.price);
         self.agent.model = self.choice.model().to_string();
         lock(self.model).clone_from(self.choice.selection.model());
         let before = self.told_of_mode();
@@ -203,7 +206,8 @@ impl Rig<'_> {
 
     /// How much of the model's context window is left, for the interface: `used` tokens of it.
     fn context_left(&self, used: u64) {
-        let ceiling = self.agent.strategy.ceiling(self.agent.window);
+        let (window, price) = (self.agent.window, self.agent.price);
+        let ceiling = self.agent.strategy.limits(window, price).ceiling;
         if let (Some(ui), true) = (&self.ui, self.agent.window > 0) {
             let left = 100u64.saturating_sub(used * 100 / ceiling.max(1));
             ui.send(protocol::Event::Context(

@@ -35,14 +35,7 @@ pub enum Event {
     /// The model's answer, or its words in a turn the task goes on from: when a reply was being
     /// written, its words whole.
     Answer(String),
-    /// The task ended: how (`status`), in how long, in how many model turns, at what cost (US
-    /// dollars).
-    TaskEnded {
-        status: String,
-        millis: u64,
-        turns: u64,
-        cost: f64,
-    },
+    TaskEnded(End),
     /// A resumed session's tasks so far, oldest first.
     Earlier(Vec<Turn>),
     /// What is known of the session changed.
@@ -106,22 +99,54 @@ pub enum Event {
     Quit,
 }
 
+/// How a task ended.
+#[derive(Debug, Clone, PartialEq)]
+pub struct End {
+    /// `done`, `no_data`, `exhausted`, `error`, `interrupted`.
+    pub status: String,
+    pub millis: u64,
+    /// The model's turns, and how fast they were written, in tokens a second, where it is known.
+    pub turns: u64,
+    pub speed: Option<f64>,
+    /// US dollars.
+    pub cost: f64,
+}
+
 /// A reply as the model writes it. Pieces are sent at most a few times a frame, gathered where
 /// they are read; a person who is shown them reads them as one text.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Writing {
     /// More of its words, after what came before.
     More(String),
     /// More of what the model says of its reasoning, after what came before: it comes before
     /// the reply's words. The summary a host gives, never kept with the session.
     Thought(String),
+    /// How far it is, as a host on the person's machine says it while it works.
+    Pace(Pace),
     /// What came of it is void: the request is asked again, and its words come again.
     Again,
+    /// It is not the task's: the model sums up the conversation, which came to its size, and what it
+    /// writes is not shown.
+    SummingUp,
     /// It could not be asked for, as `why` says, and is asked again in `millis`.
     Waits { why: String, millis: u64 },
     /// The reply is over. An [`Event::Answer`] with its words whole may come next; anything
     /// else leaves them as they were shown.
     Over,
+}
+
+/// How far a reply is, in tokens, and how fast it goes, in tokens a second once there is enough to
+/// say it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Pace {
+    /// The prompt is read: `read` of its tokens so far, those the host's cache held among them.
+    Reading {
+        prompt: u64,
+        read: u64,
+        speed: Option<f64>,
+    },
+    /// The reply is written: its words, its reasoning or a call.
+    Writing { speed: Option<f64> },
 }
 
 /// What a call does, in a few words, as the server that knows the tool says it: the verb while

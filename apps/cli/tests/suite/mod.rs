@@ -13,6 +13,8 @@ mod alike;
 #[cfg(unix)]
 mod aps;
 #[cfg(unix)]
+mod autocompact;
+#[cfg(unix)]
 mod decide;
 #[cfg(unix)]
 mod doctor;
@@ -25,6 +27,8 @@ mod faults;
 mod gallery;
 #[cfg(target_os = "linux")]
 mod hardening;
+#[cfg(unix)]
+mod lean;
 #[cfg(unix)]
 mod logs;
 #[cfg(unix)]

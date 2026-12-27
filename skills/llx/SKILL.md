@@ -7,8 +7,8 @@ allowed-tools: Bash(llx --help) Bash(llx exec --help) Bash(llx doctor) Bash(llx 
 # llx
 
 `llx` is a helper CLI in one binary of 5 to 7 MB that lets you hand self-contained reading tasks and
-fast choices to another model from the `models.dev` catalog or a local server (Ollama, LM Studio,
-`llama-server`). Its commands run in the OS sandbox (read-only on Linux, project-only on macOS).
+fast choices to another model from the `models.dev` catalog or a local server (Ollama, LM Studio, `llama-server`). Its commands run in the OS sandbox (read-only on Linux,
+project-only on macOS).
 
 Install: `curl -fsSL https://llx.sh/install | sh` (macOS and Linux), then `llx` and `/login`.
 `llx doctor` says whether the sign-ins, the models and the shell are ready. The end of this file
@@ -196,6 +196,17 @@ Model:
           How much the chat model reasons: off, minimal, low, medium, high, xhigh, max or ultra, as far as the model takes it (/login lists its levels). Default: the one /login saved, else the model's own
           
           [env: LLX_REASONING=]
+
+      --lean [<WHEN>]
+          Ask the model the lean way: short rules, and the tools for files and commands alone, with no agents and no jobs, for a model that reads slowly. `auto`: a model that runs on this machine is asked so, any other in full. `--lean` alone is `always`. A conversation keeps the way it began. Default: `lean` in ~/.config/llx/settings.json, else auto
+
+          Possible values:
+          - auto:   Where it runs on this machine
+          - always
+          - never
+
+      --autocompact <SIZE|WAY>
+          How a conversation that comes to its size is made less: the size it is kept to (200k, 1m, max for all the model takes, or auto, where a long session pays best), the way (trim: old outputs and steps go, no model asked; summary: the model sums up the work so far), or both, as "200k summary". What it leaves out is as `autocompact` in ~/.config/llx/settings.json has it, else auto and trim. /autocompact changes both in a session
 
 Workspace:
   -C, --cd <DIR>

@@ -286,6 +286,17 @@ impl App {
                     .grouped(&groups);
                 self.ask_own(lane, select, Open::Adjustable(id), now);
             }
+            protocol::Asked::Scale {
+                title,
+                notes,
+                stops,
+                marked,
+                ways,
+                way,
+            } => {
+                let select = questions::scale(&title, &notes, (&stops, marked), (ways, way));
+                self.ask_own(lane, select, Open::Adjustable(id), now);
+            }
             protocol::Asked::Line { prompt, hidden } => {
                 let select = questions::line(&prompt, hidden);
                 self.ask_own(lane, select, Open::Line(id), now);

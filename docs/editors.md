@@ -151,7 +151,10 @@ The client and agent negotiate v1 or v2 automatically.
 - **Mode, model and reasoning:** the thread's selectors change them from the next message on.
   `plan` is read-only, `bypass` runs everything without asking. A model chosen here is saved for
   the next `llx` session too.
-- **Commands:** type `/` for `/init`, `/diff`, `/status`, `/usage` and `/mode`.
+- **Auto-compact:** how a [long conversation](usage.md#a-long-conversation) is made less when it
+  comes to its size, `trim` or `summary`, in the same menu; the size itself with `/autocompact 200k`.
+  Both are saved for every session, in the terminal too.
+- **Commands:** type `/` for `/init`, `/diff`, `/status`, `/usage`, `/mode` and `/autocompact`.
 - **Agents:** when the agent starts agents of its own, an editor that shows subagents lists each
   one with its task, its work and its state, and asks you on its behalf. You can stop one; it
   stays in the list.

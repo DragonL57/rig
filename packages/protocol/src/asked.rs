@@ -33,6 +33,18 @@ pub enum Asked {
         adjustments: Vec<Adjustment>,
         groups: Vec<Group>,
     },
+    /// A choice of llx's own along a scale, from less to more, and one of a few ways beside it: a
+    /// title, the lines under it, the scale's stops (a short label, and what the stop means, said
+    /// while it is marked) and the ways (a name, and what it does); answered with the stop and the
+    /// way ([`Reply::Adjusted`]).
+    Scale {
+        title: String,
+        notes: Vec<String>,
+        stops: Vec<(String, String)>,
+        marked: Option<usize>,
+        ways: Vec<(String, String)>,
+        way: Option<usize>,
+    },
     /// A line to type, shown as dots when it is a secret.
     Line { prompt: String, hidden: bool },
 }

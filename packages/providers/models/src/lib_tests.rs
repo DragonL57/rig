@@ -418,6 +418,30 @@ fn a_request_is_priced_from_the_catalog_with_its_long_context_band() {
 }
 
 #[test]
+fn a_model_says_past_how_many_tokens_a_request_costs_more_for_each() {
+    let priced = |overrides: Value| {
+        let cost = json!({"text": {"input": {"price": 2.0, "overrides": overrides}}});
+        let model: Model = serde_json::from_value(json!({"name": "M", "cost": cost})).unwrap();
+        entry("m", &model).price
+    };
+    let past = |key: &str, tokens: u64, price: f64| json!({"when": {"context": {key: tokens}}, "price": price});
+    let twice = json!([past("gt", 272_000, 4.0), past("gt", 128_000, 3.0)]);
+    assert_eq!(
+        priced(twice),
+        Price::DearerPast(128_000),
+        "the first of them"
+    );
+    let from = json!([past("gte", 200_001, 4.0)]);
+    assert_eq!(priced(from), Price::DearerPast(200_000));
+    // One that costs less, or goes by something else, is no reason to stay under it.
+    assert_eq!(priced(json!([past("gt", 100_000, 1.0)])), Price::Even);
+    let fast = json!([{"when": {"speed": {"equals": "fast"}}, "price": 4.0}]);
+    assert_eq!(priced(fast), Price::Even);
+    let unsaid: Model = serde_json::from_value(json!({"name": "F"})).unwrap();
+    assert_eq!(entry("f", &unsaid).price, Price::Even);
+}
+
+#[test]
 fn input_written_to_the_cache_is_priced_at_the_write_price_of_the_shortest_keep() {
     let model: Model = serde_json::from_value(json!({"name": "M", "cost": {"text": {
         "input": {"price": 2.0, "cache": {"read": 0.2, "write": {"1h": 4.0, "5m": 2.5}}},

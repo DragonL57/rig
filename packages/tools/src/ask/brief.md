@@ -1,0 +1,1 @@
+Ask the person one to three short questions and wait for the answers: only when the answer changes what you do and nothing you can read or run tells you. Offer 2 to 4 options when the choices are clear. Never ask for secrets, or for permission to run a command or change a file.

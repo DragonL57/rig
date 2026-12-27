@@ -15,7 +15,7 @@ pub(crate) enum Login {
     /// ChatGPT's sign-in: its tokens, kept.
     ChatGpt(openai::auth::Login),
     /// OpenRouter's sign-in: a key made for llx, kept.
-    OpenRouter(openrouter::auth::Login, openrouter::client::OpenRouter),
+    OpenRouter(openrouter::auth::Login, Box<openrouter::client::OpenRouter>),
 }
 
 impl Provider {
@@ -25,7 +25,8 @@ impl Provider {
         Some(match self.id() {
             "openai" => openai::auth::Login::start(APP).map(Login::ChatGpt),
             "openrouter" => openrouter::auth::Login::start(APP).map(|login| {
-                Login::OpenRouter(login, super::openrouter_client(String::new(), vars))
+                let client = super::openrouter_client(String::new(), vars);
+                Login::OpenRouter(login, Box::new(client))
             }),
             _ => return None,
         })

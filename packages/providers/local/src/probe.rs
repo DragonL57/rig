@@ -4,7 +4,7 @@
 //! asked in each of these dialects until one answers, so one that listens where another does by
 //! default is still read. A context no one says stays unknown (0): a model not loaded yet has none.
 
-use contracts::catalog::{Effort, ModelEntry, Pdf, Sight};
+use contracts::catalog::{Effort, ModelEntry, Pdf, Price, Sight};
 use provider_kit::sight::{AREA, SIDE};
 use serde_json::Value;
 
@@ -68,7 +68,7 @@ pub fn models(host: &Host, http: &dyn Get) -> Result<Vec<ModelEntry>, Unsaid> {
     Ok(ids.into_iter().map(model).collect())
 }
 
-/// Model `id` of `host` with `context` (0: unknown): no levels, and the most a reply writes as
+/// Model `id` of `host` with `context` (0: unknown): the levels said of the host's models, and the most a reply writes as
 /// the settings say it, else the kind's own.
 pub fn entry(host: &Host, id: &str, context: u64) -> ModelEntry {
     let output = match (host.output, host.kind, context) {
@@ -78,19 +78,19 @@ pub fn entry(host: &Host, id: &str, context: u64) -> ModelEntry {
         (0, Kind::Local, context) => (context / 4).min(REPLY),
         (own, ..) => own,
     };
-    let efforts = match host.reasoning {
-        true => Effort::ALL.to_vec(),
-        false => vec![],
-    };
     ModelEntry {
         id: id.to_string(),
         name: id.to_string(),
-        efforts,
+        efforts: host.efforts.clone(),
         default: Effort::Off,
         context,
         output,
         marks: false,
         sight: None,
+        price: match host.kind {
+            Kind::Local => Price::Own,
+            Kind::Any => Price::Even,
+        },
     }
 }
 

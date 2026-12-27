@@ -7,6 +7,15 @@ use super::*;
 use crate::jobs::Jobs;
 use crate::testing::{Captured, quiet, with_jobs};
 
+/// What a session is offered: the one tool `name`.
+fn offering(name: &str) -> Mutex<Vec<ToolSpec>> {
+    Mutex::new(vec![ToolSpec {
+        name: name.into(),
+        description: String::new(),
+        input: contracts::tool::Input::Text(String::new()),
+    }])
+}
+
 /// The main agent's inbox on `output`, with exec's jobs, in a task.
 fn with_inbox(output: &Output, work: impl FnOnce(&MainInbox, &Registry, &Jobs)) {
     let jobs_output = quiet();
@@ -23,6 +32,7 @@ fn with_inbox(output: &Output, work: impl FnOnce(&MainInbox, &Registry, &Jobs)) 
             session: "s".into(),
             cwd: "/w".into(),
             splits: Splits::Yes,
+            offered: &offering(NAME),
             gate: &Open,
         };
         work(&inbox, &registry, jobs);
@@ -104,7 +114,7 @@ impl Gate for Settles {
 #[test]
 fn the_model_is_asked_how_many_pieces_there_are_only_where_parts_can_work_with_nobody_asked() {
     let output = quiet();
-    let asked = |gate: &dyn Gate, splits: Splits| {
+    let asked_with = |tool: &str, gate: &dyn Gate, splits: Splits| {
         let mut said = None;
         with_inbox(&output, |inbox, registry, jobs| {
             let inbox = MainInbox {
@@ -116,12 +126,14 @@ fn the_model_is_asked_how_many_pieces_there_are_only_where_parts_can_work_with_n
                 session: inbox.session.clone(),
                 cwd: inbox.cwd.clone(),
                 splits,
+                offered: &offering(tool),
                 gate,
             };
             said = inbox.aside();
         });
         said.is_some()
     };
+    let asked = |gate: &dyn Gate, splits: Splits| asked_with(NAME, gate, splits);
     let workspace = || Some(Verdict::Workspace);
     assert!(asked(&Settles(workspace(), workspace()), Splits::Yes));
     // Where commands may only read, a part still reads its files and changes them with patches.
@@ -138,4 +150,7 @@ fn the_model_is_asked_how_many_pieces_there_are_only_where_parts_can_work_with_n
         Splits::Yes
     ));
     assert!(!asked(&Settles(workspace(), workspace()), Splits::No));
+    // Asked the lean way it has no `agents` to split with (K10).
+    let settled = Settles(workspace(), workspace());
+    assert!(!asked_with("bash", &settled, Splits::Yes));
 }

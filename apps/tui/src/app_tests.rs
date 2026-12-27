@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
 
-use protocol::{Approval, Command, Reply, ToClient};
+use protocol::{Approval, Command, End, Reply, ToClient};
 
 use super::*;
 use crate::style;
@@ -47,12 +47,13 @@ fn a_task_leaves_its_blocks_in_order() {
     app.event(result("c1", "bash", &ls, outcome), now);
     app.event(Event::Answer("One file: `README.md`.".into()), now);
     app.event(
-        Event::TaskEnded {
+        Event::TaskEnded(End {
             status: "done".into(),
             millis: 3_000,
             turns: 2,
+            speed: None,
             cost: 0.001,
-        },
+        }),
         now,
     );
     insta::assert_snapshot!(history(&mut app), @"

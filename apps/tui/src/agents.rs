@@ -56,12 +56,7 @@ impl App {
             }
             Event::Answer(text) if !text.trim().is_empty() => self.said_whole(at, text)?,
             Event::Answer(_) => return None,
-            Event::TaskEnded {
-                status,
-                millis,
-                turns,
-                cost,
-            } => self.task_ended(at, status, millis, turns, cost),
+            Event::TaskEnded(end) => self.task_ended(at, end),
             Event::Spent(tokens) => {
                 view.tokens += tokens;
                 return None;

@@ -74,6 +74,10 @@ pub(crate) struct SessionView {
     pub turn: Option<Instant>,
     /// What the model says of its reasoning, while it thinks (`thought.rs`).
     pub thinking: Option<super::thought::Thought>,
+    /// How far its model is with the reply, where it says it.
+    pub pace: Option<protocol::Pace>,
+    /// Its model sums up the conversation, which came to its size: what it writes is not shown.
+    pub summing_up: bool,
     /// Why its model could not be asked, and when it is asked again.
     pub waits: Option<(String, Instant)>,
     /// The answer the model is writing, while it does (`writing.rs`).

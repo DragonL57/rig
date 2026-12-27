@@ -44,8 +44,11 @@ impl App {
                 let thought = view.thinking.get_or_insert_with(|| Thought::new(began));
                 thought.more(&text);
             }
+            Writing::Pace(pace) => self.views.sessions[at].pace = Some(pace),
+            Writing::SummingUp => self.views.sessions[at].summing_up = true,
             Writing::Again => {
                 self.views.sessions[at].thinking = None;
+                self.views.sessions[at].pace = None;
                 let answer = self.views.sessions[at].writing.as_mut();
                 if answer.is_some_and(Answer::again) && shown {
                     let note = Block::text(width, AGAIN.into(), cells::note);
@@ -55,9 +58,12 @@ impl App {
             Writing::Waits { why, millis } => {
                 let until = now + Duration::from_millis(millis);
                 self.views.sessions[at].waits = Some((why, until));
+                self.views.sessions[at].pace = None;
             }
             Writing::Over => {
+                self.views.sessions[at].summing_up = false;
                 self.views.sessions[at].turn = Some(now);
+                self.views.sessions[at].pace = None;
                 self.thought_over(at);
                 if let Some(answer) = &mut self.views.sessions[at].writing {
                     answer.over();
@@ -226,7 +232,7 @@ pub(super) fn closes(event: &Event) -> bool {
         | Event::TaskStarted(_)
         | Event::Call { .. }
         | Event::Result { .. }
-        | Event::TaskEnded { .. }
+        | Event::TaskEnded(_)
         | Event::Earlier(_)
         | Event::Steered(_)
         | Event::Closed

@@ -2,6 +2,56 @@
 
 ## Unreleased
 
+- **You see how fast the model goes.** A model on your own machine reads a few hundred tokens a second
+  and writes a handful, and the session only said `Working`. Now it says how far the prompt is read
+  (`Reading 896 of 1.5k tokens · 290/s`), then how fast the answer is written (`Working (12s · 5.9
+  tokens/s · esc stop)`), with `llama-server` and any local server that says it. A
+  task's last line has the speed its answers were written at, for hosted models too, and `-v`, the
+  log, `llx spend` and `/usage` have the rest. A speed is all the tokens over all their time.
+- **A model on your machine is asked the lean way.** A session sent it 24,000 characters of rules and
+  tools before your first words, and such a model reads 100 to 400 tokens a second. Now it is sent
+  under 6,000: short rules and the tools for files and commands (`bash`, `apply_patch`, `ask`), with
+  no agents, no background jobs and none of the forms an answer is drawn with. What runs without
+  asking and the sandbox are the same. `--lean` asks any model so and `--lean never` none;
+  `"lean": "always"` or `"never"` in `settings.json` does it for every session. A conversation keeps
+  the way it began when you switch models in it.
+- **A new file written without a `+` is written.** A small model often sends `apply_patch` a new file
+  as it is, without the `+` its lines start with, and each such patch was refused and written again.
+  Where no line of the file has one, what it means is plain, and the file is written as it stands.
+  Where some have it, the patch is refused as before, with the line that lacks it.
+- **A long conversation goes on, whatever the window.** llx let old outputs go and nothing else, so on
+  a small window, a local model's say, it soon had nothing left to take, and the session ended: on a
+  16k window each of 92 long recorded conversations did. Now old steps go after the outputs, then the
+  model's own old words, and one output no longer fills the window: all 92 go on to their end. What
+  went leaves the files that were changed, the long outputs by their commands, and the names, paths
+  and numbers met in it, and its whole text is in a file the model can look a line up in, so nothing
+  is lost for good. ([A long conversation](docs/usage.md#a-long-conversation))
+- **Or let the model sum it up.** `/autocompact summary` has the model write a note to itself when the
+  conversation comes to its size, and go on from that, with your messages and the latest steps word
+  for word. It takes a request and some ten seconds each time; `trim`, which asks no model, stays the
+  way unless you choose otherwise.
+- **A long conversation is kept to the size that pays best.** llx kept every conversation under
+  272,000 tokens, whatever the model, and never said so. Now `auto` is 150k tokens where it is
+  trimmed and 250k where it is summed up, never past where the model's price goes up, and all of the
+  window with a model on your own machine. Over 81 recorded sessions longer than 200k tokens, a
+  session costs about a third less so than at 272,000, and a half to a quarter of what it would left
+  to grow.
+- **And you can choose another.** `/autocompact` has the size and the way on one screen, or in a line
+  (`/autocompact 200k summary`, `max` for all the model takes), for every session and model;
+  `--autocompact` does for one run. Editors have the command, and the way in the session's menu.
+  `/status` says which holds. ([A long conversation](docs/usage.md#a-long-conversation))
+- **Claude over OpenRouter goes on after a compaction.** The newest Claude models refuse a request
+  whose earlier messages changed under their reasoning. llx knew that of Anthropic's own API alone;
+  over OpenRouter the session ended there. Now the reasoning that no longer fits is left out and the
+  request asked again.
+- **OpenRouter's errors say why.** `Provider returned error` was all that was shown of a provider's
+  refusal. Now its own words follow, and a conversation it finds too long is shortened and asked
+  again, as with every other host.
+- **`--json` schema 8:** `turn` has `first_word_ms`, `read_tokens_per_second` and
+  `written_tokens_per_second`, and `usage.agent` the two speeds of the task; `null` where they are not
+  known. `compacted` is new: the conversation came to its size, with its tokens before and after.
+  Nothing was renamed or removed.
+
 ## 0.17.0
 
 - **The model sees the pictures and PDFs its tools give.** A screenshot from an MCP server reached a

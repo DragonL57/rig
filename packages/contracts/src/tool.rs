@@ -225,6 +225,10 @@ impl std::error::Error for ToolError {}
 
 pub trait Tool: Send + Sync {
     fn spec(&self) -> ToolSpec;
+    /// The same in few words, for a model that reads slowly and minds little at a time.
+    fn brief(&self) -> ToolSpec {
+        self.spec()
+    }
     /// Do what `arguments` ask and say what happened.
     fn call(&self, arguments: &Value) -> Result<ToolOutput, ToolError>;
     /// Whether its calls may run at the same time as other such calls of one turn: they change

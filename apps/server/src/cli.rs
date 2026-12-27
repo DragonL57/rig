@@ -6,6 +6,9 @@ use std::path::PathBuf;
 use clap::builder::RangedU64ValueParser;
 use clap::{ArgGroup, Args, CommandFactory, Parser, Subcommand};
 
+use crate::autocompact::Said;
+use crate::lean::When;
+
 const USAGE: &str = "llx [OPTIONS] [PROMPT]\n       \
     llx exec [OPTIONS] [PROMPT | -]\n       \
     llx <COMMAND>";
@@ -311,6 +314,22 @@ pub(crate) struct RunOptions {
         help_heading = "Workspace"
     )]
     pub images: Vec<PathBuf>,
+
+    /// Ask the model the lean way: short rules, and the tools for files and commands alone, with
+    /// no agents and no jobs, for a model that reads slowly. `auto`: a model that runs on this
+    /// machine is asked so, any other in full. `--lean` alone is `always`. A conversation keeps
+    /// the way it began. Default: `lean` in ~/.config/llx/settings.json, else auto.
+    #[arg(long, value_name = "WHEN", num_args = 0..=1, default_missing_value = "always",
+        help_heading = "Model")]
+    pub lean: Option<When>,
+
+    /// How a conversation that comes to its size is made less: the size it is kept to (200k, 1m,
+    /// max for all the model takes, or auto, where a long session pays best), the way (trim: old
+    /// outputs and steps go, no model asked; summary: the model sums up the work so far), or both, as
+    /// "200k summary". What it leaves out is as `autocompact` in ~/.config/llx/settings.json has it,
+    /// else auto and trim. /autocompact changes both in a session.
+    #[arg(long, value_name = "SIZE|WAY", help_heading = "Model")]
+    pub autocompact: Option<Said>,
 
     /// A plugin to load, in the Agent Plugins format: a folder with a plugin.json, its skills
     /// listed to the model, its MCP servers called by programs it writes (local ones started in its

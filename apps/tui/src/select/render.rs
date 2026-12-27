@@ -6,7 +6,7 @@ use std::ops::Range;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use super::{Choice, Select, Tabs, WINDOW};
+use super::{Choice, Select, Shape, Tabs, WINDOW};
 use crate::list::{more, window_start};
 use crate::printable::printable;
 use crate::screen::Block;
@@ -19,6 +19,10 @@ impl Select {
         let mut out = titled(&self.title, width);
         if !out.is_empty() {
             out.push(Line::default());
+        }
+        if let Shape::Scale(ways) = &self.shape {
+            out.extend(self.along(ways, width));
+            return (out, None);
         }
         let listed = if self.direct { vec![] } else { self.rows() };
         if let Some(tabs) = self.tabs.as_ref().filter(|_| !self.direct) {

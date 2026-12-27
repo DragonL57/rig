@@ -37,7 +37,7 @@ impl Work {
                 });
             }
             Event::TaskStarted(_) => &|state| state.busy = true,
-            Event::TaskEnded { .. } => &|state| state.busy = false,
+            Event::TaskEnded(_) => &|state| state.busy = false,
             Event::Updated(update) => match &update.title {
                 Some(title) => &|state| state.title.clone_from(title),
                 None => return,

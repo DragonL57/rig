@@ -30,6 +30,13 @@ impl Tool for PatchTool<'_> {
         }
     }
 
+    fn brief(&self) -> ToolSpec {
+        ToolSpec {
+            description: include_str!("brief.md").trim_ascii_end().into(),
+            ..self.spec()
+        }
+    }
+
     fn call(&self, arguments: &Value) -> Result<ToolOutput, ToolError> {
         // The agent refuses other arguments first (their shape is the spec's); a caller that
         // does not still writes nothing.

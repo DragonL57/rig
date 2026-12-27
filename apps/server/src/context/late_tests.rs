@@ -9,6 +9,7 @@ fn a_context_is_gathered_when_first_read_and_once() {
         GATHERED.fetch_add(1, Ordering::SeqCst);
         Gathered {
             lasting: "the rules".into(),
+            plain: String::new(),
             now: "the place".into(),
             left_out: None,
         }

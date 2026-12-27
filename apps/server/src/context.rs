@@ -69,6 +69,8 @@ pub(crate) enum Answer {
 /// The context as it was gathered: `agent::context::Context`, owned.
 pub(crate) struct Gathered {
     pub lasting: String,
+    /// The same without the forms the answer is drawn with: a lean conversation's (K10).
+    pub plain: String,
     pub now: String,
     /// What the project's instructions asked for and did not get, as the person is told it.
     pub left_out: Option<String>,
@@ -91,6 +93,7 @@ pub(crate) fn gather(environment: &Environment) -> Gathered {
     };
     Gathered {
         lasting: joined(&[&forms, &instructions, environment.skills]),
+        plain: joined(&[&instructions, environment.skills]),
         now: joined(&[&describe(environment), environment.repository]),
         left_out,
     }

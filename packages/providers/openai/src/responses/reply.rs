@@ -18,6 +18,8 @@ pub(super) fn text(event: &Value) -> Option<Said<'_>> {
         "response.reasoning_summary_part.added" if event["summary_index"].as_u64() > Some(0) => {
             Some(Said::Thought("\n\n"))
         }
+        // A reasoning sealed, or a call, begins.
+        "response.output_item.added" => Some(Said::Unread),
         _ => None,
     }
 }
@@ -163,6 +165,7 @@ fn usage(response: &Value, model: &str) -> Usage {
         model: response["model"].as_str().unwrap_or(model).to_string(),
         cost: 0.0,
         millis: 0,
+        pace: None,
         input_tokens: tokens("/usage/input_tokens"),
         cached_tokens: tokens("/usage/input_tokens_details/cached_tokens"),
         written_tokens: 0,

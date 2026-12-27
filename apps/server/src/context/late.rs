@@ -29,6 +29,7 @@ impl Late {
     pub(crate) fn said(now: String) -> Self {
         Self::new(move || Gathered {
             lasting: String::new(),
+            plain: String::new(),
             now,
             left_out: None,
         })
@@ -38,6 +39,14 @@ impl Late {
     pub(crate) fn get(&self) -> Context<'_> {
         Context {
             lasting: &self.0.lasting,
+            now: &self.0.now,
+        }
+    }
+
+    /// The same for a lean conversation ([`Gathered::plain`]).
+    pub(crate) fn plain(&self) -> Context<'_> {
+        Context {
+            lasting: &self.0.plain,
             now: &self.0.now,
         }
     }
@@ -56,6 +65,7 @@ impl Late {
         let (fresh, session, root) = (self.clone(), session.clone(), root.to_path_buf());
         Self::new(move || Gathered {
             lasting: fresh.get().lasting.to_string(),
+            plain: fresh.plain().lasting.to_string(),
             now: super::resumed(fresh.get().now, &session, &root),
             left_out: fresh.left_out().map(str::to_string),
         })

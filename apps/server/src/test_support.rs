@@ -164,6 +164,7 @@ pub(crate) fn setup(scratch: &Scratch, mode: Mode, asks: bool) -> (Shared, Seat)
         started: mode,
         modes: crate::modes::Modes::built_in(),
         choice: crate::choice::Choice::new(crate::providers::Provider::openrouter(), "test/model"),
+        compacting: crate::autocompact::Compacting::default(),
         terminal: false,
         asks,
         asking: Mutex::default(),

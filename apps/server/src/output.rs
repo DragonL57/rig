@@ -28,7 +28,7 @@ use serde_json::Value;
 
 use crate::server::Ui;
 use crate::sync::lock;
-use protocol::Event;
+use protocol::{End, Event};
 
 /// The rows an event adds to the trace on stderr, each ending in a newline.
 pub type Draw = Box<dyn FnMut(&Event) -> String + Send>;
@@ -49,7 +49,7 @@ pub struct Drawn {
 pub type Drawing = fn() -> Drawn;
 
 /// The `--json` event schema: a public contract (see CHANGELOG.md).
-pub(crate) const SCHEMA: u32 = 7;
+pub(crate) const SCHEMA: u32 = 8;
 
 /// What the model read of a call: its report, or why it failed.
 fn told(outcome: &Result<ToolOutput, ToolError>) -> &str {
@@ -276,12 +276,13 @@ impl Output {
             atif.completed(summary);
         }
         let error = summary.error.map(|error| Event::Error(error.to_string()));
-        let ended = Event::TaskEnded {
+        let ended = Event::TaskEnded(End {
             status: summary.status.to_string(),
             millis: summary.millis,
             turns: summary.agent.calls,
+            speed: summary.agent.writing.per_second(),
             cost: summary.agent.cost,
-        };
+        });
         if let Some(ui) = &self.ui {
             if let Some(error) = error {
                 ui.send(error);

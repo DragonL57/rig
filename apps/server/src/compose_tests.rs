@@ -208,7 +208,7 @@ fn a_lanes_end_is_told_after_its_monitors_last_word() {
         };
         let watching = |told: &Told| {
             told.iter()
-                .any(|(_, event)| matches!(event, Event::TaskEnded { .. }))
+                .any(|(_, event)| matches!(event, Event::TaskEnded(_)))
                 && told
                     .iter()
                     .any(|(_, event)| matches!(event, Event::Jobs(rows) if !rows.is_empty()))
@@ -216,7 +216,7 @@ fn a_lanes_end_is_told_after_its_monitors_last_word() {
         listen(&mut told, Duration::from_secs(10), &watching);
         let lane = told
             .iter()
-            .find(|(_, event)| matches!(event, Event::TaskEnded { .. }))
+            .find(|(_, event)| matches!(event, Event::TaskEnded(_)))
             .and_then(|(session, _)| session.clone())
             .unwrap();
         let session = lane.clone();

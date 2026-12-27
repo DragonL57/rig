@@ -69,12 +69,14 @@ impl Connection {
     /// The settings a new session starts with: the person's model choice and mode.
     fn starting(&self) -> rpc::Result<Settings> {
         let saved = crate::choice::saved();
-        let choice = crate::choice::resolve(&self.options.models, saved, None);
-        let mode = (self.modes).choose(self.options.mode.as_deref(), self.options.yes);
+        let choice = crate::choice::resolve(&self.common.options.models, saved, None);
+        let mode = (self.common.modes)
+            .choose(self.common.options.mode.as_deref(), self.common.options.yes);
         Ok(Settings::new(
             mode.map_err(Error::internal)?,
-            self.modes.clone(),
+            self.common.modes.clone(),
             choice.map_err(Error::internal)?,
+            self.common.compacting.clone(),
         ))
     }
 

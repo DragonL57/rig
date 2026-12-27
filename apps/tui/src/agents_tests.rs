@@ -10,7 +10,7 @@ use crate::test_support::{
     Term, call, commands, ctrl, done, in_session, key, label, lane_started, press, result, sent,
     task_ended, typed,
 };
-use protocol::Command;
+use protocol::{Command, End};
 
 fn app() -> App {
     App::new(60, 20, vec![])
@@ -247,12 +247,13 @@ fn an_agent_ends_is_closed_and_is_cleared_with_its_conversation() {
     in_agent(
         &mut app,
         "s1",
-        Event::TaskEnded {
+        Event::TaskEnded(End {
             status: "done".into(),
             millis: 10,
             turns: 2,
+            speed: None,
             cost: 0.0,
-        },
+        }),
         now,
     );
     let screen = term.draw(&mut app, now);
@@ -633,12 +634,13 @@ fn hidden_lane_done_sets_unseen_and_notes_it() {
     crate::test_support::history(&mut app);
     let from = |event| in_session("B", event);
     app.frame(from(Event::TaskStarted("fix it".into())), now);
-    let ended = Event::TaskEnded {
+    let ended = Event::TaskEnded(End {
         status: "done".into(),
         millis: 188_000,
         turns: 3,
+        speed: None,
         cost: 0.0,
-    };
+    });
     app.frame(from(ended), now);
     let shown = crate::test_support::history(&mut app);
     assert!(
@@ -663,12 +665,13 @@ fn a_hidden_lane_a_limit_stopped_says_it_reached_one_not_which() {
     crate::test_support::history(&mut app);
     let from = |event| in_session("B", event);
     app.frame(from(Event::TaskStarted("fix it".into())), now);
-    let ended = Event::TaskEnded {
+    let ended = Event::TaskEnded(End {
         status: "exhausted".into(),
         millis: 188_000,
         turns: 3,
+        speed: None,
         cost: 0.0,
-    };
+    });
     app.frame(from(ended), now);
     let shown = crate::test_support::history(&mut app);
     assert!(

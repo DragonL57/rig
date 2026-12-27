@@ -1,7 +1,12 @@
 //! What a reply's usage says: its tokens (read from the cache, written to it, thought), its cost
-//! and who served it, from wherever the host puts each.
+//! and who served it, from wherever the host puts each; and how fast a server on the person's
+//! machine reads and writes, as llama.cpp's says it.
+
+use std::time::Duration;
 
 use contracts::chat::Usage;
+use contracts::pace::Rate;
+use provider_kit::reading::Pace;
 use serde_json::Value;
 
 /// The usage of the reply `value`, from `model`, which took `millis`.
@@ -13,6 +18,7 @@ pub(crate) fn read(value: &Value, model: &str, millis: u64) -> Usage {
         model: value["model"].as_str().unwrap_or(model).to_string(),
         cost: cost(value),
         millis,
+        pace: pace(value).map(told),
         input_tokens: tokens("/usage/prompt_tokens"),
         cached_tokens: said(&CACHE_READ),
         written_tokens: said(&CACHE_WRITTEN),
@@ -20,6 +26,51 @@ pub(crate) fn read(value: &Value, model: &str, millis: u64) -> Usage {
         reasoning_tokens: (value.pointer("/usage/completion_tokens_details/reasoning_tokens"))
             .and_then(Value::as_u64),
         provider: value["provider"].as_str().unwrap_or_default().to_string(),
+    }
+}
+
+/// How far a host says it is, in an event of its stream or a reply put back together: the prompt
+/// while it is read (`prompt_progress`), else the tokens read and written so far (`timings`).
+pub(crate) fn pace(value: &Value) -> Option<Pace> {
+    let number = |of: &Value, name: &str| of[name].as_u64().unwrap_or(0);
+    // Milliseconds, with a fraction from some.
+    let ms = |of: &Value, name: &str| {
+        let seconds = of[name].as_f64().unwrap_or(0.0) / 1000.0;
+        let took = Duration::try_from_secs_f64(seconds).unwrap_or_default();
+        u64::try_from(took.as_millis()).unwrap_or(u64::MAX)
+    };
+    let said = |name: &str| value.get(name).filter(|said| said.is_object());
+    if let Some(progress) = said("prompt_progress") {
+        let cached = number(progress, "cache");
+        return Some(Pace {
+            prompt: number(progress, "total"),
+            cached,
+            read: number(progress, "processed").saturating_sub(cached),
+            read_ms: ms(progress, "time_ms"),
+            ..Pace::default()
+        });
+    }
+    let timings = said("timings")?;
+    let (cached, read) = (number(timings, "cache_n"), number(timings, "prompt_n"));
+    Some(Pace {
+        prompt: cached + read,
+        cached,
+        read,
+        read_ms: ms(timings, "prompt_ms"),
+        written: number(timings, "predicted_n"),
+        written_ms: ms(timings, "predicted_ms"),
+    })
+}
+
+/// The same, as the agent is told it.
+pub(crate) fn told(pace: Pace) -> contracts::pace::Pace {
+    let rate = |tokens, millis| Rate { tokens, millis };
+    contracts::pace::Pace {
+        prompt: pace.prompt,
+        cached: pace.cached,
+        reading: rate(pace.read, pace.read_ms),
+        writing: rate(pace.written, pace.written_ms),
+        first_ms: 0,
     }
 }
 

@@ -2,6 +2,7 @@
 //! wire form (`protocol`), in one place, so the interface never sees a contract, a tool or the
 //! session store.
 
+use contracts::pace::Pace;
 use contracts::tool::{Media, Seen, ToolError, ToolOutput};
 
 /// How a call ended, as the interface shows it: a refusal of the person's is not a failure.
@@ -20,6 +21,20 @@ pub(crate) fn outcome(outcome: &Result<ToolOutput, ToolError>) -> protocol::Outc
                 ToolError::Pictured(_, seen) => pictures(seen),
                 ToolError::Failed(_) | ToolError::Fatal(_) => vec![],
             },
+        },
+    }
+}
+
+/// How far a reply is: its prompt read until its first token is written.
+pub(crate) fn pace(pace: Pace) -> protocol::Pace {
+    match pace.writing.tokens {
+        0 => protocol::Pace::Reading {
+            prompt: pace.prompt,
+            read: pace.cached + pace.reading.tokens,
+            speed: pace.reading.per_second(),
+        },
+        _ => protocol::Pace::Writing {
+            speed: pace.writing.per_second(),
         },
     }
 }

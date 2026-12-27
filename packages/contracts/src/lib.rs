@@ -8,6 +8,7 @@
 //! - [`model`]: the decision-model port: typed questions answered with probabilities. A provider
 //!   package implements [`model::Decider`].
 //! - [`gate`]: a tool asks before an effect (a command, a file change); the app answers.
+//! - [`pace`]: how fast a reply goes, its prompt read and its words written.
 //! - [`person`]: a tool asks the person a question; the app answers, or says nobody can.
 //! - [`history`]: the session-history port. A store package implements [`history::History`].
 //! - [`hooks`]: plugins' hooks around each tool call and at an answer (ARCHITECTURE.md G5).
@@ -27,6 +28,7 @@ pub mod history;
 pub mod hooks;
 pub mod inbox;
 pub mod model;
+pub mod pace;
 pub mod person;
 pub mod shape;
 pub mod tool;

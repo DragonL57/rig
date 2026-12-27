@@ -10,6 +10,7 @@ fn entry(efforts: &[Effort], default: Effort) -> ModelEntry {
         name: "M".into(),
         efforts: efforts.to_vec(),
         default,
+        price: Price::Even,
     }
 }
 

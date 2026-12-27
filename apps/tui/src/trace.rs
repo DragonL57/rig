@@ -95,20 +95,7 @@ impl Trace {
                 )
             }
             Event::Answer(text) => self.block(&cells::agent(text, width)),
-            Event::TaskEnded {
-                status,
-                millis,
-                turns,
-                cost,
-            } => {
-                let end = cells::End {
-                    status,
-                    millis: *millis,
-                    turns: *turns,
-                    cost: *cost,
-                };
-                self.block(&cells::end(&end, width))
-            }
+            Event::TaskEnded(end) => self.block(&cells::end(end, width)),
             Event::Note(text) => style::rows(&cells::note(text, width), self.colour),
             Event::Error(text) => style::rows(&cells::error(text, width), self.colour),
             // The trace has the answer once said whole: `exec` prints it as it always has.

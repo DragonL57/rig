@@ -281,6 +281,29 @@ impl Picker for Ui {
         }
     }
 
+    fn pick_along(
+        &mut self,
+        title: &str,
+        notes: &[String],
+        stops: &[Item],
+        ways: &[Item],
+    ) -> Option<(usize, usize)> {
+        let offered = |&(stop, way): &(usize, usize)| stop < stops.len() && way < ways.len();
+        let ((stops, marked), (ways, way)) = (rows(stops), rows(ways));
+        let asked = Asked::Scale {
+            title: title.into(),
+            notes: notes.to_vec(),
+            stops,
+            marked,
+            ways,
+            way,
+        };
+        match self.ask(asked, None) {
+            Some(Reply::Adjusted(picked)) => picked.filter(offered),
+            _ => None,
+        }
+    }
+
     fn pick_adjustable(
         &mut self,
         title: &str,

@@ -34,6 +34,7 @@ fn entry(id: &str) -> ModelEntry {
         output: 0,
         marks: false,
         sight: None,
+        price: contracts::catalog::Price::Even,
     }
 }
 

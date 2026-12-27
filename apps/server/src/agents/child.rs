@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
-use agent::agent::{Agent, Run, Status};
+use agent::agent::{Agent, Rules, Run, Status};
 use agent::conversation::Conversation;
 use agent::observer::Observer as _;
 use contracts::chat::{Chat, ChatError, Completion, Message, Request};
@@ -21,7 +21,7 @@ use crate::brake::{Halt, Limits, Wanted};
 use crate::mode;
 use crate::output::Written;
 use crate::sync::lock;
-use protocol::Event;
+use protocol::{End, Event};
 
 /// The chat model, stopped when this agent is.
 pub(super) struct Stoppable<'a> {
@@ -148,9 +148,11 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
         let agent = Agent {
             chat: &chat,
             tools,
+            rules: Rules::Full,
             context: kit.context,
             max_turns: kit.max_turns,
             window: model.context,
+            price: model.price,
             model: model.id,
             strategy: kit.strategy,
             observer: &watch,
@@ -177,12 +179,13 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
     if !run.shown {
         watch.show(Event::Answer(run.answer.clone()));
     }
-    watch.show(Event::TaskEnded {
+    watch.show(Event::TaskEnded(End {
         status: status.to_string(),
         millis,
         turns: run.spend.calls,
+        speed: run.spend.writing.per_second(),
         cost: run.spend.cost,
-    });
+    }));
     let owes = own.as_ref().is_some_and(Own::owes);
     keep(kit, registry, id, message, run, (status, halt), (now, owes));
 }

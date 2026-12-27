@@ -115,6 +115,21 @@ fn markers_may_have_spaces_around_them_and_lines_end_in_crlf() {
 }
 
 #[test]
+fn a_new_file_written_without_a_single_plus_is_what_it_says() {
+    let text = "*** Begin Patch\n*** Add File: a.py\n\"\"\"One.\"\"\"\n\ndef f():\n    return 1\n\
+                *** Add File: b\n+x\n*** End Patch";
+    let content = "\"\"\"One.\"\"\"\n\ndef f():\n    return 1\n";
+    let add = |path: &str, content: &str| Hunk::Add {
+        path: path.into(),
+        content: content.into(),
+    };
+    assert_eq!(parse(text), Ok(vec![add("a.py", content), add("b", "x\n")]));
+    // One line with its `+`: the others lack theirs, and which are the file's is not said.
+    let mixed = "*** Begin Patch\n*** Add File: a\n+x\ny\n*** End Patch";
+    assert!(parse(mixed).unwrap_err().contains("line 4"));
+}
+
+#[test]
 fn a_heredoc_around_the_patch_is_taken_off() {
     for open in ["<<EOF", "<<'EOF'", "<<\"EOF\""] {
         let text = format!("{open}\n{}\nEOF\n", patch("*** Delete File: a\n"));
@@ -132,7 +147,7 @@ fn a_wrong_line_is_numbered_as_the_text_has_it_heredoc_and_blank_lines_too() {
     for text in [
         "*** Begin Patch\n*** Add File: a\n+x\n+y\nstray\n*** End Patch",
         "<<'EOF'\n*** Begin Patch\n*** Add File: a\n+x\nstray\n*** End Patch\nEOF",
-        "\n\n*** Begin Patch\n*** Add File: a\nstray\n*** End Patch",
+        "\n\n*** Begin Patch\n*** Delete File: a\nstray\n*** End Patch",
     ] {
         let why = parse(text).unwrap_err();
         assert!(

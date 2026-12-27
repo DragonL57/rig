@@ -7,11 +7,12 @@
 //!
 //! The page is in site/index.html.
 //!
-//! ─ Worked for 48s · 6 turns · $0.0087 ──────────────────────
+//! ─ Worked for 48s · 6 turns · 61 tokens/s · $0.0087 ──────────────────────
 //! ```
 
 use std::fmt::Write as _;
 
+use protocol::{End, Pace};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
@@ -41,18 +42,9 @@ pub(crate) fn agent(text: &str, width: usize) -> Vec<Line<'static>> {
     markdown::render(text.trim(), width)
 }
 
-/// How a task ended.
-pub(crate) struct End<'a> {
-    /// As the run reports it: `done`, `no_data`, `exhausted`, `error`, `interrupted`.
-    pub status: &'a str,
-    pub millis: u64,
-    pub turns: u64,
-    pub cost: f64,
-}
-
 /// A rule across the width with how long the task took and what it cost.
 pub(crate) fn end(end: &End, width: usize) -> Vec<Line<'static>> {
-    let verb = match end.status {
+    let verb = match end.status.as_str() {
         "interrupted" => "Stopped after",
         "error" => "Failed after",
         // Its turns, its time or its budget ran out: the error line under it says which.
@@ -61,8 +53,9 @@ pub(crate) fn end(end: &End, width: usize) -> Vec<Line<'static>> {
     };
     let turns = count(end.turns, "turn");
     let text = format!(
-        "─ {verb} {} · {turns} · ${:.4} ",
+        "─ {verb} {} · {turns}{} · ${:.4} ",
         duration(end.millis),
+        written_at(end.speed),
         end.cost
     );
     let fill = width.saturating_sub(text_width(&text));
@@ -213,6 +206,40 @@ pub(super) fn tokens(count: u64) -> String {
         // From 999,950 the tenth rounds up to `1000.0k`: a million, said as one.
         1000..999_950 => format!("{:.1}k", count as f64 / 1000.0),
         _ => format!("{:.1}M", count as f64 / 1_000_000.0),
+    }
+}
+
+/// What the model does by its host's word: how far it is with the prompt, or how fast it writes
+/// (beside the time). Said once there is a speed to say, so nothing comes and goes in a moment.
+pub(super) fn paced(pace: Option<Pace>) -> (&'static str, String, String) {
+    match pace {
+        Some(Pace::Reading {
+            prompt,
+            read,
+            speed: Some(speed),
+        }) => {
+            let (read, prompt) = (tokens(read), tokens(prompt));
+            let far = format!(" {read} of {prompt} tokens · {}/s", per_second(speed));
+            ("Reading", far, String::new())
+        }
+        Some(Pace::Writing { speed }) => ("Working", String::new(), written_at(speed)),
+        Some(Pace::Reading { speed: None, .. }) | None => ("Working", String::new(), String::new()),
+    }
+}
+
+/// ` · 5.9 tokens/s`, empty where it is not known.
+fn written_at(speed: Option<f64>) -> String {
+    speed.map_or_else(String::new, |speed| {
+        format!(" · {} tokens/s", per_second(speed))
+    })
+}
+
+/// `5.9`, `48`, `290`: two digits of it, so a speed that hardly changes reads the same.
+fn per_second(speed: f64) -> String {
+    match speed {
+        0.0..9.95 => format!("{speed:.1}"),
+        9.95..99.5 => format!("{speed:.0}"),
+        _ => format!("{:.0}", (speed / 10.0).round() * 10.0),
     }
 }
 

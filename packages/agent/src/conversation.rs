@@ -1,14 +1,26 @@
 //! The conversation as the agent keeps it: messages that only grow, so every turn reads its whole
-//! prefix from the prompt cache. A result too long for one message keeps its head and tail. A
-//! picture the person attached stays.
+//! prefix from the prompt cache, until it comes to its size and some of them go (`gone`). A result
+//! too long for one message keeps its head and tail (`cut` where the window bears less). A picture
+//! the person attached stays.
 
 use std::collections::HashSet;
 
 use contracts::chat::Message;
 use contracts::tool::{Image, Seen};
-use serde_json::Value;
 
 use crate::history as fit;
+
+mod cut;
+mod going;
+mod gone;
+mod messages;
+mod place;
+mod told;
+
+pub(crate) use going::Words;
+use gone::Gone;
+pub(crate) use messages::Messages;
+use place::Before;
 
 /// Characters one tool result may take (about 22k tokens). A last resort only: each tool keeps its
 /// own output under this (a command's streams), so the model is never told it saw a whole output
@@ -22,13 +34,10 @@ const REFUSED: &str = "\n(The model's host refused what this showed, so you do n
 /// What a call left without a result (a run that ended mid-turn) is answered with.
 const UNANSWERED: &str = "The call was not carried out: the run ended first.";
 
-/// The messages, and each one's estimated size.
+/// The messages, and what is known of them.
 #[derive(Debug)]
 pub struct Conversation {
-    messages: Vec<Message>,
-    /// Each message's estimated tokens, kept with it: the estimate is asked for at every turn,
-    /// and working it out means writing every call's arguments out again.
-    sizes: Vec<u64>,
+    messages: Messages,
     /// Real tokens per estimated one, as the model's last usage measured them: kept from task to
     /// task, so a follow-up's first request is not sized as if nothing were known (an estimate
     /// that runs high would open the history's gate and rewrite a prefix the cache holds).
@@ -37,6 +46,9 @@ pub struct Conversation {
     /// target (what no stage elides came to more) opens again only once the conversation has
     /// grown a pass's headroom past it.
     settled: u64,
+    gone: Gone,
+    /// What it was before it was summed up, for a rewind.
+    before: Option<Before>,
 }
 
 impl Conversation {
@@ -66,13 +78,20 @@ impl Conversation {
     /// Let go of what earlier turns carried back for a model other than `model` (each value
     /// names its own): no provider sends it to another.
     pub(crate) fn for_model(&mut self, model: &str) {
-        for at in 0..self.messages.len() {
-            if let Some(Message::Assistant { carried, .. }) = self.messages.get_mut(at) {
-                let before = carried.len();
-                carried.retain(|kept| kept["model"] == model);
-                if carried.len() != before {
-                    self.resized(at);
-                }
+        let another = |message: &Message| match message {
+            Message::Assistant { carried, .. } => carried.iter().any(|kept| kept["model"] != model),
+            Message::System(_)
+            | Message::User(_)
+            | Message::ToolResult { .. }
+            | Message::Image { .. } => false,
+        };
+        for at in 0..self.messages().len() {
+            if self.messages().get(at).is_some_and(another) {
+                self.messages.change(at, |message| {
+                    if let Message::Assistant { carried, .. } = message {
+                        carried.retain(|kept| kept["model"] == model);
+                    }
+                });
             }
         }
     }
@@ -80,29 +99,32 @@ impl Conversation {
     /// Let message `at`'s carried go as far as `shed` says it may (see `history`): 1 when it
     /// changed. A value `shed` left null had nothing else, and goes.
     pub(crate) fn shed(&mut self, at: usize, shed: &fit::Shed) -> usize {
-        let Some(Message::Assistant { carried, .. }) = self.messages.get_mut(at) else {
-            return 0;
-        };
-        let mut changed = false;
-        for kept in carried.iter_mut() {
-            changed |= shed(kept);
-        }
-        carried.retain(|kept| !kept.is_null());
-        if !changed {
+        let carries = |message: &Message| matches!(message, Message::Assistant { carried, .. } if !carried.is_empty());
+        if !self.messages().get(at).is_some_and(carries) {
             return 0;
         }
-        self.resized(at);
-        1
+        let changed = self.messages.change(at, |message| {
+            let mut changed = false;
+            if let Message::Assistant { carried, .. } = message {
+                for kept in carried.iter_mut() {
+                    changed |= shed(kept);
+                }
+                carried.retain(|kept| !kept.is_null());
+            }
+            changed
+        });
+        usize::from(changed == Some(true))
     }
 
     /// A conversation that goes on from `messages` (another's, as its last request sent them):
     /// the calls they leave open are answered with `unanswered`, as results, not failures.
     pub fn of(messages: Vec<Message>, unanswered: &str) -> Self {
         let mut conversation = Self {
-            sizes: messages.iter().map(fit::tokens).collect(),
-            messages,
+            messages: Messages::of(messages),
             ratio: 1.0,
             settled: 0,
+            gone: Gone::default(),
+            before: None,
         };
         for id in conversation.open_calls() {
             conversation.push(Message::ToolResult {
@@ -116,13 +138,18 @@ impl Conversation {
     }
 
     pub fn messages(&self) -> &[Message] {
+        self.messages.all()
+    }
+
+    /// The messages with their sizes and places.
+    pub(crate) fn placed(&self) -> &Messages {
         &self.messages
     }
 
     /// What the model said in its last turn, beside its calls: empty when it only called.
     pub(crate) fn last_said(&self) -> &str {
         let last = self
-            .messages
+            .messages()
             .iter()
             .rev()
             .find_map(|message| match message {
@@ -135,24 +162,8 @@ impl Conversation {
         last.flatten().unwrap_or_default()
     }
 
-    /// The conversation as it was when it had `len` messages: a rewind to before a task.
-    pub fn truncate(&mut self, len: usize) {
-        self.messages.truncate(len.max(1));
-        self.sizes.truncate(self.messages.len());
-        // What the last pass left is no measure of a conversation taken back.
-        self.settled = 0;
-    }
-
     pub(crate) fn push(&mut self, message: Message) {
-        self.sizes.push(fit::tokens(&message));
         self.messages.push(message);
-    }
-
-    /// Message `at` changed in place: its size with it.
-    fn resized(&mut self, at: usize) {
-        if let (Some(size), Some(message)) = (self.sizes.get_mut(at), self.messages.get(at)) {
-            *size = fit::tokens(message);
-        }
     }
 
     /// Answer every tool call left without a result, so the conversation can go on: a model
@@ -168,7 +179,7 @@ impl Conversation {
     fn open_calls(&self) -> Vec<String> {
         let mut answered = HashSet::new();
         let mut calls = vec![];
-        for message in &self.messages {
+        for message in self.messages() {
             match message {
                 Message::Assistant { calls: made, .. } => calls.extend(made),
                 Message::ToolResult { id, .. } => {
@@ -195,20 +206,22 @@ impl Conversation {
 
     /// `more` said at the end of the last call's result, which no request has carried yet.
     pub(crate) fn add_to_result(&mut self, more: &str) {
-        let last = self.messages.len().saturating_sub(1);
-        if let Some(Message::ToolResult { content, .. }) = self.messages.get_mut(last) {
-            content.push_str(more);
-            self.resized(last);
-        }
+        self.change_result(|content, _| content.push_str(more));
     }
 
     /// What the last call's result showed, beside its words.
     pub(crate) fn see(&mut self, shown: Vec<Seen>) {
-        let last = self.messages.len().saturating_sub(1);
-        if let Some(Message::ToolResult { seen, .. }) = self.messages.get_mut(last) {
-            *seen = shown;
-            self.resized(last);
-        }
+        self.change_result(|_, seen| *seen = shown);
+    }
+
+    /// The last message changed by `change`, where it is a call's result: its words and what it showed.
+    fn change_result(&mut self, change: impl FnOnce(&mut String, &mut Vec<Seen>)) {
+        let last = self.messages().len().saturating_sub(1);
+        self.messages.change(last, |message| {
+            if let Message::ToolResult { content, seen, .. } = message {
+                change(content, seen);
+            }
+        });
     }
 
     /// Let go of what the oldest results showed once there are more than `most` pictures and
@@ -219,7 +232,7 @@ impl Conversation {
             let bytes = message.seen().iter().map(|it| it.media.data().len());
             (message.seen().len(), bytes.sum::<usize>())
         };
-        let sizes: Vec<(usize, usize)> = self.messages.iter().map(size).collect();
+        let sizes: Vec<(usize, usize)> = self.messages().iter().map(size).collect();
         let mut held = (sizes.iter()).fold((0, 0), |all, one| (all.0 + one.0, all.1 + one.1));
         let all = held.0;
         if held.0 <= most && held.1 <= heaviest {
@@ -238,22 +251,28 @@ impl Conversation {
 
     /// Let go of what every result showed, its host refusing it: how many went.
     pub(crate) fn blind(&mut self) -> usize {
-        (0..self.messages.len())
+        (0..self.messages().len())
             .map(|at| self.unsee(at, REFUSED))
             .sum()
     }
 
     /// Message `at` without what it showed, if it showed any, its words saying `why`: how many went.
     fn unsee(&mut self, at: usize, why: &str) -> usize {
-        let Some(Message::ToolResult { seen, content, .. }) = self.messages.get_mut(at) else {
+        let shows = |message: &Message| !message.seen().is_empty();
+        if !self.messages().get(at).is_some_and(shows) {
             return 0;
-        };
-        let went = std::mem::take(seen).len();
-        if went > 0 {
-            content.push_str(why);
-            self.resized(at);
         }
-        went
+        let went = self.messages.change(at, |message| match message {
+            Message::ToolResult { seen, content, .. } => {
+                content.push_str(why);
+                std::mem::take(seen).len()
+            }
+            Message::System(_)
+            | Message::User(_)
+            | Message::Assistant { .. }
+            | Message::Image { .. } => 0,
+        });
+        went.unwrap_or(0)
     }
 
     /// A picture the person attached to their message, named as they named it.
@@ -268,46 +287,7 @@ impl Conversation {
 
     /// The tokens the conversation takes, estimated.
     pub(crate) fn tokens(&self) -> u64 {
-        self.sizes.iter().sum()
-    }
-
-    /// The tokens message `at` takes, estimated, as kept with it.
-    pub(crate) fn size_at(&self, at: usize) -> u64 {
-        self.sizes.get(at).copied().unwrap_or(0)
-    }
-
-    /// Replace message `at`'s output, or its calls' large arguments, by pointers (see `history`);
-    /// how many were replaced.
-    pub(crate) fn elide(&mut self, at: usize) -> usize {
-        let elided = match self.messages.get_mut(at) {
-            Some(Message::ToolResult { content, seen, .. }) => {
-                *content = fit::pointer(content.chars().count());
-                seen.clear();
-                1
-            }
-            Some(Message::Assistant { calls, .. }) => {
-                let mut elided = 0;
-                for call in calls {
-                    // A text tool's arguments are the text itself.
-                    let values: Vec<&mut Value> = match call.arguments.is_object() {
-                        true => (call.arguments.as_object_mut().into_iter())
-                            .flat_map(|map| map.values_mut())
-                            .collect(),
-                        false => vec![&mut call.arguments],
-                    };
-                    for value in values {
-                        if let Some(text) = value.as_str().filter(|text| fit::worth(text)) {
-                            *value = Value::String(fit::argument(text.chars().count()));
-                            elided += 1;
-                        }
-                    }
-                }
-                elided
-            }
-            Some(Message::System(_) | Message::User(_) | Message::Image { .. }) | None => 0,
-        };
-        self.resized(at);
-        elided
+        self.messages.tokens()
     }
 
     /// A call that did nothing useful, and why.

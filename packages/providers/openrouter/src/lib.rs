@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod auth;
+mod bound;
 mod calls;
 mod carry;
 pub mod chat;

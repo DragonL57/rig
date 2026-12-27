@@ -2,12 +2,12 @@
 
 use std::time::Instant;
 
-use protocol::{Label, Outcome};
+use protocol::{End, Label, Outcome};
 use ratatui::text::{Line, Span};
 
 use super::AgentState;
 use crate::app::App;
-use crate::cells::{self, End};
+use crate::cells;
 use crate::printable::printable;
 use crate::screen::Block;
 use crate::style;
@@ -74,33 +74,19 @@ impl App {
     }
 
     /// The task of the session at `at` ended: its last row, and a line where it is not seen.
-    pub(super) fn task_ended(
-        &mut self,
-        at: usize,
-        status: String,
-        millis: u64,
-        turns: u64,
-        cost: f64,
-    ) -> Block {
+    pub(super) fn task_ended(&mut self, at: usize, end: End) -> Block {
+        let (status, millis) = (end.status.clone(), end.millis);
         let width = self.width;
         let view = &mut self.views.sessions[at];
         view.busy = None;
+        view.pace = None;
         view.running.clear();
         view.worked += millis;
         if let Some(lane) = &mut view.lane {
             lane.stopping = false;
         }
         view.tasks += 1;
-        let ended = status.clone();
-        let block = Block::drawn(width, move |width| {
-            let end = End {
-                status: &ended,
-                millis,
-                turns,
-                cost,
-            };
-            cells::end(&end, width)
-        });
+        let block = Block::drawn(width, move |width| cells::end(&end, width));
         // Its lane hears of an agent's end too, and the session shown of a lane's that
         // is not.
         let parent = view.parent.clone().and_then(|id| self.views.find(&id));

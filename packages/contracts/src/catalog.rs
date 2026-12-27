@@ -83,6 +83,20 @@ pub struct ModelEntry {
     pub marks: bool,
     /// What it sees; `None` for a model that only reads, or of which nothing says.
     pub sight: Option<Sight>,
+    pub price: Price,
+}
+
+/// What each token of a request costs as there are more of them: the size a conversation is best kept
+/// to goes by it (C10).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Price {
+    /// The same, however many there are, or as far as is known.
+    #[default]
+    Even,
+    /// More, in a request of more tokens than these.
+    DearerPast(u64),
+    /// Nothing but the time to read it: the model runs on the person's own machine.
+    Own,
 }
 
 /// What a model sees beside the text it reads (B13).

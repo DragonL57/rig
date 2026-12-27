@@ -55,9 +55,10 @@ impl Connection {
     }
 
     fn status(&self) -> Value {
-        let current = crate::choice::resolve(&self.options.models, crate::choice::saved(), None)
-            .ok()
-            .map(|choice| choice.provider);
+        let current =
+            crate::choice::resolve(&self.common.options.models, crate::choice::saved(), None)
+                .ok()
+                .map(|choice| choice.provider);
         let state = match current.as_ref().and_then(Provider::signed_in) {
             Some(_) => "authenticated",
             None => "unauthenticated",

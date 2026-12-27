@@ -34,6 +34,36 @@ pub(crate) enum Reply {
     /// An answer streamed in two parts: the first written at once, the rest only once the file
     /// exists, so a test sees what is on screen while the model is still writing.
     Held(String, std::path::PathBuf, String),
+    /// A stream's events as a server on the person's machine writes them, each sent as it comes.
+    Events(Vec<Sent>),
+}
+
+/// One step of [`Reply::Events`].
+pub(crate) enum Sent {
+    Event(Value),
+    /// What follows is sent once the file exists.
+    Until(std::path::PathBuf),
+}
+
+/// How far a local server is with the prompt: `read` of `total` tokens, 320 of them from its
+/// cache, `ms` after it began.
+pub(crate) fn progress(total: u64, read: u64, ms: u64) -> Sent {
+    Sent::Event(
+        json!({"choices": [{"index": 0, "delta": {"role": "assistant", "content": null},
+            "finish_reason": null}],
+        "prompt_progress": {"total": total, "cache": 320, "processed": read, "time_ms": ms}}),
+    )
+}
+
+/// `delta` as a local server writes it, `n` tokens written in `ms` after a prompt of 1,480 read at
+/// 288.5 a second; the last one ends the reply with `why`.
+pub(crate) fn wrote(delta: &Value, (n, ms): (u64, f64), why: Option<&str>) -> Sent {
+    Sent::Event(
+        json!({"choices": [{"index": 0, "delta": delta, "finish_reason": why}],
+        "usage": {"prompt_tokens": 1480, "completion_tokens": n},
+        "timings": {"cache_n": 320, "prompt_n": 1160, "prompt_ms": 4020.5,
+            "predicted_n": n, "predicted_ms": ms}}),
+    )
 }
 
 impl Reply {
@@ -266,6 +296,9 @@ fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
         let next = take(&mut shared.script, &request.to_string());
         (next, shared.requests.len())
     };
+    if let Some(Reply::Events(events)) = next {
+        return respond_events(stream, &events);
+    }
     let held = holding(&mut next);
     let (status, mut body) = loop {
         let message = match next {
@@ -286,6 +319,8 @@ fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
             Some(Reply::Decided(choice, probabilities)) => {
                 break (200, decision(&request, &choice, &probabilities));
             }
+            // Answered before, as it is (`respond_events`).
+            Some(Reply::Events(_)) => return,
             // A held reply was made its whole text before (`holding`).
             Some(Reply::Text(text) | Reply::Held(text, ..)) => {
                 json!({"role": "assistant", "content": text})
@@ -417,11 +452,24 @@ fn respond_streamed(mut stream: TcpStream, completion: &Value) {
 
 /// `completion` streamed as a host writes it, chunk by chunk: the first part of its text, then,
 /// once `file` exists, the rest and the end.
-fn respond_held(mut stream: TcpStream, completion: &Value, parts: [&str; 2], file: &Path) {
+fn respond_held(stream: TcpStream, completion: &Value, parts: [&str; 2], file: &Path) {
     let event = |delta: Value, end: Value| {
-        json!({"model": completion["model"], "usage": completion["usage"],
-            "choices": [{"index": 0, "delta": delta, "finish_reason": end}]})
+        Sent::Event(
+            json!({"model": completion["model"], "usage": completion["usage"],
+            "choices": [{"index": 0, "delta": delta, "finish_reason": end}]}),
+        )
     };
+    let events = [
+        event(json!({"content": parts[0]}), Value::Null),
+        Sent::Until(file.into()),
+        event(json!({"content": parts[1]}), Value::Null),
+        event(json!({}), json!("stop")),
+    ];
+    respond_events(stream, &events);
+}
+
+/// `events` streamed chunk by chunk, then the stream's end.
+fn respond_events(mut stream: TcpStream, events: &[Sent]) {
     let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
                 Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
     let _ = stream.write_all(head.as_bytes());
@@ -429,21 +477,16 @@ fn respond_held(mut stream: TcpStream, completion: &Value, parts: [&str; 2], fil
         let _ = write!(stream, "{:x}\r\n{text}\r\n", text.len());
         let _ = stream.flush();
     };
-    chunk(&format!(
-        "data: {}\n\n",
-        event(json!({"content": parts[0]}), Value::Null)
-    ));
-    let _ = eventually(Duration::from_secs(30), Duration::from_millis(20), || {
-        file.exists().then_some(())
-    });
-    chunk(&format!(
-        "data: {}\n\n",
-        event(json!({"content": parts[1]}), Value::Null)
-    ));
-    chunk(&format!(
-        "data: {}\n\ndata: [DONE]\n\n",
-        event(json!({}), json!("stop"))
-    ));
+    for sent in events {
+        match sent {
+            Sent::Event(event) => chunk(&format!("data: {event}\n\n")),
+            Sent::Until(file) => {
+                let (wait, every) = (Duration::from_secs(30), Duration::from_millis(20));
+                let _ = eventually(wait, every, || file.exists().then_some(()));
+            }
+        }
+    }
+    chunk("data: [DONE]\n\n");
     chunk("");
 }
 

@@ -16,6 +16,8 @@ fn slash_commands_are_not_tasks() {
         // Another spelling of /rewind.
         ("/undo", Some(Entry::Rewind)),
         ("/frobnicate", unknown("frobnicate")),
+        ("/autocompact", Some(Entry::Autocompact(String::new()))),
+        ("/autocompact 200k", Some(Entry::Autocompact("200k".into()))),
         (
             "add a test for /api/users",
             Some(Entry::Task("add a test for /api/users".into())),

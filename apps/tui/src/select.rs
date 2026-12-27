@@ -27,7 +27,17 @@ use tabs::Tabs;
 
 mod preview;
 pub(crate) mod render;
+mod scale;
 mod tabs;
+
+/// How the options lie.
+#[derive(Default)]
+enum Shape {
+    #[default]
+    List,
+    /// From less to more, side by side, with the ways to choose from under them (`scale`).
+    Scale(scale::Ways),
+}
 
 /// Options shown at once; a longer list scrolls with the marked one.
 const WINDOW: usize = 12;
@@ -101,6 +111,7 @@ pub(crate) struct Select {
     adjustments: Option<Vec<protocol::Adjustment>>,
     /// The rows in groups, one listed at a time.
     tabs: Option<Tabs>,
+    shape: Shape,
 }
 
 impl Select {
@@ -227,6 +238,9 @@ impl Select {
             }
             let sent = composer.key(key);
             return sent.map(|text| Picked::Typed(self.at, text.trim().to_string()));
+        }
+        if let Shape::Scale(_) = self.shape {
+            return self.slide(key);
         }
         let toggles = self.multiple && key.code == KeyCode::Char(' ');
         if let Some(search) = self.search.as_mut().filter(|_| !toggles) {

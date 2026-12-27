@@ -18,7 +18,7 @@ and Localix (rule ids, ratchets, poke-then-pull sync).
 
 ## Bird's-eye view
 
-llx is a model in a loop over five tools: `bash`, through which it reads, searches and runs the checks, `apply_patch`, through which it changes files (B1-B5), `ask`, `agents` and `jobs`; where a session has MCP servers it is offered a sixth, `mcp`, whose programs call their tools (B1, B12). Plugins in the Agent Plugins format add skills, MCP servers and hooks without adding a tool of their own (G1-G7). The loop decides; it knows no technology. Tools, stores and providers are technology behind ports. One composition root wires
+llx is a model in a loop over five tools: `bash`, through which it reads, searches and runs the checks, `apply_patch`, through which it changes files (B1-B5), `ask`, `agents` and `jobs`; where a session has MCP servers it is offered a sixth, `mcp`, whose programs call their tools (B1, B12). Plugins in the Agent Plugins format add skills, MCP servers and hooks without adding a tool of their own (G1-G7). A model on the person's machine is asked with fewer of them (K10). The loop decides; it knows no technology. Tools, stores and providers are technology behind ports. One composition root wires
 them for a session. A session runs in a server, and an interface shows it through a protocol,
 in the same process: the server on its threads, the interface on its own, frames over channels
 between them. Nothing a person sees is known below the interface; nothing a model or a tool
@@ -137,6 +137,24 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
   other model picks it, and it goes out with every request the same (C4). A decision model that
   picked one as a conversation opened (`auto`, the `Advisor` port, `--no-advice`) is retired
   (owner, 2026-12-25).
+- **C10** _checked_: a conversation that comes to the size it may hold is made less and goes on,
+  however small that size is and however long the work: it never ends for want of room. The size is
+  the person's choice, else the one a long session pays best at (owner, 2026-12-27): every request
+  sends the whole conversation, and every pass loses something and has the rest read anew. It goes by
+  the way, never past where the catalog says the model's price goes up (A4), and is all of the window
+  of a model on the person's own machine, where only what is read anew costs. The numbers are
+  measured, and say so where they stand (`history::best`). How is their choice too.
+  Trimmed, unless they chose otherwise, and no model is asked: what is needed
+  least goes first and the oldest of it first, old reasoning, outputs and large arguments, then whole
+  steps, then the model's own old words. Or summed up: the model writes a note to itself, in one
+  request that begins as its last one did, so the cache holds it (C4), and where no whole note comes
+  the conversation is trimmed. Either way the latest steps stay word for word, and what the person
+  said goes last: the middle of what is long of it, and their oldest messages only where the model's
+  own window has no room without them. The goal it is at always stays, and what its last calls got
+  back, which it has not read yet. What went leaves the files changed in it, its long outputs by their
+  commands, and the names, paths and numbers met in it, as those are what a model lacks most and a
+  summary keeps least; and its whole text is in a file the model may read again and is told of, the
+  person's alone, for a day, as a long output's is.
 
 ## Port rules (contracts)
 
@@ -171,10 +189,10 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
 - **A4**: one source of truth for models: every model fact comes from `providers/models`. No
   provider keeps its own list; no app code hard-codes a model, window or level. A default is a
   policy the app states by a catalog id. The one exception is a host the catalog cannot know
-  (`providers/local`): a server on the person's own machine (Ollama, LM Studio, llama.cpp's,
-  the settings' own) or any other host of chat completions the settings name. What it runs and
-  with what context only the host or the person can say, so the host is asked, each time, and
-  the settings are read; nothing of it is kept or built in. What models.dev does not say of a model,
+  (`providers/local`): a server on the person's own machine (Ollama, LM Studio, llama.cpp's, the settings' own) or any other host of chat completions the
+  settings name. What it runs and with what context only the host or the person can say, so the host
+  is asked, each time, and the settings are read; nothing of it is kept or built in, but the two
+  levels the models of the server at port 7117 take, which no server's answer says. What models.dev does not say of a model,
   how large it sees a picture, `providers/models` says beside it (`sight`), each line with where it is
   from.
 - **A5**: how to call a provider (wire, auth, retries) lives in its package; which provider a
@@ -241,6 +259,19 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
   still fails goes on, once. The model is asked how many pieces the work is once in each goal,
   after its first calls (`Inbox::aside`), as it minds best what it read last; nothing else pushes it
   to split. It is quicker and costs more, so the person can turn it off (`split` in the settings).
+- **K10** _checked_: a model on the person's own machine reads a few hundred tokens a second, answers
+  one request at a time and minds little at once, so it is asked the lean way (owner, 2026-12-26):
+  the rules in their short form (`lean.md` beside `prompt.md`, as general, C7), the tools for files
+  and commands alone, in few words (`Tool::brief`: `bash`, `apply_patch`, `ask` where someone
+  answers, `mcp` while there are servers), with no `agents` and no `jobs`, so a command past its time
+  is killed as an agent's is (B9), none of the forms an answer is drawn with, and no request or
+  question of llx's own beside the task (a title, K9's). Aimed at 1,500 tokens before the person's
+  words. What keeps a run safe is the same and said in the same words: the gate, the sandbox, the
+  mode. `--lean` says when, else `lean` in the settings: `auto`, where the model runs on this
+  machine, `always` or `never`. It is decided in one place (`lean.rs`), as a conversation begins,
+  and nothing below decides it again: the agent has its `Rules`. A conversation keeps the way
+  it began, whatever model it goes on with (C4), and the person is told so when the model they switch
+  to would be asked the other way.
 
 ## Protocol rules (the seam between interface and server)
 
@@ -488,8 +519,9 @@ cases cite the specification's sections.
   `budget.rs`), for every file of `src/` and every build script. A file that would go past it is
   split by what it does before the change lands, never let through. Test files do not count, and
   split by feature when they grow hard to read.
-- **S2** _checked_: at most 50,000 lines of working code in all; new code is paid for by cuts
-  first, and going over needs the owner's approval, asked with the numbers and the alternatives.
+- **S2** _checked_: at most 70,000 lines of working code in all (raised by the owner from 50,000,
+  2026-12-26); new code is paid for by cuts first, and going over needs the owner's approval, asked
+  with the numbers and the alternatives.
 - **S3** _checked_: unit tests live beside the code: `x.rs` ends with
   `#[cfg(test)] #[path = "x_tests.rs"] mod tests;`. The ports are faked, never a network.
 - **S4** _checked_: every crate takes the workspace's lints (`[lints] workspace = true`), and
@@ -593,7 +625,7 @@ cases cite the specification's sections.
 
 ## Budgets
 
-- 50,000 lines of working code (S2), 300 per file (S1).
+- 70,000 lines of working code (S2), 300 per file (S1).
 - The release binary under 7 MiB (CI: `scripts/check --only size`, which warns past 6 MiB; raised
   by the owner from 3 MiB for a release that unwinds a panic, W8, and from 5 for the engine of
   B12, 2026-12-25: 6.1 MB on Linux x86-64, the largest it is held on, where 5.1 was; the pictures'

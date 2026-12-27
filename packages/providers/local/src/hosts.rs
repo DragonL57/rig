@@ -1,6 +1,8 @@
 //! The hosts looked for: the well-known local servers at the address each listens on by default,
 //! then those the person's settings name, local or not.
 
+use contracts::catalog::Effort;
+
 use crate::Host;
 
 /// Whether the well-known hosts are looked for.
@@ -11,21 +13,31 @@ pub enum Known {
     Skipped,
 }
 
-/// Every host that may run models: Ollama's (at `ollama_host`, as `OLLAMA_HOST` names it, else
-/// its default), LM Studio's and llama.cpp's server's, then `named`, the settings'. One of the same
-/// id as another replaces it.
+/// Every host that may run models: one's at port 7117, Ollama's (at `ollama_host`, as `OLLAMA_HOST`
+/// names it, else its default), LM Studio's and llama.cpp's server's, then `named`, the settings'.
+/// One of the same id as another replaces it, its models at the other's levels where it says none.
 #[must_use]
 pub fn hosts(ollama_host: Option<&str>, known: Known, named: Vec<Host>) -> Vec<Host> {
-    let mut hosts: Vec<Host> = match known {
+    let well_known = [
+        Host {
+            // Its model thinks or does not: there is no level between.
+            efforts: vec![Effort::Off, Effort::High],
+            ..plain("local", "Local server", "http://127.0.0.1:7117/v1")
+        },
+        plain("ollama", "Ollama", &ollama(ollama_host)),
+        plain("lmstudio", "LM Studio", "http://127.0.0.1:1234/v1"),
+        plain("llama.cpp", "llama.cpp", "http://127.0.0.1:8080/v1"),
+    ];
+    let mut hosts = match known {
         Known::Skipped => vec![],
-        Known::Looked => vec![
-            plain("ollama", "Ollama", &ollama(ollama_host)),
-            plain("lmstudio", "LM Studio", "http://127.0.0.1:1234/v1"),
-            plain("llama.cpp", "llama.cpp", "http://127.0.0.1:8080/v1"),
-        ],
+        Known::Looked => well_known.to_vec(),
     };
-    for named in named {
+    for mut named in named {
         hosts.retain(|host| host.id != named.id);
+        let same = well_known.iter().find(|host| host.id == named.id);
+        if let Some(same) = same.filter(|_| named.efforts.is_empty()) {
+            named.efforts.clone_from(&same.efforts);
+        }
         hosts.push(named);
     }
     hosts

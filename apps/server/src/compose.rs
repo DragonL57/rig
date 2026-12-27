@@ -18,11 +18,15 @@ pub(crate) use offer::Calls;
 pub(crate) use rig::Rig;
 pub(crate) use setup::{Seat, Shared};
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use agent::history::{Desk, Shelf};
+use contracts::chat::ToolCall;
 use contracts::gate::Gate;
 use contracts::hooks::Hooks;
 use contracts::person::{Person, Question, Reply};
+use protocol::WorksOn;
 use tools::ask::AskTool;
 
 use crate::agents::Registry;
@@ -36,8 +40,10 @@ use crate::jobs::{self, Jobs};
 use crate::live::LiveChat;
 use crate::mode::{ModeCell, ModeGate};
 use crate::output::Output;
+use crate::printable::one_line;
 use crate::server::Ui;
 use crate::server::asking::{UiGate, UiPerson};
+use crate::server::label::{label, works_on};
 use crate::sync::lock;
 
 /// Build a lane's agent from `seat` over `shared`, around `models`, reporting on `output` and
@@ -133,11 +139,18 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
     let sight = || lock(&model).sight;
     // Each participant keeps its own conversation; one pipeline prepares them all, keeping the
     // instruction files read as long as it can and letting old turns' reasoning go first, as its
-    // provider says it may.
+    // provider says it may; the size it is kept under and the way are the person's.
+    let compacting = shared.compacting.clone();
     let strategy = agent::history::Pipeline::shedding(
         Box::new(crate::instructions::reads_one),
         Box::new(crate::providers::shed),
-    );
+    )
+    .choosing(Box::new(move || compacting.now()))
+    .at(Desk {
+        shelve: Box::new(shelved),
+        changes: Box::new(changed),
+        titles: Box::new(titled),
+    });
     // The plugins' hooks around an agent's calls, in the session's name; no `Stop` (§7.3.8).
     let agents_hooks = crate::plugins::Hooked {
         plugins: shared.plugins,
@@ -191,6 +204,7 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         session: seat.session.id.clone(),
         cwd: workspace.root().display().to_string(),
         splits: kit.splits,
+        offered: &kit.main,
         gate: base.gate,
     };
     let lane = Lane {
@@ -202,6 +216,35 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         hidden: &hidden_names,
     };
     rig::drive(base, &lane, seat, work)
+}
+
+/// `text`, which goes out of a conversation, put after what went before it, for the model to read
+/// again.
+fn shelved(shelf: Option<&Shelf>, text: &str) -> Option<Shelf> {
+    let file = tools::shelf::put(shelf.map(|shelf| Path::new(&shelf.file)), text)?;
+    Some(Shelf {
+        file: tools::workspace::written(&file),
+        lines: shelf.map_or(0, |shelf| shelf.lines) + text.matches('\n').count(),
+    })
+}
+
+/// The files `call` changes: a patch names them.
+fn changed(call: &ToolCall) -> Vec<String> {
+    match works_on(&call.name, &call.arguments) {
+        WorksOn::Files(files) => files,
+        WorksOn::Command { .. } | WorksOn::Other => vec![],
+    }
+}
+
+/// What `call` was, in a line: its command, or what the person is told of it.
+fn titled(call: &ToolCall) -> String {
+    match works_on(&call.name, &call.arguments) {
+        WorksOn::Command { command, .. } => one_line(&command),
+        WorksOn::Files(_) | WorksOn::Other => {
+            let label = label(&call.name, &call.arguments);
+            format!("{} {}", label.done, label.subject)
+        }
+    }
 }
 
 /// What [`assemble`] made, for the rest of the lane to borrow.

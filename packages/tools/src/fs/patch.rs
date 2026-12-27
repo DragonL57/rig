@@ -65,9 +65,9 @@ const MOVE: &str = "*** Move to: ";
 const END_OF_FILE: &str = "*** End of File";
 
 /// The hunks of `text`, every line of it read: the markers may have spaces around them, the whole
-/// may sit in a shell heredoc (`<<'EOF'`), and a first hunk needs no `@@`. What is wrong is told
-/// with its line, numbered as the text has it: the blank lines and the heredoc before the patch
-/// count.
+/// may sit in a shell heredoc (`<<'EOF'`), a first hunk needs no `@@`, and a new file may leave out
+/// its every `+` ([`plain`]). What is wrong is told with its line, numbered as the text has it: the
+/// blank lines and the heredoc before the patch count.
 fn parse(text: &str) -> Result<Vec<Hunk>, String> {
     let blank = text
         .lines()
@@ -77,7 +77,7 @@ fn parse(text: &str) -> Result<Vec<Hunk>, String> {
     let (first, body) = inside(&all)?;
     let mut hunks = vec![];
     let mut ended = Ended::No;
-    for (index, line) in body.iter().enumerate() {
+    for (index, (line, plain)) in body.iter().zip(plain(body)).enumerate() {
         let number = blank + first + index + 1;
         let probe = probed(line, matches!(hunks.last(), Some(Hunk::Update { .. })));
         ended = match (ended, probe) {
@@ -88,7 +88,8 @@ fn parse(text: &str) -> Result<Vec<Hunk>, String> {
                 return Err(format!("invalid patch, line {number}: text after '{END}'"));
             }
             (Ended::No | Ended::Yes | Ended::Begun, _) => {
-                step(&mut hunks, line)
+                let added = plain.then(|| format!("+{line}"));
+                step(&mut hunks, added.as_deref().unwrap_or(line))
                     .map_err(|why| format!("invalid patch, line {number}: {why}"))?;
                 Ended::No
             }
@@ -99,6 +100,22 @@ fn parse(text: &str) -> Result<Vec<Hunk>, String> {
         return Err("invalid patch: it changes no file".into());
     }
     Ok(hunks)
+}
+
+/// Which lines of `body` are of a new file written without one `+`: a small model forgets them,
+/// and what it means is plain. Where one line has its `+`, the others lack theirs.
+fn plain(body: &[&str]) -> Vec<bool> {
+    let mut plain = vec![false; body.len()];
+    let ends = |line: &str| header(line.trim()) || [BEGIN, END].contains(&line.trim());
+    let adds = (0..body.len()).filter(|at| body[*at].starts_with(ADD));
+    for from in adds.map(|at| at + 1) {
+        let own = body[from..].iter().take_while(|line| !ends(line));
+        let to = from + own.count();
+        if !body[from..to].iter().any(|line| line.starts_with('+')) {
+            plain[from..to].fill(true);
+        }
+    }
+    plain
 }
 
 /// Whether the line before was the patch's end: a model that ends its patch after each file, or

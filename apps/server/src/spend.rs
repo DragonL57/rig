@@ -11,6 +11,7 @@ mod miss;
 use std::fmt::Write as _;
 
 use contracts::history::{Session, Spent, Step};
+use contracts::pace::Rate;
 
 pub(crate) use miss::{Cause, Miss, Streams};
 
@@ -36,6 +37,8 @@ struct Sum {
     written: u64,
     output: u64,
     cost: f64,
+    reading: Rate,
+    writing: Rate,
 }
 
 impl Sum {
@@ -46,6 +49,8 @@ impl Sum {
         self.written += spent.written_tokens;
         self.output += spent.output_tokens;
         self.cost += spent.cost;
+        self.reading.add(spent.reading);
+        self.writing.add(spent.writing);
     }
 
     fn row(&self, out: &mut String, label: &str) {
@@ -206,6 +211,7 @@ pub(crate) fn detail(session: &Session) -> String {
     table(&mut out, "by task", tasks);
     table(&mut out, "by agent", named(&read.streams));
     table(&mut out, "by model", named(&read.models));
+    speeds(&mut out, &read.models);
     misses(&mut out, &read);
     out.push_str("\ndearest requests\n");
     for (task, name, spent) in &read.dearest {
@@ -220,6 +226,21 @@ pub(crate) fn detail(session: &Session) -> String {
         );
     }
     out
+}
+
+/// How fast each model read its prompts and wrote, where it is known of any.
+fn speeds(out: &mut String, models: &[(String, Sum)]) {
+    let mut title = "\nspeed\n";
+    for (model, sum) in named(models) {
+        let known = [("read", sum.reading), ("wrote", sum.writing)].map(|(did, rate)| {
+            (rate.per_second()).map(|speed| format!("{did} {speed:.1} tokens/s"))
+        });
+        let known: Vec<String> = known.into_iter().flatten().collect();
+        if !known.is_empty() {
+            let _ = writeln!(out, "{title}  {model:<26} {}", known.join(" · "));
+            title = "";
+        }
+    }
 }
 
 /// The misses: how many, what they cost, by cause, the dearest of them.
@@ -286,7 +307,7 @@ pub(crate) fn noted(agent: &str, miss: &Miss) -> String {
 }
 
 /// `245k`, `1.2M`.
-fn short(n: u64) -> String {
+pub(crate) fn short(n: u64) -> String {
     match n {
         0..1_000 => n.to_string(),
         // From 999,950 the tenth rounds up to `1000.0k`: a million, said as one.

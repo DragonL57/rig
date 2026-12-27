@@ -29,6 +29,8 @@ pub(crate) struct Shared {
     pub modes: Modes,
     /// The provider, model and reasoning level a new lane thinks with.
     pub choice: Choice,
+    /// How a conversation is kept to its size, asked at each request (C10).
+    pub compacting: crate::autocompact::Compacting,
     /// Whether someone can approve: at a terminal, or in the editor a lane's `ui` asks.
     pub terminal: bool,
     /// Whether `ask` is offered: in a session, not in `exec`, where one task runs unattended.

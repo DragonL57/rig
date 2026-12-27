@@ -15,8 +15,17 @@ const SANDBOX: &str = include_str!("told/sandbox.md").trim_ascii_end();
 
 /// The description, `shown` characters of a long output kept.
 pub(super) fn description(shell: &str, shown: usize) -> String {
-    let run = (RUN.replace("{shell}", shell)).replace("{shown}", &shown.to_string());
-    format!("{run}\n{TIME}\n{SANDBOX}")
+    filled(&format!("{RUN}\n{TIME}\n{SANDBOX}"), shell, shown)
+}
+
+/// The same in few words, for a session with no jobs; the sandbox's as they are.
+pub(super) fn brief(shell: &str, shown: usize) -> String {
+    let told = include_str!("told/brief.md");
+    filled(&format!("{told}{SANDBOX}"), shell, shown)
+}
+
+fn filled(text: &str, shell: &str, shown: usize) -> String {
+    (text.replace("{shell}", shell)).replace("{shown}", &shown.to_string())
 }
 
 /// The arguments of a command run to its end. The command is held to no length: a host that

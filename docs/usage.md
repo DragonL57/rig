@@ -55,10 +55,12 @@ model must escalate it, which an `exec` with no terminal refuses (there is no on
 | `--schema SCHEMA` | With `exec` or `-p`: end with data matching this JSON Schema (inline, or `@file`), printed alone on stdout. |
 | `-o, --output-last-message FILE` | With `exec` or `-p`: also write the final answer, or the data with `--schema`, to FILE. With `--schema` and no data that matched, the file is left empty. A FILE in no folder that exists is refused before any model is called. |
 | `--atif FILE` | With `exec` or `-p`: write the run's trajectory to FILE in ATIF-v1.6 (each step's reasoning, calls, results and tokens, an agent's under `subagent_trajectories`), replaced whole after every step, so a run killed at its time limit still leaves a readable file. A FILE that cannot be written is refused before any model is called. |
-| `-v, --verbose` | Show each tool result and model turn in the trace. With `--json`, the trace also goes to stderr. |
+| `-v, --verbose` | Show each tool result and model turn in the trace, a turn with how long its first word took and how fast it was written. With `--json`, the trace also goes to stderr. |
 | `--provider PROVIDER` | Where the agent's chat model comes from: a provider of the model catalog by id: `openai` (a ChatGPT sign-in or a key), `openrouter`, `anthropic`, `deepseek`, `xai`… Env `LLX_PROVIDER`. Default: the one `/login` saved, else the one signed in to. |
 | `-m, --model MODEL` | The agent's chat model, a model id of the provider's (any OpenRouter id works). Env `LLX_MODEL`. Default: the one `/login` saved, else `gpt-6-luna` on OpenAI and `anthropic/claude-haiku-5.5` on OpenRouter. |
 | `--reasoning LEVEL` | How much the chat model reasons: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `ultra`, as far as the model takes it (a level it does not take is a usage error; `/login` lists its levels). Env `LLX_REASONING`. Default: the one `/login` or `/model` saved for that model, else the model's own. |
+| `--lean [WHEN]` | Ask the model [the lean way](#the-lean-way): short rules, and no agents or jobs. `auto` (a model on this machine is asked so, any other in full), `always` (`--lean` alone, before another option or at the end) or `never`. Default: `lean` in `settings.json`, else `auto`. |
+| `--autocompact SIZE\|WAY` | When a long conversation is [compacted](#a-long-conversation), and how: a size (`200k`, `1m`, `auto`, `max`), a way (`trim`, `summary`), or both (`"200k summary"`). Default: `autocompact` in `settings.json`, else `auto` and `trim`. |
 | `--decision-model MODEL` | `llx doctor` only: the decision model it checks (a session or `exec` refuses the flag). Env `LLX_DECISION_MODEL`, default `~typesafe/jev-latest`. |
 | `--max-turns N` | Model turns for one task (1 to 10000). None by default: `--timeout` bounds a task in `exec`. |
 | `--budget USD` | Dollars one task may spend (more than 0, e.g. `0.50`). It stops at the next model turn once its turns and its agents' have cost that. A cost is the provider's where it reports one (OpenRouter), else the catalog's price for the tokens (a ChatGPT plan's requests at their API-equivalent value); a model the catalog has no price for never reaches it. |
@@ -129,14 +131,55 @@ Typing `/` lists them. Tab completes the highlighted command (`/mode ` with a sp
 | `/login` | Signs in, and chooses the provider, the model and its reasoning level (see [below](#signing-in-and-choosing-a-model)). |
 | `/model` (also `/models`) | Chooses the model and its reasoning level. |
 | `/mode [name]` (also `/permissions`) | Lists the [modes](modes.md) or switches to one. |
+| `/autocompact [size] [way]` | When a conversation is [compacted](#a-long-conversation), and how: chosen on one screen, or typed (`200k`, `auto`; `trim`, `summary`). |
 | `/new` (also `/clear`) | Opens a new session and shows it, even while a task works; the old one goes on in the background. |
-| `/status` | The model and how it is signed in, the workspace, the mode, the session. |
+| `/status` | The model and how it is signed in, the workspace, the mode, when a conversation is compacted and how, the session. |
 | `/rewind` (also `/undo` or `/checkpoint`, or Esc Esc on an empty prompt) | Goes back in the conversation to before one of its tasks (one picker, "Rewind the conversation to before"): the task's words come back in the prompt and the session's agents are let go. The files stay as they are: nothing records what a command changed. |
 | `/diff` | The changes since the last commit, new files too. |
 | `/init` | Writes an `AGENTS.md` for the project. |
 | `/copy` | Copies the last answer that says something. |
 | `/usage` (also `/cost`) | What the session spent. The footer's right end says it all along (`24.1k in · 87% cached · 1.2k out · $0.042`), a resumed session's earlier tasks included. |
 | `/help` (also `/?`), `/exit` (also `/quit`, or Ctrl-D) | Help; leave. |
+
+### A long conversation
+
+Every request sends the whole conversation, and a model takes only so much. As a conversation nears its size (90 % of it), llx makes room in it and goes on, however small the model's window is and however long you work.
+
+**The size** is `auto` unless you choose: the one a long session pays best at. Every request sends the whole conversation, so the smaller it is kept, the less a session costs; and the smaller, the more often something goes that is needed again. `auto` comes to:
+
+- 150k tokens with `trim`, and 250k with `summary`, which keeps less of what goes and so pays further on;
+- never more than where the model's price goes up (272k with OpenAI's models, 200k with Gemini and Grok, 100k with Claude Haiku 5.5: the catalog says it), nor than the model takes;
+- all of the window with a model on your own machine: reading costs no money there, only time, and each time room is made the rest is read anew.
+
+`max` is all the model takes, less room for its answer.
+
+**The way** is one of two, `trim` unless you choose:
+
+| | `trim` | `summary` |
+| --- | --- | --- |
+| How it works | llx takes out what is needed least, the oldest first, until 30 % of the size is left: the model's reasoning, then outputs and large arguments, each leaving a line that says how to read it again, then whole steps, then the model's own old words | The model writes a note to itself: what you asked and what still holds, what is done and decided, what is not known, what comes next. The note stands in the place of all but the latest steps |
+| What it takes | Nothing: no model is asked | One more request each time, some 10 seconds with a hosted model |
+| What it is good at | Exact things: a value, a line, a file met long ago | A long talk, where decisions matter more than outputs |
+
+Either way:
+
+- **The latest steps and your own messages stay** word for word. Only where that leaves too little room do your long older messages lose their middle, and, in a very small window, the oldest go. The task at hand always stays.
+- **What went is listed**: the files changed, the long outputs by their commands, and the names, paths and numbers met in it.
+- **Nothing is lost for a day.** The whole text of what went is in a file only you can read, in the temporary directory. The model is told where, with the lines each output is at, so it can look one up.
+- **The prompt cache starts anew once** each time, so llx makes room rarely and much at once: at 150k tokens once in some 160 requests, over 81 recorded sessions longer than 200k.
+
+Where no note comes (the model cannot be reached, or answers something else twice), the conversation is trimmed.
+
+To choose:
+
+- `/autocompact` shows both on one screen: ←/→ move along the sizes, ↑/↓ choose the way, Enter applies them, Esc leaves them as they were. `/autocompact 200k`, `/autocompact max`, `/autocompact summary` or `/autocompact 200k summary` does it in a line. It holds from the next request on, in every session, agent and `exec` run, with any model: one whose window is smaller goes by its window. The least is 20k.
+- `"autocompact": "200k summary"` in `~/.config/llx/settings.json` is where it is kept, as you type it: a size, a way or both. Nothing there means `auto` and `trim`.
+- `--autocompact summary` sets it for one run, over the settings.
+- In an editor, the session's Auto-compact menu ([in the thread](editors.md#in-the-thread)).
+
+`/status` says which holds.
+
+A server on your machine that does not say its model's window is taken to have 128k tokens.
 
 ### Several sessions
 
@@ -163,7 +206,7 @@ Each step is titled by its path (`Login › OpenAI › Model`), and Esc goes bac
 
 The models, their context windows, reasoning levels and defaults come from one catalog, models.dev's ([MODELS.md](../MODELS.md)): its files for the popular providers are built in, and a session fetches its newest data in the background, at most once an hour (`LLX_MODELS_REFRESH=0` turns that off); what it fetches is listed a minute later. Each request's cost comes from the catalog's prices when the provider reports none (a ChatGPT plan's as its API-equivalent value).
 
-Models on your own machine are not in the catalog: llx asks the servers that run them. It looks for Ollama (`OLLAMA_HOST`, else `127.0.0.1:11434`), LM Studio (`127.0.0.1:1234`) and llama.cpp's `llama-server` (`127.0.0.1:8080`), and for the servers you name in `settings.json`: `"local": [{"name": "box", "url": "http://box.lan:8080"}]` (one named as a known one replaces it). Those that answer are `/model`'s `Local:` tabs, each with the models it runs now; when none answers the line reads `Local: none running`. `--provider ollama`, `lmstudio`, `llama.cpp` or your server's name picks one for a run, with `-m` a model it runs (its first when left out). The context is the one the model is loaded with, as the server says it; a reply is 8,192 tokens at most, a quarter of a smaller context; the reply is streamed, and no title is asked of the model, as such a server answers one request at a time. Installing a model is the server's own to do (`ollama pull`, `lms get`, `llama-server -hf`): it is listed the next time `/model` opens. `LLX_LOCAL=0` looks only for what the settings name.
+Models on your own machine are not in the catalog: llx asks the servers that run them. It looks for Ollama (`OLLAMA_HOST`, else `127.0.0.1:11434`), LM Studio (`127.0.0.1:1234`) and llama.cpp's `llama-server` (`127.0.0.1:8080`), for any server at `127.0.0.1:7117` (`local`), and for the servers you name in `settings.json`: `"local": [{"name": "box", "url": "http://box.lan:8080"}]` (one named as a known one replaces it: `local`, `ollama`, `lmstudio`, `llama.cpp`). Those that answer are `/model`'s `Local:` tabs, each with the models it runs now; when none answers the line reads `Local: none running`. `--provider local`, `ollama`, `lmstudio`, `llama.cpp` or your server's name picks one for a run, with `-m` a model it runs (its first when left out). The context is the one the model is loaded with, as the server says it; a reply is 8,192 tokens at most, a quarter of a smaller context; the reply is streamed, and no title is asked of the model, as such a server answers one request at a time. It is asked [the lean way](#the-lean-way). The models of `local` are asked to think or not: `--reasoning high` or `off` (the default). Installing a model is the server's own to do (`ollama pull`, `lms get`, `llama-server -hf`): it is listed the next time `/model` opens. While such a server works the session says how far it is, `Reading 896 of 1.5k tokens · 290/s`, then how fast it writes, `Working (12s · 5.9 tokens/s · esc stop)`: llx asks it (`return_progress` and `timings_per_token`, which `llama-server` takes; a server that refuses them is asked without). Every task ends with the speed its answers were written at, a hosted model's by the clock. `LLX_LOCAL=0` looks only for what the settings name.
 
 Any other host that speaks OpenAI's chat completions, wherever it is, is named under `hosts`: `"hosts": [{"name": "work", "url": "https://llm.example/v1", "key": "…"}]`. It is a `Hosts:` tab of `/model` and `--provider work`, called as the catalog's plain hosts are, with none of a local server's limits: its reply is asked as a stream with its usage, read for as long as it keeps arriving (30 minutes at most) and given up after ten minutes of silence. Its models are those its `/v1/models` lists; what it does not say goes beside its address: `"models": ["big", "small"]` for a host that lists none (it is then not asked), `"context": 200000` for its models' window, `"output": 16000` for the most a reply writes (each request's limit is that, or the level's own bound of 32,000 tokens, 64,000 at the deepest levels, when it is smaller; both work under `local` too), and `"reasoning": true` for a host whose models take `reasoning_effort` when the catalog does not know them. `key` is left out when the host asks for none; one you write is kept in `settings.json` as written. A model the catalog knows under some provider (by its id, as a router names it, `anthropic/…`, or bare) takes that entry's reasoning levels, limits and cache marks, and a request the host says no cost for is priced by it: its vendor's price, which the host's own may differ from. Any other model is offered no reasoning level, unless its host says `"reasoning": true`, and its requests are not priced. A host at a catalog provider's own address (OpenRouter's under a name of yours) is called as that provider, with its key; what the settings say of its models (`context`, `output`, `"reasoning": true`) stands over the catalog's, so a model released since the catalog was fetched (on a new machine, the one built in) still takes its levels. `/login` adds one without the file: its last row, `Another host`, asks the address, a name and the key (Enter alone for none), checks that the host answers (a key it refuses is asked again), saves it (under `local` for an address on this machine, else `hosts`; its key in a file of llx's own, `~/.config/llx/host-key-<name>`, which `llx logout` removes) and goes on to its models.
 
@@ -175,13 +218,19 @@ The choice is put in at once, in the same conversation, and saved as the default
 { "provider": "openai", "model": "gpt-6-luna", "reasoning": "low", "modes": { "audit": { "reach": "read-only" } } }
 ```
 
+### The lean way
+
+A model on your own machine reads 100 to 400 tokens a second and answers one request at a time, so what a session tells it before your words takes 15 seconds to a minute, and every extra tool takes some of a small model's attention. It is asked the lean way instead: the rules in a short form, and `bash`, `apply_patch`, `ask` in a session and `mcp` where there are servers, each told in few words. That is under 6,000 characters before your words, where a session is told 24,000 in full. It has no `agents` and no `jobs`, so a command still running at its `timeout_ms` (two minutes by default, ten at most) is killed; it is not told the forms and components an answer can be drawn with; and it is asked for no title. Your instructions, your plugins' skills, the mode, the approvals and the sandbox are as in any session.
+
+`--lean` asks any model so, a small hosted one say, and `--lean never` asks a local one in full. `"lean": "always"`, `"never"` or `"auto"` in `settings.json` says it for every session, and the option comes first. A conversation keeps the way it began, as a change would make the model read it all again: switch models in the middle of one and llx says so in a line.
+
 ## Sessions
 
 Every run is saved as a session in `~/.llx/sessions/<id>.jsonl` (JSON Lines: the session's header, then each task as it ends, and its title); set `LLX_SESSIONS` to keep them elsewhere. A session at the terminal or in `exec` records each task and how it ended, but not the conversation itself; `llx acp` also keeps the conversation, for the editor to load again. llx keeps a log as well, on by default: [what llx keeps on this machine](../SECURITY.md#what-llx-keeps-on-this-machine) lists it all, and how to turn it off. `resume` therefore starts a new conversation that is told the earlier tasks, and the directory they ran in; at the terminal, the earlier tasks and their answers are drawn first (the last 20). In a session, each task continues the same conversation.
 
 A session at the terminal runs in the `llx` process that shows it, with its agents and jobs: in its directory, with its environment and the options its command line gave. Quitting ends its work (asked first while something runs); `llx resume` or `llx -c` goes on with it later from its file. A session is open in one `llx` at a time: another that resumes it while it is open is refused (`session <id> is open in another llx: quit it there first`), and the file is left as it was.
 
-`llx spend [ID]` says what a session spent (the newest of this directory without an ID): by task, by agent (an agent's turns are counted in the session that started it) and by model, with the share read from the prompt cache and what was written to it; then each miss of the cache with its likely cause and the dearest requests. `/usage` in a session ends with the same report. A miss is also noted as it happens (`✻ The prompt cache missed…`), with its cause and cost.
+`llx spend [ID]` says what a session spent (the newest of this directory without an ID): by task, by agent (an agent's turns are counted in the session that started it) and by model, with the share read from the prompt cache and what was written to it; how fast each model read and wrote, where that is known; then each miss of the cache with its likely cause and the dearest requests. `/usage` in a session ends with the same report. A miss is also noted as it happens (`✻ The prompt cache missed…`), with its cause and cost.
 
 `LLX_RECORD=<dir>` keeps each session's run whole, for reading it again later (how the history was fitted, what an elision cost): `<dir>/<id>.jsonl`, a JSON line per event as it happens, the task's goal, each call and its whole output as the model read it (before any elision changed it), the model's words, each model turn's usage, each elision, the answer, an agent's events named by the agent. It is off by default; the file is yours alone (0600), and holds what the tools read, so keep the directory out of a workspace you share.
 

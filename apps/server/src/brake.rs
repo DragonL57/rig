@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use contracts::chat::{Chat, ChatError, Completion, Request, Words};
+use contracts::pace::Pace;
 
 use crate::gate::STOPPED;
 use crate::sync::lock;
@@ -201,6 +202,10 @@ impl Words for Wanted<'_> {
 
     fn thought(&self, text: &str) {
         self.words.thought(text);
+    }
+
+    fn pace(&self, pace: Pace) {
+        self.words.pace(pace);
     }
 
     fn again(&self) {

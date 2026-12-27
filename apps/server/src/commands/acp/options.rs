@@ -1,7 +1,8 @@
 //! The settings on the wire: what a session's responses carry (its config options, and v1's
-//! modes or v2's commands), `session/set_config_option` and v1's `session/set_mode`, and a mode
-//! a `/mode` command switched to, told once its turn ends. v1 keeps its modes and the `mode`
-//! option in step: a change through either is told through the other.
+//! modes or v2's commands), `session/set_config_option` and v1's `session/set_mode`, and what
+//! moved meanwhile: a mode a `/mode` command switched to, told once its turn ends, a choice all
+//! sessions share made in another. v1 keeps its modes and the `mode` option in step: a change
+//! through either is told through the other.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -95,7 +96,7 @@ impl Connection {
             let update = json!({"sessionUpdate":"current_mode_update","currentModeId":mode});
             self.update(&session, &update)?;
         }
-        Ok(())
+        self.settings_moved(version)
     }
 
     /// v1's `session/set_mode`.
@@ -132,21 +133,25 @@ impl Connection {
         Ok(())
     }
 
-    /// A mode `/mode` switched to in `session`'s turn, told the client.
-    pub(super) fn mode_moved(&mut self, session: &str, version: Version) -> Served {
-        let Some(lane) = self.lanes.get_mut(session) else {
-            return Ok(());
-        };
-        if !lane.settings.moved() {
-            return Ok(());
+    /// What moved in any session's settings since its client was told, told now.
+    pub(super) fn settings_moved(&mut self, version: Version) -> Served {
+        let sessions: Vec<String> = self.lanes.keys().cloned().collect();
+        for session in sessions {
+            let Some(settings) = self.lanes.get_mut(&session).map(|lane| &mut lane.settings) else {
+                continue;
+            };
+            let mode = settings.mode_moved().then(|| settings.mode());
+            if !settings.moved() {
+                continue;
+            }
+            let options = settings.options(version);
+            if let Some(mode) = mode.filter(|_| version == Version::V1) {
+                let update = json!({"sessionUpdate":"current_mode_update","currentModeId":mode});
+                self.update(&session, &update)?;
+            }
+            let update = json!({"sessionUpdate":"config_option_update","configOptions":options});
+            self.update(&session, &update)?;
         }
-        let options = lane.settings.options(version);
-        let mode = lane.settings.mode();
-        if version == Version::V1 {
-            let update = json!({"sessionUpdate":"current_mode_update","currentModeId":mode});
-            self.update(session, &update)?;
-        }
-        let update = json!({"sessionUpdate":"config_option_update","configOptions":options});
-        self.update(session, &update)
+        Ok(())
     }
 }

@@ -8,7 +8,7 @@ use crate::style;
 use crate::test_support::{
     call, in_session, label, lane_started, press, ran, render as screen, task_ended,
 };
-use protocol::Event;
+use protocol::{End, Event};
 
 fn rows(app: &App) -> Vec<String> {
     let spinner = |_| Span::raw("*");
@@ -220,12 +220,13 @@ fn tree_shows_lane_rows_with_time_and_tokens() {
         in_session("B", Event::TaskStarted("refactor it".into())),
         now,
     );
-    let ended = Event::TaskEnded {
+    let ended = Event::TaskEnded(End {
         status: "done".into(),
         millis: 242_000,
         turns: 3,
+        speed: None,
         cost: 0.0,
-    };
+    });
     app.frame(in_session("B", ended), now);
     app.frame(in_session("B", Event::Spent(81_000)), now);
     let spinner = |_| Span::raw("*");

@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use protocol::{Asked, Event, Reply};
+use protocol::{Asked, End, Event, Reply};
 use serde_json::{Value, json};
 
 use super::rpc::Error;
@@ -106,7 +106,7 @@ impl Connection {
                 Some(call) => self.update(id, &calls::ended(&call, &label, outcome, false)),
                 None => Ok(()),
             },
-            Event::TaskEnded { status, .. } => {
+            Event::TaskEnded(End { status, .. }) => {
                 let (stop, final_status) = match status.as_str() {
                     "done" => ("end_turn", "failed"),
                     "interrupted" => ("cancelled", "cancelled"),

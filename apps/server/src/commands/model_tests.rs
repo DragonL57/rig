@@ -70,6 +70,7 @@ fn level(efforts: Vec<Effort>, at: Effort) -> Selection {
         output: 0,
         marks: false,
         sight: None,
+        price: contracts::catalog::Price::Even,
     };
     Selection::new(model).with_effort(at).unwrap()
 }

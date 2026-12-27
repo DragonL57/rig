@@ -35,6 +35,9 @@ pub trait Observer {
     /// How the turn's reply ended (after [`Observer::turn`]): whole, or cut off by the output
     /// limit.
     fn ended(&self, _ending: Ending) {}
-    /// The conversation came to more than the model takes, and was made less: what each stage did.
+    /// The conversation came to its size, and its model is asked to sum it up: until
+    /// [`Observer::fitted`] no word of its reply is the task's.
+    fn summing_up(&self) {}
+    /// The conversation came to its size, and was made less: what each stage did.
     fn fitted(&self, _report: &crate::history::Report) {}
 }

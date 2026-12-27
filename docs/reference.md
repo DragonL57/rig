@@ -22,15 +22,16 @@ With `--json`, a closed stdout (`llx exec --json ... | head -1`) ends the run qu
 
 ## JSON events
 
-`--json` (with `exec` or `-p`) prints one event per line on stdout, in the order things happen. Every event has a `type`; `tool.call`, `tool.result` and `turn` also have `ms`, the time since the task started.
+`--json` (with `exec` or `-p`) prints one event per line on stdout, in the order things happen. Every event has a `type`; `tool.call`, `tool.result`, `turn` and `compacted` also have `ms`, the time since the task started.
 
 | Event | Fields |
 | --- | --- |
-| `run.started` | `schema` (7), `goal`, `session`, `model`, `workspace` |
+| `run.started` | `schema` (8), `goal`, `session`, `model`, `workspace` |
 | `tool.call` | `id`, `name`, `arguments` |
 | `tool.result` | `id`, `name`, `failed`, `fatal`, `output` |
-| `turn` | One model turn: `model`, `input_tokens`, `cached_tokens`, `output_tokens`, `cost_usd`, `model_ms` |
-| `run.completed` | `status` (`done`, `no_data`, `exhausted`, `error`, `interrupted`), `exit_code`, `answer`, `data` or `data_error` (with `--schema`), `error`, `session`, `usage` {`agent` {`model`, `calls`, `input_tokens`, `cached_tokens`, `output_tokens`, `cost_usd`, `ms`}, `cost_usd`}, `duration_ms` |
+| `turn` | One model turn: `model`, `input_tokens`, `cached_tokens`, `output_tokens`, `cost_usd`, `model_ms`, `first_word_ms` (how long after it was asked for the reply began to come), `read_tokens_per_second` (the prompt, beside what a cache held; a local server says it) and `written_tokens_per_second`; `null` where it is not known |
+| `compacted` | The conversation came to [its size](usage.md#a-long-conversation) and was made less: `did` (each kind of thing that went, with how many), `tokens_before`, `tokens_after` |
+| `run.completed` | `status` (`done`, `no_data`, `exhausted`, `error`, `interrupted`), `exit_code`, `answer`, `data` or `data_error` (with `--schema`), `error`, `session`, `usage` {`agent` {`model`, `calls`, `input_tokens`, `cached_tokens`, `output_tokens`, `cost_usd`, `ms`, `read_tokens_per_second`, `written_tokens_per_second`}, `cost_usd`}, `duration_ms` |
 
 `usage` counts the turns of the agents a task starts and of the parts it splits its work into; a `turn` event comes for the session's own alone. A breaking change to the events or the exit codes bumps `schema` and is listed in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -130,14 +131,17 @@ left out, and the response's `configOptions` show what the session has; an optio
 or a value type llx does not know, refuses the request with `-32602` and opens nothing.
 
 Each session reports its settings as config options: `mode` (default, plan, bypass, and your own
-modes), `model` (the signed-in providers' models, as `provider/model`) and `thought_level` (the
-reasoning levels the model offers). `session/set_config_option` changes one from the next task on;
-a model chosen is saved as `/model` saves it. v1 also reports the modes as `modes` and takes
-`session/set_mode`; a change through either is told through the other.
+modes), `model` (the signed-in providers' models, as `provider/model`), `thought_level` (the
+reasoning levels the model offers) and `compaction` (how a
+[long conversation](usage.md#a-long-conversation) is made less: `trim` or `summary`; its category is
+llx's own, `_compaction`). `session/set_config_option` changes one from the next task on; a model
+chosen is saved as `/model` saves it. The way of compacting holds from the next request, is saved as
+`/autocompact` saves it, and is one for all sessions: each one open is told. v1 also reports the
+modes as `modes` and takes `session/set_mode`; a change through either is told through the other.
 
-The prompt box offers `/init` (a task for the model), `/diff`, `/status`, `/usage` and `/mode [name]`,
-which llx answers itself without asking the model. The terminal's other commands are the editor's
-own there (a new session, a model picker, sign-in).
+The prompt box offers `/init` (a task for the model), `/diff`, `/status`, `/usage`, `/mode [name]`
+and `/autocompact [size] [way]`, which llx answers itself without asking the model. The terminal's other
+commands are the editor's own there (a new session, a model picker, sign-in).
 
 The agents a session starts appear as child sessions: announced with `subagent_update` on the
 parent, their task as a `session_message` from it, their answers and tool calls on their own ids,

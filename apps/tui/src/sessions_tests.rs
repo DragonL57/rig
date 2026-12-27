@@ -7,7 +7,7 @@ use crate::test_support::{
     Term, commands, in_session as from, lane_started, press, task_ended, typed,
 };
 use protocol::Event;
-use protocol::{Command, Target};
+use protocol::{Command, End, Target};
 
 /// Lanes A (shown, idle, one task done), B (working) and C (a choice held for it).
 fn three(now: Instant) -> App {
@@ -188,12 +188,13 @@ fn a_finished_hidden_session_is_marked_unseen_in_the_list() {
     let mut app = three(now);
     app.show("B");
     app.show("A");
-    let ended = Event::TaskEnded {
+    let ended = Event::TaskEnded(End {
         status: "done".into(),
         millis: 188_000,
         turns: 3,
+        speed: None,
         cost: 0.0,
-    };
+    });
     app.frame(from("B", ended), now);
     press(&mut app, KeyCode::Left, now);
     let screen = Term::new(&app).draw(&mut app, now);

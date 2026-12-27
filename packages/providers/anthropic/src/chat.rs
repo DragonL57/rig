@@ -59,6 +59,8 @@ impl Chat for ChatModel {
         let shown = |piece: Piece<'_>| match piece {
             Piece::More(text) => request.words.more(text),
             Piece::Thought(text) => request.words.thought(text),
+            // The API says none.
+            Piece::Pace(_) => {}
             Piece::Again => request.words.again(),
         };
         let mut reading = Reading::new(crate::stream::text, &shown);
@@ -111,7 +113,9 @@ impl Chat for ChatModel {
                 }
             }
         })?;
-        read(&value, model, millis, request.tools)
+        let mut completion = read(&value, model, millis, request.tools)?;
+        completion.usage.clocked(reading.clock(), 0);
+        Ok(completion)
     }
 }
 
@@ -197,6 +201,7 @@ fn read(
             model: value["model"].as_str().unwrap_or(model).to_string(),
             cost: 0.0,
             millis,
+            pace: None,
             // The API counts apart what the cache read and wrote; the port counts them in.
             input_tokens: tokens("input_tokens") + read + written,
             cached_tokens: read,

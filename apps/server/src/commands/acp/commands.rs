@@ -6,13 +6,14 @@
 use serde_json::{Value, json};
 
 use super::wire::Version;
+use crate::commands::autocompact;
 use crate::commands::entry::{Entry, entry};
 use crate::commands::extras;
 use crate::compose::Rig;
 use crate::mode;
 
 /// Each command: its name, and what it does.
-const OFFERED: [(&str, &str); 5] = [
+const OFFERED: [(&str, &str); 6] = [
     ("init", "Write an AGENTS.md for this project"),
     ("diff", "The changes since the last commit, new files too"),
     (
@@ -21,14 +22,26 @@ const OFFERED: [(&str, &str); 5] = [
     ),
     ("usage", "What this session spent"),
     ("mode", "Show the modes, or switch to one"),
+    (
+        "autocompact",
+        "The size a conversation is compacted at, and how",
+    ),
 ];
-/// The one that takes input, and the hint for it.
-const TAKES: (&str, &str) = ("mode", "a mode, as plan");
+/// Those that take input, and the hint for each.
+const TAKES: [(&str, &str); 2] = [
+    ("mode", "a mode, as plan"),
+    (
+        "autocompact",
+        "a size, as 200k, auto or max, and a way, trim or summary",
+    ),
+];
 
 /// The commands, as `version` shapes them.
 pub(super) fn available(version: Version) -> Value {
-    let own = (OFFERED.iter())
-        .map(|(name, does)| command(version, name, does, (*name == TAKES.0).then_some(TAKES.1)));
+    let own = OFFERED.iter().map(|(name, does)| {
+        let takes = TAKES.iter().find(|(takes, _)| takes == name);
+        command(version, name, does, takes.map(|(_, hint)| *hint))
+    });
     let skills = crate::plugins::Plugins::current().map(crate::plugins::Plugins::commands);
     let skills = (skills.into_iter().flatten())
         .filter(|(name, _)| !offered(name))
@@ -84,6 +97,10 @@ pub(super) fn run(rig: &mut Rig, text: &str) -> Run {
         Some(Entry::Diff) => Run::Said(extras::diff(&rig.shared.workspace)),
         Some(Entry::Usage) => Run::Said(extras::usage(rig)),
         Some(Entry::Status) => Run::Said(crate::commands::repl::status(rig)),
+        Some(Entry::Autocompact(size)) => Run::Said(match size.is_empty() {
+            true => autocompact::current(rig),
+            false => autocompact::set(rig, &size),
+        }),
         Some(Entry::Modes) => Run::Said(mode::list(&rig.mode.get(), rig.shared.modes.all())),
         Some(Entry::Switch(name)) => Run::Said(match rig.shared.modes.named(&name) {
             Some(mode) => {

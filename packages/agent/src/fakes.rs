@@ -5,16 +5,17 @@
 
 use std::sync::Mutex;
 
+use contracts::catalog::Price;
 use contracts::chat::{
     Calling, Chat, ChatError, Completion, Message, Request, TaskId, ToolCall, Usage,
 };
 use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::{Value, json};
 
-use crate::agent::Agent;
+use crate::agent::{Agent, Rules};
 use crate::context::Context;
 use crate::conversation::Conversation;
-use crate::history::{Limits, Report, Strategy};
+use crate::history::{Limits, Report, Strategy, Teller, Told};
 use crate::observer::Observer;
 
 /// An agent of `chat` and `tools`, five turns at most, with nothing else set; a test names what it
@@ -23,12 +24,14 @@ pub(crate) fn agent<'a>(chat: &'a dyn Chat, tools: &'a [&'a dyn Tool]) -> Agent<
     Agent {
         chat,
         tools,
+        rules: Rules::Full,
         context: Context::default(),
         max_turns: 5,
         observer: &Silent,
         schema: None,
         inbox: None,
         window: 0,
+        price: Price::Even,
         model: String::new(),
         strategy: &Keep,
         hooks: None,
@@ -237,12 +240,21 @@ pub(crate) struct Silent;
 
 impl Observer for Silent {}
 
+/// A model asked nothing: a conversation is trimmed.
+pub(crate) struct Mute;
+
+impl Teller for Mute {
+    fn tell(&self, _: &[Message]) -> Told {
+        Told::Unreached
+    }
+}
+
 /// Sends the conversation as it is.
 pub(crate) struct Keep;
 
 impl Strategy for Keep {
-    fn prepare(&self, _: &mut Conversation, _: Limits, _: f64) -> Report {
-        vec![]
+    fn prepare(&self, _: &mut Conversation, _: Limits, _: f64, _: &dyn Teller) -> Report {
+        Report::default()
     }
 }
 

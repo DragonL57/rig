@@ -27,3 +27,29 @@ fn an_error_sent_in_a_list_is_read_as_one_sent_alone() {
     assert_eq!(reported(&failed).map(message_of), Some("slow down".into()));
     assert_eq!(reported(&json!([])), None);
 }
+
+#[test]
+fn a_routers_error_says_what_the_host_behind_it_said() {
+    // OpenRouter's own words say nothing of why: the host's are beside them.
+    let behind = |raw: Value| {
+        json!({"code": 400, "message": "Provider returned error",
+            "metadata": {"provider_name": "Anthropic", "raw": raw}})
+    };
+    let inner = json!({"type": "error", "error": {"type": "invalid_request_error",
+        "message": "prompt is too long: 210000 tokens > 200000 maximum"}});
+    let said = "Provider returned error: prompt is too long: 210000 tokens > 200000 maximum";
+    for raw in [json!(inner.to_string()), inner] {
+        let message = message_of(&behind(raw));
+        assert_eq!(message, said);
+        assert!(ApiError::Http(400, message).too_long());
+    }
+    let plain = message_of(&behind(json!("upstream refused it")));
+    assert_eq!(plain, "Provider returned error: upstream refused it");
+    // Its own word for a conversation too long, where the host's is not given.
+    let typed = json!({"code": 400, "message": "Provider returned error",
+        "metadata": {"error_type": "context_length_exceeded"}});
+    assert!(ApiError::Http(400, message_of(&typed)).too_long());
+    let other = json!({"message": "Rate limit exceeded",
+        "metadata": {"error_type": "rate_limit_exceeded"}});
+    assert_eq!(message_of(&other), "Rate limit exceeded");
+}

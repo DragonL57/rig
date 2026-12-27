@@ -1,0 +1,3 @@
+Run a shell command (`{shell}`) in the workspace root, or in `workdir`, and return its exit code and output. Read files with it (`sed -n`, `cat`, `head`), search (`rg`, `grep`, `find`), run builds, tests and git. Each call is a fresh shell: chain with `&&`. There is no terminal: never start an editor, a pager or a prompt.
+Ask only for the output you need: a range of lines, a count, a filter. A long one keeps its start and its end (about {shown} characters), and the result names a file with all of it.
+A command is killed with everything it started after `timeout_ms` (default 120000, at most 600000). Start one that must run on detached: `nohup <command> > <log> 2>&1 &`.

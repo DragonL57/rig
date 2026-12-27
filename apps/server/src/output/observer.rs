@@ -3,6 +3,7 @@
 
 use agent::observer::Observer;
 use contracts::chat::{Ending, ToolCall, Usage, Words};
+use contracts::pace::Pace;
 use contracts::tool::{ToolError, ToolOutput, ToolSpec};
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -97,7 +98,21 @@ impl Observer for Output {
         self.recorded_thought("", text);
     }
 
+    fn summing_up(&self) {
+        match &self.ui {
+            Some(ui) => self.written.summing_up(|event| ui.send(event)),
+            None => self.note("✻ Summing up the conversation so far\n"),
+        }
+    }
+
     fn fitted(&self, report: &agent::history::Report) {
+        // A summary that never came leaves its reply open.
+        if let Some(ui) = &self.ui {
+            self.written.over(|event| ui.send(event));
+        }
+        if self.json && report.before > 0 {
+            self.event(&json::compacted(report, self.millis()));
+        }
         let note = self.fitted_by("", report);
         self.note(&note);
     }
@@ -139,6 +154,12 @@ impl Words for Output {
     fn thought(&self, text: &str) {
         if let Some(ui) = &self.ui {
             self.written.thought(text, |event| ui.send(event));
+        }
+    }
+
+    fn pace(&self, pace: Pace) {
+        if let Some(ui) = &self.ui {
+            self.written.pace(pace, |event| ui.send(event));
         }
     }
 
@@ -205,14 +226,17 @@ impl Output {
             .map(|miss| crate::spend::noted(agent, &miss))
     }
 
-    /// `agent`'s context was elided before its next request, as `report` says: kept as a step,
-    /// so the miss that follows is told by its cause. The note to show.
+    /// `agent`'s conversation was made less before its next request, as `report` says: kept as a
+    /// step, so the miss that follows is told by its cause. The note to show.
     pub(crate) fn fitted_by(&self, agent: &str, report: &agent::history::Report) -> String {
-        let said: Vec<String> = report
-            .iter()
-            .map(|(stage, count)| format!("{count} {stage}"))
-            .collect();
-        let said = said.join(", ");
+        let sizes = match (report.before, report.after) {
+            (0, _) => String::new(),
+            (before, after) => {
+                let said = crate::spend::short;
+                format!(" ({} → {} tokens)", said(before), said(after))
+            }
+        };
+        let said = format!("{report}{sizes}");
         lock(&self.streams).elided(agent);
         let step = contracts::history::Step {
             what: "elided".into(),
@@ -224,7 +248,7 @@ impl Output {
         lock(&self.done).push((String::new(), step));
         self.record(
             agent,
-            || serde_json::json!({"kind": "elided", "stages": said}),
+            || serde_json::json!({"kind": "elided", "stages": said, "told": report.told}),
         );
         if let Some(atif) = &self.atif {
             atif.fitted(agent, &said);
@@ -233,7 +257,7 @@ impl Output {
             "" => String::new(),
             agent => format!(" ({agent})"),
         };
-        format!("✻ Let go of, to keep the context{whose} to what the model takes: {said}\n")
+        format!("✻ Made room in the conversation{whose}: {said}\n")
     }
 
     /// What `agent`'s model is given before its goal, for the ATIF trajectory.

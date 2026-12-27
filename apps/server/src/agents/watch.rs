@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use agent::observer::Observer;
 use contracts::chat::{Ending, ToolCall, Usage, Words};
 use contracts::gate::{Effect, Gate, Verdict};
+use contracts::pace::Pace;
 use contracts::tool::{ToolError, ToolOutput, ToolSpec};
 
 use super::kit::PATCH;
@@ -43,6 +44,10 @@ impl Words for Watch<'_> {
 
     fn thought(&self, text: &str) {
         self.written.thought(text, |event| self.show(event));
+    }
+
+    fn pace(&self, pace: Pace) {
+        self.written.pace(pace, |event| self.show(event));
     }
 
     fn again(&self) {
@@ -122,7 +127,12 @@ impl Observer for Watch<'_> {
         }
     }
 
+    fn summing_up(&self) {
+        self.written.summing_up(|event| self.show(event));
+    }
+
     fn fitted(&self, report: &agent::history::Report) {
+        self.written.over(|event| self.show(event));
         let note = self.output.fitted_by(self.name, report);
         self.show(Event::Note(note));
     }

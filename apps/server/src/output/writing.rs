@@ -7,9 +7,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use contracts::pace::Pace;
 use protocol::{Event, Writing};
 
-/// Whether the reply of the turn running has sent words.
+/// Whether the reply of the turn running has sent words, or how far it is.
 #[derive(Default)]
 pub(crate) struct Written(AtomicBool);
 
@@ -24,6 +25,20 @@ impl Written {
     pub(crate) fn thought(&self, text: &str, send: impl Fn(Event)) {
         self.0.store(true, Ordering::Relaxed);
         send(Event::Writing(Writing::Thought(text.to_string())));
+    }
+
+    /// How far the reply is, sent where `send` sends.
+    pub(crate) fn pace(&self, pace: Pace, send: impl Fn(Event)) {
+        self.0.store(true, Ordering::Relaxed);
+        send(Event::Writing(Writing::Pace(crate::server::wire::pace(
+            pace,
+        ))));
+    }
+
+    /// The model sums up the conversation: until the reply is over, it is not the task's.
+    pub(crate) fn summing_up(&self, send: impl Fn(Event)) {
+        self.0.store(true, Ordering::Relaxed);
+        send(Event::Writing(Writing::SummingUp));
     }
 
     /// The request is asked again: the words it sent are void.

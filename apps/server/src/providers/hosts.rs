@@ -1,6 +1,6 @@
 //! The hosts the catalog does not know, as providers: the model servers on the person's own
-//! machine (Ollama, LM Studio, llama.cpp's server, and those `settings.json` names under
-//! `local`), and any other host of chat completions it names under `hosts` (`local`, the
+//! machine (Ollama, LM Studio, llama.cpp's server, and those `settings.json` names
+//! under `local`), and any other host of chat completions it names under `hosts` (`local`, the
 //! package, puts them together). A host says what it runs when it is asked, and is asked again a
 //! few seconds later, so a model loaded meanwhile is listed. A catalog provider of the same id
 //! comes first.
@@ -8,7 +8,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use contracts::catalog::ModelEntry;
+use contracts::catalog::{Effort, ModelEntry};
 use local::{Asked, Host, Kind, Known, Unsaid};
 use serde_json::Value;
 
@@ -68,7 +68,10 @@ fn named(settings: &Settings) -> Vec<Host> {
                     .collect(),
                 context: host["context"].as_u64().unwrap_or(0),
                 output: host["output"].as_u64().unwrap_or(0),
-                reasoning: host["reasoning"].as_bool().unwrap_or(false),
+                efforts: match host["reasoning"] == true {
+                    true => Effort::ALL.to_vec(),
+                    false => vec![],
+                },
                 ..named
             })
         })
@@ -170,15 +173,15 @@ fn cataloged(host: &Host, model: ModelEntry) -> ModelEntry {
 }
 
 /// `entry` with what is said of the model over it: its `context` and a reply's most, where they
-/// are not 0, and every level where `host` takes `reasoning_effort`.
+/// are not 0, and the levels said of the host's models, where any are.
 fn over(host: &Host, (context, output): (u64, u64), entry: ModelEntry) -> ModelEntry {
     let own = |said: u64, other: u64| if said == 0 { other } else { said };
     ModelEntry {
         context: own(context, entry.context),
         output: own(output, entry.output),
-        efforts: match host.reasoning {
-            true => contracts::catalog::Effort::ALL.to_vec(),
-            false => entry.efforts,
+        efforts: match host.efforts.is_empty() {
+            true => entry.efforts,
+            false => host.efforts.clone(),
         },
         ..entry
     }

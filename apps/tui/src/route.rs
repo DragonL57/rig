@@ -113,7 +113,7 @@ impl App {
                 | Event::Result { .. }
                 | Event::Writing(_)
                 | Event::Answer(_)
-                | Event::TaskEnded { .. }
+                | Event::TaskEnded(_)
                 | Event::Earlier(_)
                 | Event::Updated(_)
                 | Event::LaneEnded

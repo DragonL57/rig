@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use contracts::history::{History, HistoryError, Session};
 use serde_json::{Value, json};
 
+use super::Common;
 use super::config::Settings;
 use super::history::Journal;
 use super::location::Place;
@@ -17,10 +18,8 @@ use super::transport::{Mail, Pipe};
 use super::turn::{Stop, Turn};
 use super::wire::Version;
 use super::worker::Worker;
-use crate::cli::RunOptions;
 use crate::compose::{Seat, Shared};
 use crate::error::Failure;
-use crate::modes::Modes;
 use crate::server::Ui;
 
 const HELD_PROMPTS: usize = 32;
@@ -65,14 +64,18 @@ impl Lane {
     }
 
     pub(super) fn open(
-        options: &RunOptions,
-        modes: &Modes,
+        common: &Common,
         place: Place,
         resumed: Option<&str>,
         ui: Ui,
         mail: Mail,
         form: bool,
     ) -> rpc::Result<(String, Self)> {
+        let Common {
+            options,
+            modes,
+            compacting,
+        } = common;
         let Place { workspace, servers } = place;
         let cwd = workspace.root().to_path_buf();
         let history = crate::commands::sessions::store();
@@ -113,10 +116,16 @@ impl Lane {
             Some(journal) => journal,
             None => Journal::new(&history.dir, &id, &cwd)?,
         };
-        let settings = Settings::new(mode.clone(), modes.clone(), choice.clone());
+        let settings = Settings::new(
+            mode.clone(),
+            modes.clone(),
+            choice.clone(),
+            compacting.clone(),
+        );
         let mcp = Arc::new(plugins.pool());
         mcp.replace(servers, false).map_err(Error::params)?;
         let shared = Shared {
+            compacting: compacting.clone(),
             options: options.clone(),
             workspace,
             history,

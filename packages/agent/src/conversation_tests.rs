@@ -147,6 +147,7 @@ fn the_token_estimate_follows_every_change_of_the_messages() {
     // The estimate is kept beside the messages: it must say what a fresh count says after a
     // push, an elision and a rewind.
     let fresh = |c: &Conversation| c.messages().iter().map(crate::history::tokens).sum::<u64>();
+    let desk = crate::history::Desk::default();
     let mut c = Conversation::new("rules");
     c.push(Message::User("Goal: x".into()));
     let call = ToolCall {
@@ -161,12 +162,12 @@ fn the_token_estimate_follows_every_change_of_the_messages() {
     });
     c.result("c1", &"y".repeat(5_000));
     assert_eq!(c.tokens(), fresh(&c));
-    assert_eq!(c.elide(2), 1);
-    assert_eq!(c.elide(3), 1);
+    assert_eq!(c.elide(2, &desk), 1);
+    assert_eq!(c.elide(3, &desk), 1);
     assert_eq!(c.tokens(), fresh(&c));
     c.result("c1", "r");
     assert_eq!(c.tokens(), fresh(&c));
-    c.truncate(2);
+    c.rewind(2);
     assert_eq!(c.tokens(), fresh(&c));
 }
 

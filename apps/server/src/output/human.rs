@@ -4,19 +4,33 @@
 use std::fmt::Write as _;
 
 use contracts::chat::Usage;
+use contracts::pace::Rate;
 
 use super::Summary;
 
 /// One model turn, for `-v`.
 pub(crate) fn turn(usage: &Usage) -> String {
-    format!(
+    let pace = usage.pace.unwrap_or_default();
+    let mut out = format!(
         "  · {} · {} in · {} out · ${:.4} · {:.1}s",
         usage.model,
         thousands(usage.input_tokens),
         thousands(usage.output_tokens),
         usage.cost,
         usage.millis as f64 / 1000.0
-    )
+    );
+    if usage.pace.is_some() {
+        let _ = write!(out, " · first word {:.1}s", pace.first_ms as f64 / 1000.0);
+    }
+    out + &speeds(pace.reading, pace.writing)
+}
+
+/// ` · read 288.5/s · wrote 5.9/s`, in tokens: each where it is known.
+pub(crate) fn speeds(reading: Rate, writing: Rate) -> String {
+    [("read", reading), ("wrote", writing)]
+        .into_iter()
+        .filter_map(|(did, rate)| Some(format!(" · {did} {:.1}/s", rate.per_second()?)))
+        .collect()
 }
 
 /// Under the closing rule: the agent's model, tokens, money and time, and the session.
@@ -27,12 +41,13 @@ pub(crate) fn spend(summary: &Summary) -> String {
     if agent.calls > 0 {
         let _ = writeln!(
             out,
-            "agent    {} · {} · {} out · ${:.4} · {:.1}s",
+            "agent    {} · {} · {} out · ${:.4} · {:.1}s{}",
             agent.model,
             tokens_in(agent.input_tokens, agent.cached_tokens),
             thousands(agent.output_tokens),
             agent.cost,
-            seconds(agent.millis)
+            seconds(agent.millis),
+            speeds(agent.reading, agent.writing)
         );
     }
     if !summary.session.is_empty() {

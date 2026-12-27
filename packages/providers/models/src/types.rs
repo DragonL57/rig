@@ -198,6 +198,20 @@ impl Model {
         Some(paid / 1_000_000.0)
     }
 
+    /// The fewest tokens of a request past which each costs more, if there are any.
+    pub fn dearer_past(&self) -> Option<u64> {
+        let input = self.cost.as_ref()?.pointer("/text/input")?;
+        let dear = input.get("price").and_then(Value::as_f64)?;
+        let bands = input.get("overrides").and_then(Value::as_array)?;
+        let past = bands.iter().filter_map(|band| {
+            let at = |key| band.pointer(&format!("/when/context/{key}"))?.as_u64();
+            let past = at("gt").or_else(|| at("gte").map(|least| least.saturating_sub(1)))?;
+            let price = band.get("price").and_then(Value::as_f64)?;
+            (price > dear).then_some(past)
+        });
+        past.min()
+    }
+
     /// Whether it thinks within a budget of tokens a request gives (`budget_tokens`): the models
     /// that take one, which the older ones alone accept; the current ones decide how much to
     /// think at the level given.

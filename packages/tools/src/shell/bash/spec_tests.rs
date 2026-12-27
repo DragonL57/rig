@@ -1,5 +1,5 @@
 use super::super::super::background::{MAX_BACKGROUND_MS, WAIT_MS};
-use super::super::MAX_TIMEOUT_MS;
+use super::super::{DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS};
 use super::*;
 
 #[test]
@@ -10,4 +10,11 @@ fn the_times_it_says_are_those_it_is_held_to() {
         let said = timeout["description"].to_string();
         assert!(said.contains(&time.to_string()), "{time}: {said}");
     }
+    // In few words, of a command that no job takes over.
+    let few = brief("sh", 100);
+    assert!(few.contains(&format!(
+        "default {DEFAULT_TIMEOUT_MS}, at most {MAX_TIMEOUT_MS}"
+    )));
+    let limit = Input::stated(include_str!("told/brief.json"), None).schema();
+    assert_eq!(limit["properties"]["timeout_ms"]["maximum"], MAX_TIMEOUT_MS);
 }

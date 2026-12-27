@@ -3,7 +3,8 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
 use contracts::catalog::{Effort, ModelEntry, Selection};
-use contracts::chat::{Chat, Message, Request};
+use contracts::chat::{Chat, Completion, Message, Request};
+use contracts::pace::{Pace, Rate};
 use provider_kit::http::{HttpError, Reply};
 use serde_json::json;
 
@@ -167,6 +168,7 @@ fn openrouter_at_another_address_is_still_sent_openrouters_fields() {
         output: 0,
         marks: false,
         sight: None,
+        price: contracts::catalog::Price::Even,
     };
     let chat = crate::chat::ChatModel {
         client,
@@ -329,6 +331,28 @@ fn a_field_a_host_refuses_is_left_out_and_the_request_asked_again() {
 }
 
 #[test]
+fn a_local_host_that_takes_no_word_of_its_pace_is_asked_again_without_it() {
+    let refused = |field: &str| format!(r#"{{"error": {{"message": "unknown field `{field}`"}}}}"#);
+    let (progress, timings) = (refused("return_progress"), refused("timings_per_token"));
+    let local = OpenRouter::local("http://lab.test", String::new(), APP, "Box");
+    let answers = vec![
+        Ok((400, progress.as_str())),
+        Ok((422, timings.as_str())),
+        Ok((200, "{}")),
+    ];
+    let (client, sent) = scripted(local, answers);
+    let body =
+        json!({"model": "m", "messages": [], "return_progress": true, "timings_per_token": true});
+    client
+        .asked("/x", body, Wait::until(None), &mut Reading::none())
+        .unwrap();
+    assert_eq!(
+        sent.lock().unwrap()[2],
+        json!({"model": "m", "messages": []})
+    );
+}
+
+#[test]
 fn a_refusal_that_names_no_field_of_the_request_is_the_answer() {
     let other = r#"{"error": {"message": "messages: field required; model unknown"}}"#;
     let (client, sent) = scripted(lab(), vec![Ok((400, other))]);
@@ -435,6 +459,7 @@ fn openrouters_routing_goes_only_to_openrouter() {
             output: 0,
             marks: false,
             sight: None,
+            price: contracts::catalog::Price::Even,
         };
         let chat = crate::chat::ChatModel {
             client,
@@ -471,6 +496,7 @@ fn a_conversation_too_long_for_the_host_is_told_from_any_other_refusal() {
                 output: 0,
                 marks: false,
                 sight: None,
+                price: contracts::catalog::Price::Even,
             }),
             switch: provider_kit::switch::Switch::Named,
             routing: None,
@@ -484,4 +510,139 @@ fn a_conversation_too_long_for_the_host_is_told_from_any_other_refusal() {
             "{error:?}"
         );
     }
+}
+
+/// What a request's words heard of its reply's pace.
+#[derive(Default)]
+struct Paces(Mutex<Vec<Pace>>);
+
+impl contracts::chat::Words for Paces {
+    fn more(&self, _: &str) {}
+    fn thought(&self, _: &str) {}
+    fn again(&self) {}
+    fn pace(&self, pace: Pace) {
+        self.0.lock().unwrap().push(pace);
+    }
+}
+
+/// The reply `client` makes of `stream`, and what its request heard of its pace.
+fn paced(client: OpenRouter, stream: &str) -> (Completion, Vec<Pace>) {
+    let model = ModelEntry {
+        id: "m".into(),
+        name: "m".into(),
+        efforts: vec![],
+        default: Effort::Off,
+        context: 0,
+        output: 0,
+        marks: false,
+        sight: None,
+        price: contracts::catalog::Price::Even,
+    };
+    let chat = crate::chat::ChatModel {
+        client: scripted(client, vec![Ok((200, stream))]).0,
+        selection: Selection::new(model),
+        switch: provider_kit::switch::Switch::Named,
+        routing: None,
+    };
+    let (goal, words) = ([Message::User("goal".into())], Paces::default());
+    let request = Request {
+        words: &words,
+        ..Request::of(&goal)
+    };
+    let completion = chat.complete(request).unwrap();
+    (completion, words.0.into_inner().unwrap())
+}
+
+#[test]
+fn a_local_host_says_how_far_it_is_and_how_fast_it_went() {
+    // As llama.cpp's server streams it.
+    let stream = concat!(
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null},\"finish_reason\":null}],\"prompt_progress\":{\"total\":1480,\"cache\":320,\"processed\":896,\"time_ms\":3100}}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi.\"},\"finish_reason\":\"stop\"}],\"timings\":{\"cache_n\":320,\"prompt_n\":1160,\"prompt_ms\":4020.5,\"prompt_per_second\":288.5,\"predicted_n\":17,\"predicted_ms\":2900.1,\"predicted_per_second\":5.86}}\n\n",
+        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1480,\"completion_tokens\":17,\"total_tokens\":1497,\"prompt_tokens_details\":{\"cached_tokens\":320}},\"timings\":{\"cache_n\":320,\"prompt_n\":1160,\"prompt_ms\":4020.5,\"predicted_n\":17,\"predicted_ms\":2900.1}}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let rate = |tokens, millis| Rate { tokens, millis };
+    let local = OpenRouter::local("http://h/v1", String::new(), APP, "Box");
+    let (completion, heard) = paced(local, stream);
+    let read = Pace {
+        prompt: 1480,
+        cached: 320,
+        reading: rate(576, 3_100),
+        ..Pace::default()
+    };
+    assert_eq!(heard[0], read);
+    let whole = Pace {
+        reading: rate(1160, 4_020),
+        writing: rate(17, 2_900),
+        ..read
+    };
+    assert_eq!(heard.last(), Some(&whole));
+    // The host's own word stands over the clock's, which saw it all at once.
+    assert_eq!(completion.usage.pace, Some(whole));
+}
+
+#[test]
+fn of_a_host_that_says_no_pace_the_clock_tells_what_was_seen_to_be_written() {
+    let hosted = || OpenRouter::at("http://h/v1", "k".into(), APP, "Lab");
+    let stream = "data: {\"choices\":[{\"delta\":{\"content\":\"Hi.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":50,\"completion_tokens_details\":{\"reasoning_tokens\":40}}}\n\ndata: [DONE]\n\n";
+    let (completion, heard) = paced(hosted(), stream);
+    assert!(heard.is_empty(), "{heard:?}");
+    // The 40 it thought, unseen, were written before its first word.
+    let pace = completion.usage.pace.unwrap();
+    assert_eq!((pace.prompt, pace.writing.tokens), (0, 10));
+    // A reply sent whole was not seen to be written.
+    let whole = r#"{"choices":[{"message":{"content":"Hi."}}],"usage":{"completion_tokens":50}}"#;
+    assert_eq!(paced(hosted(), whole).0.usage.pace, None);
+}
+
+/// A signed reasoning goes back with its turn, and its host refuses it once what came before it has
+/// changed (a conversation come to its size): the turn is asked once more without it, and it is
+/// never sent again.
+#[test]
+fn a_signed_reasoning_the_conversation_no_longer_matches_is_let_go_of() {
+    let refused = json!({"error": {"code": 400, "message": "Provider returned error", "metadata": {
+        "provider_name": "Anthropic", "raw": json!({"type": "error", "error": {
+            "type": "invalid_request_error", "message": "messages.1.content.0: Invalid `signature` \
+             in `thinking` block. The block is bound to a different conversation."}}).to_string()}}})
+    .to_string();
+    let fine = json!({"choices": [{"message": {"content": "fine"}}]}).to_string();
+    let answers = vec![
+        Ok((400, refused.as_str())),
+        Ok((200, fine.as_str())),
+        Ok((200, fine.as_str())),
+    ];
+    let (client, sent) = scripted(OpenRouter::new("k".into(), APP), answers);
+    let signed = |signature: &str| {
+        json!([{"type": "reasoning.text", "text": "so", "signature": signature,
+            "format": "anthropic-claude-v1"}])
+    };
+    let turn = |signature: &str| json!({"role": "assistant", "content": "ok", "reasoning_details": signed(signature)});
+    let ask = |messages: Value| {
+        let body = json!({"model": "m", "messages": messages});
+        client.asked(
+            "/chat/completions",
+            body,
+            Wait::until(None),
+            &mut Reading::none(),
+        )
+    };
+    let user = json!({"role": "user", "content": "go"});
+    ask(json!([user, turn("old"), user])).unwrap();
+    // One written since is of the conversation as it is now, and goes back.
+    ask(json!([user, turn("old"), user, turn("new"), user])).unwrap();
+    let sent = sent.lock().unwrap();
+    assert_eq!(sent[0]["messages"][1]["reasoning_details"], signed("old"));
+    assert!(
+        sent[1]["messages"][1].get("reasoning_details").is_none(),
+        "{}",
+        sent[1]
+    );
+    assert_eq!(sent[1]["messages"][1]["content"], "ok");
+    assert!(
+        sent[2]["messages"][1].get("reasoning_details").is_none(),
+        "{}",
+        sent[2]
+    );
+    assert_eq!(sent[2]["messages"][3]["reasoning_details"], signed("new"));
 }

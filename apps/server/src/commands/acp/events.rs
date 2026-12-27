@@ -1,6 +1,6 @@
 //! Translate lane events to the ACP foreground lifecycle, retained messages and tool updates.
 
-use protocol::{Approval, Asked, Event, Reply, ToClient};
+use protocol::{Approval, Asked, End, Event, Reply, ToClient};
 use serde_json::{Value, json};
 
 use super::interaction::{self, Pending};
@@ -68,7 +68,7 @@ impl Connection {
                 }
                 Ok(())
             }
-            Event::TaskEnded { status, .. } => self.complete(session, &status),
+            Event::TaskEnded(End { status, .. }) => self.complete(session, &status),
             Event::Started { id, name } => self.started(session, id, name),
             Event::Updated(update) => {
                 lane.title = update.title;
@@ -150,7 +150,7 @@ impl Connection {
             )?;
         }
         // What the task changed is told before it ends (v2: before its idle update).
-        self.mode_moved(session, client.version)?;
+        self.settings_moved(client.version)?;
         active.turn.finish(&mut self.pipe, session, stop)?;
         if let Some(lane) = self.lanes.get_mut(session) {
             lane.next(&mut self.pipe, client.version, session)?;
@@ -189,6 +189,7 @@ impl Connection {
             Asked::Approve { .. }
             | Asked::Choose { .. }
             | Asked::ChooseAdjustable { .. }
+            | Asked::Scale { .. }
             | Asked::Line { .. } => None,
         };
         let Some((pending, request)) = Pending::request(session, id, asked, call, client.version)

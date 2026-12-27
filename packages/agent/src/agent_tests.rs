@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::fakes::{Echo, Recorder, Scripted, calls, data, done, ok, says, users};
 use crate::fakes::{Shaped, Silent};
-use crate::history::Limits;
+use crate::history::{Limits, Report, Teller};
 
 fn agent<'a>(
     chat: &'a dyn Chat,
@@ -537,9 +537,9 @@ fn what_the_model_says_beside_its_calls_is_shown() {
 struct Measured(Mutex<Vec<(u64, f64)>>);
 
 impl Strategy for Measured {
-    fn prepare(&self, _: &mut Conversation, limits: Limits, ratio: f64) -> crate::history::Report {
+    fn prepare(&self, _: &mut Conversation, limits: Limits, ratio: f64, _: &dyn Teller) -> Report {
         self.0.lock().unwrap().push((limits.ceiling, ratio));
-        vec![]
+        Report::default()
     }
 }
 

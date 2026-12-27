@@ -91,6 +91,27 @@ pub(crate) fn choice(title: &str, options: &[(String, String)], marked: Option<u
     Select::new(title, choices, "esc cancel").at(marked.unwrap_or(0))
 }
 
+/// A choice of llx's own along a scale and of a way beside it (`/autocompact`), `notes` under its
+/// title, the markers on those given.
+pub(crate) fn scale(
+    title: &str,
+    notes: &[String],
+    (stops, marked): (&[(String, String)], Option<usize>),
+    (ways, way): (Vec<(String, String)>, Option<usize>),
+) -> Select {
+    let mut title = vec![heading(&printable(title), "")];
+    title.extend(notes.iter().map(|note| match note.is_empty() {
+        true => Line::default(),
+        false => Line::from(Span::styled(format!("  {}", printable(note)), style::dim())),
+    }));
+    let stops = stops
+        .iter()
+        .map(|(label, detail)| Choice::new(label).detail(detail));
+    Select::new(title, stops.collect(), "esc cancel")
+        .at(marked.unwrap_or(0))
+        .scale(ways, way.unwrap_or(0))
+}
+
 /// A line to type, its characters hidden for a secret. A step's prompt (`Login › OpenAI › API
 /// key: paste it…`) is its path as the heading, and what to do under it.
 pub(crate) fn line(prompt: &str, hidden: bool) -> Select {

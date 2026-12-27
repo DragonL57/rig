@@ -1,3 +1,5 @@
+use contracts::catalog::Effort;
+
 use super::super::catalog;
 use super::*;
 
@@ -29,8 +31,8 @@ fn the_settings_name_hosts_anywhere_with_what_they_say_of_their_models() {
     assert_eq!((work.name.as_str(), work.kind), ("work", Kind::Any));
     assert_eq!(work.models, ["big"]);
     assert_eq!(
-        (work.context, work.output, work.reasoning),
-        (200_000, 16_000, true)
+        (work.context, work.output, work.efforts.len()),
+        (200_000, 16_000, Effort::ALL.len())
     );
 }
 
@@ -47,17 +49,17 @@ fn a_host_at_a_providers_address_keeps_what_the_settings_say_of_a_model_the_cata
         models: vec!["lab/released-today".into()],
         context: 1_048_576,
         output: 393_216,
-        reasoning: true,
+        efforts: Effort::ALL.to_vec(),
     };
     assert!(stands_for(&host).is_some());
     let model = entry(&host, "lab/released-today");
-    assert_eq!(model.efforts, contracts::catalog::Effort::ALL);
+    assert_eq!(model.efforts, Effort::ALL);
     assert_eq!((model.context, model.output), (1_048_576, 393_216));
     // Without the word of the settings, the catalog's (none known) stands.
     let unsaid = Host {
         context: 0,
         output: 0,
-        reasoning: false,
+        efforts: vec![],
         ..host
     };
     assert!(entry(&unsaid, "lab/released-today").efforts.is_empty());
@@ -83,11 +85,11 @@ fn what_a_host_says_of_a_model_it_lists_lies_over_the_catalogs_word() {
         (&known.name, &known.efforts, known.marks)
     );
     let every = Host {
-        reasoning: true,
+        efforts: Effort::ALL.to_vec(),
         ..host.clone()
     };
     let model = cataloged(&every, listed.clone());
-    assert_eq!(model.efforts, contracts::catalog::Effort::ALL);
+    assert_eq!(model.efforts, Effort::ALL);
     // A server on this machine runs its own build: the catalog says nothing of it.
     let here = Host {
         kind: Kind::Local,

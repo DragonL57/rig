@@ -35,6 +35,7 @@ use self::rpc::Incoming;
 use self::session::Lane;
 use self::transport::{Input, Mail, Pipe};
 use self::wire::Client;
+use crate::autocompact::Compacting;
 use crate::cli::RunOptions;
 use crate::error::Failure;
 use crate::modes::Modes;
@@ -59,8 +60,11 @@ pub(super) fn run(options: RunOptions) -> Result<i32, Failure> {
     let peer = posting(mail);
     crate::interrupt::install();
     Connection {
-        options,
-        modes,
+        common: Common {
+            compacting: Compacting::of(options.autocompact),
+            options,
+            modes,
+        },
         pipe,
         peer,
         phase: Phase::Fresh,
@@ -104,9 +108,16 @@ enum Phase {
     Started(Client),
 }
 
-struct Connection {
+/// What every session of the connection goes by.
+struct Common {
     options: RunOptions,
     modes: Modes,
+    /// How their conversations are kept to their size: one choice, whichever session makes it.
+    compacting: Compacting,
+}
+
+struct Connection {
+    common: Common,
     pipe: Pipe,
     peer: Arc<Peer>,
     phase: Phase,

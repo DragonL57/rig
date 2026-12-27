@@ -1,33 +1,20 @@
 //! The whole of an output the window left something out of, in a file the model can read the rest
-//! from (`sed -n`, `rg`) instead of running the command again. Files live in a directory of the
-//! user's own under the temporary directory (0700, each file 0600: an output may hold a secret),
-//! a day at most, and some hundreds of MiB in all.
+//! from (`shelf`) instead of running the command again.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime};
 
 use super::render::Ends;
-use crate::private;
-
-/// How long a spill is kept: the model reads one in the turns after the command.
-const KEEP_FOR: Duration = Duration::from_secs(24 * 60 * 60);
-/// The most a file keeps: past it, its last line says how much more there was.
-const MOST: u64 = 64 * 1024 * 1024;
-/// The most the directory keeps in all; the oldest files go first.
-const MOST_IN_ALL: u64 = 512 * 1024 * 1024;
-
-/// Spills made by this process, for a name no other takes.
-static MADE: AtomicU64 = AtomicU64::new(0);
+use crate::shelf::{self, MOST};
 
 #[derive(Debug)]
 pub(super) struct Spill {
     path: PathBuf,
     file: BufWriter<File>,
     written: u64,
-    /// The most this file keeps ([`MOST`]; less in a test).
+    /// The most this file keeps ([`MOST`]; less in a test): past it, its last line says how much more
+    /// there was.
     most: u64,
     /// Lines not written, from the first that did not fit on.
     left: usize,
@@ -49,24 +36,9 @@ enum Taking {
 }
 
 impl Spill {
-    /// A new spill under `root` (the temporary directory), after the old ones are removed; none
-    /// when the directory cannot be made, or is not this user's alone.
+    /// A new spill under `root` (the temporary directory); none when no file can be made there.
     pub(super) fn open(root: &Path) -> Option<Self> {
-        let dir = root.join(name());
-        if !root.is_dir() || private::folder(&dir).is_err() || !private::mine(&dir) {
-            return None;
-        }
-        prune(&dir);
-        let (path, file) = (0..100).find_map(|_| {
-            let n = MADE.fetch_add(1, Ordering::Relaxed);
-            let path = dir.join(format!("{}-{n}.log", std::process::id()));
-            let mut options = OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-            let file = options.open(&path).ok()?;
-            Some((path, file))
-        })?;
+        let (path, file) = shelf::made(root)?;
         Some(Self {
             path,
             file: BufWriter::new(file),
@@ -132,49 +104,6 @@ impl Spill {
         }
         let _ = self.file.flush();
         self.path.clone()
-    }
-}
-
-/// The directory's name: this user's, so users sharing a temporary directory never meet (on
-/// Windows each has their own).
-fn name() -> String {
-    #[cfg(unix)]
-    return format!("llx-output-{}", private::uid());
-    #[cfg(windows)]
-    return "llx-output".into();
-}
-
-/// Remove what is older than [`KEEP_FOR`], then the oldest while the rest is over
-/// [`MOST_IN_ALL`].
-fn prune(dir: &Path) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let now = SystemTime::now();
-    let mut kept: Vec<(SystemTime, u64, PathBuf)> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let held = entry.metadata().ok()?;
-            let modified = held.modified().ok()?;
-            Some((modified, held.len(), entry.path()))
-        })
-        .filter(|(_, _, path)| path.extension().is_some_and(|ext| ext == "log"))
-        .filter(|(modified, _, path)| {
-            let old = now
-                .duration_since(*modified)
-                .is_ok_and(|age| age > KEEP_FOR);
-            !(old && fs::remove_file(path).is_ok())
-        })
-        .collect();
-    kept.sort_unstable_by_key(|(modified, ..)| *modified);
-    let mut total: u64 = kept.iter().map(|(_, size, _)| size).sum();
-    for (_, size, path) in kept {
-        if total <= MOST_IN_ALL {
-            break;
-        }
-        if fs::remove_file(&path).is_ok() {
-            total -= size;
-        }
     }
 }
 

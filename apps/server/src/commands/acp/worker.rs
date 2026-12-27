@@ -10,7 +10,7 @@ use super::transport::{Input, Mail};
 use crate::choice::Choice;
 use crate::compose::{Rig, Seat, Shared};
 use crate::error::Failure;
-use protocol::Event;
+use protocol::{End, Event};
 
 /// Room for a prompt and the settings changed while a task runs.
 const JOBS: usize = 16;
@@ -86,12 +86,13 @@ fn prompt(rig: &mut Rig, work: Work) {
         Run::Said(text) => {
             if let Some(ui) = rig.output.ui() {
                 ui.send(Event::Answer(text));
-                ui.send(Event::TaskEnded {
+                ui.send(Event::TaskEnded(End {
                     status: "done".into(),
                     millis: 0,
                     turns: 0,
+                    speed: None,
                     cost: 0.0,
-                });
+                }));
             }
         }
     }

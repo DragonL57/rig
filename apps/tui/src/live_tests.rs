@@ -7,7 +7,7 @@ use crate::style;
 use crate::test_support::{
     approve, call, label, live_area as shown, press, queue, sent, sent_texts, typed,
 };
-use protocol::Event;
+use protocol::{Event, Pace, Writing};
 
 fn app() -> App {
     let mut app = App::new(
@@ -123,6 +123,54 @@ fn working_shows_the_call_its_steps_the_time_and_the_queue() {
     ────────────────────────────────────────────────────────────
     plan mode · shift+tab to cycle
     ");
+}
+
+/// The working line of `app` at `now`.
+fn working(app: &App, now: Instant) -> String {
+    let screen = shown(app, now);
+    let line = screen.lines().find(|line| line.contains("esc stop"));
+    line.unwrap_or_default().to_string()
+}
+
+#[test]
+fn the_working_line_says_how_far_the_model_is_and_how_fast_it_goes() {
+    let start = Instant::now();
+    let now = start + Duration::from_millis(12_300);
+    let mut app = app();
+    let paced = |app: &mut App, pace| {
+        app.event(Event::Writing(Writing::Pace(pace)), start);
+        working(app, now)
+    };
+    app.event(Event::TaskStarted("fix the parser".into()), start);
+    let reading = |read, speed| Pace::Reading {
+        prompt: 1480,
+        read,
+        speed,
+    };
+    // Too early to say a speed: the row stays as it was.
+    let plain = "⠸ Working (12s · esc stop)";
+    assert_eq!(paced(&mut app, reading(320, None)), plain);
+    assert_eq!(
+        paced(&mut app, reading(896, Some(288.4))),
+        "⠸ Reading 896 of 1.5k tokens · 290/s (12s · esc stop)"
+    );
+    // Its first tokens: no speed to say yet.
+    let writing = |speed| Pace::Writing { speed };
+    assert_eq!(paced(&mut app, writing(None)), plain);
+    assert_eq!(
+        paced(&mut app, writing(Some(5.86))),
+        "⠸ Working (12s · 5.9 tokens/s · esc stop)"
+    );
+    // The reply over, its call runs: nothing is written, at no speed.
+    app.event(Event::Writing(Writing::Over), start);
+    assert_eq!(working(&app, now), plain);
+    // Asked again, how far it was is void.
+    paced(&mut app, reading(896, Some(288.4)));
+    app.event(Event::Writing(Writing::Again), start);
+    assert_eq!(working(&app, now), plain);
+    // Where the row has no room for it, the time and what stops it stay.
+    app.width = 40;
+    assert_eq!(paced(&mut app, reading(896, Some(288.4))), plain);
 }
 
 #[test]

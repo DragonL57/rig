@@ -31,10 +31,15 @@ fn the_spend_says_what_each_model_took() {
         cached_tokens: 10_000,
         output_tokens: 456,
         millis: 8_100,
+        writing: Rate {
+            tokens: 456,
+            millis: 6_000,
+        },
+        ..Spend::default()
     };
     let text = spend(&summary(&agent, None));
     assert!(text.contains("agent    m/agent · 12,345 in (10,000 cached) · 456 out"));
-    assert!(text.ends_with("session  1-ab\n"));
+    assert!(text.ends_with(" · 8.1s · wrote 76.0/s\nsession  1-ab\n"));
 }
 
 #[test]

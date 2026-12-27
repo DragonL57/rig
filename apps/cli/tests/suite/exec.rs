@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::common::home::{Home, text};
-use crate::common::model::{Model, Reply, said};
+use crate::common::model::{Model, Reply, progress, said, wrote};
 
 /// The tools a request offered, by name.
 fn names(request: &Value) -> Vec<String> {
@@ -523,15 +523,15 @@ fn traced(env: &[(&str, &str)]) -> String {
 fn the_trace_on_stderr_shows_each_call_each_turn_and_how_the_task_ended() {
     insta::assert_snapshot!(traced(&[]), @"
     llx: reading additional input from stdin (</dev/null to skip it)
-      · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns
+      · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns · first word N.Ns
     • Ran echo hi
       └ hi
-      · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns
+      · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns · first word N.Ns
 
     • Ran echo oops; exit 3
       └ oops
         Exit code: 3
-      · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns
+      · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns · first word N.Ns
 
     • Ran sleep 10
       └ Stopped: by the person (the command and everything it started were killed)
@@ -563,15 +563,15 @@ fn the_trace_is_coloured_where_colour_is_forced() {
     let trace = traced(&[("CLICOLOR_FORCE", "1")]).replace('\x1b', "␛");
     insta::assert_snapshot!(trace, @"
     llx: reading additional input from stdin (</dev/null to skip it)
-    ␛[2m  · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns␛[0m
+    ␛[2m  · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns · first word N.Ns␛[0m
     ␛[32m• ␛[0m␛[1mRan␛[0m echo hi
     ␛[2m  └ ␛[0m␛[2mhi␛[0m
-    ␛[2m  · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns␛[0m
+    ␛[2m  · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns · first word N.Ns␛[0m
 
     ␛[31m• ␛[0m␛[1mRan␛[0m echo oops; exit 3
     ␛[2m  └ ␛[0m␛[2moops␛[0m
     ␛[2m    ␛[0m␛[31mExit code: 3␛[0m
-    ␛[2m  · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns␛[0m
+    ␛[2m  · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns · first word N.Ns␛[0m
 
     ␛[31m• ␛[0m␛[1mRan␛[0m sleep 10
     ␛[2m  └ ␛[0m␛[31mStopped: by the person (the command and everything it started were killed)␛[0m
@@ -630,6 +630,79 @@ fn a_server_on_this_machine_is_called_with_no_key_for_the_model_it_runs() {
 }
 
 #[test]
+fn localix_engine_thinks_or_does_not_and_takes_no_other_level() {
+    let home = Home::new();
+    let run = |level: &[&str]| {
+        let model = one_command();
+        // The well-known host, listening elsewhere.
+        home.with_settings(&json!({"local": [{"name": "local", "url": model.base}]}));
+        let args = [&["exec", "-y", "--provider", "local"], level, &["go"]].concat();
+        (home.exec_command(home.llx(&args), ""), model.requests())
+    };
+    for (level, sent) in [(&[][..], "none"), (&["--reasoning", "high"], "high")] {
+        let (out, requests) = run(level);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        assert!(!requests.is_empty());
+        assert!(requests.iter().all(|r| r["reasoning_effort"] == sent));
+    }
+    let (out, requests) = run(&["--reasoning", "low"]);
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(3), "{stderr}");
+    assert!(stderr.contains("off, high"), "{stderr}");
+    assert!(requests.is_empty());
+}
+
+#[test]
+fn a_local_servers_pace_is_asked_for_and_told_in_the_trace_the_events_and_the_spend() {
+    let call = json!({"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+        "function": {"name": "bash", "arguments": "{\"command\": \"echo hi\"}"}}]});
+    let model = Model::start(vec![
+        Reply::Events(vec![
+            progress(1480, 896, 2_000),
+            wrote(&call, (59, 10_000.4), Some("tool_calls")),
+        ]),
+        // Slower, over more tokens: the task's speed is of all its tokens over all their time.
+        Reply::Events(vec![wrote(
+            &json!({"content": "All good."}),
+            (100, 30_000.0),
+            Some("stop"),
+        )]),
+    ]);
+    let home = Home::new();
+    home.with_local(&model);
+    let args = ["exec", "-v", "--json", "-y", "--provider", "box", "go"];
+    let out = home.exec_command(home.llx(&args), "");
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    let requests = model.requests();
+    assert_eq!(requests[0]["return_progress"], true);
+    assert_eq!(requests[0]["timings_per_token"], true);
+    let events: Vec<Value> = (text(&out.stdout).lines())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let turn = events.iter().find(|event| event["type"] == "turn").unwrap();
+    assert_eq!(turn["read_tokens_per_second"], 288.6, "{turn}");
+    assert_eq!(turn["written_tokens_per_second"], 5.9, "{turn}");
+    assert!(turn["first_word_ms"].is_u64(), "{turn}");
+    let agent = &events.last().unwrap()["usage"]["agent"];
+    assert_eq!(agent["written_tokens_per_second"], 4.0, "{agent}");
+    assert!(
+        stderr.contains(" · read 288.6/s · wrote 5.9/s\n"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(" · 2 turns · 4.0 tokens/s · $0.0000 ─"),
+        "{stderr}"
+    );
+    // Kept with the session: what it spent says it later.
+    let spend = text(&home.run(&["spend"]).stdout);
+    assert!(
+        spend.contains("read 288.6 tokens/s · wrote 4.0 tokens/s"),
+        "{spend}"
+    );
+}
+
+#[test]
 fn a_host_anywhere_is_called_as_a_plain_host_of_chat_completions() {
     let (home, model) = (Home::new(), one_command());
     home.with_host(&model);
@@ -647,6 +720,9 @@ fn a_host_anywhere_is_called_as_a_plain_host_of_chat_completions() {
     assert_eq!(first["stream_options"], json!({"include_usage": true}));
     assert_eq!(first["max_tokens"], json!(32_000));
     assert_eq!(first.get("session_id"), None);
+    // What only a server on this machine says of its pace is not asked of another.
+    assert_eq!(first.get("return_progress"), None);
+    assert_eq!(first.get("timings_per_token"), None);
 }
 
 #[test]

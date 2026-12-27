@@ -37,6 +37,7 @@ fn session() {
         ("/diff", "", "diff", false),
         ("/model", "Search", "model-picker", true),
         ("/login", "Search", "login", true),
+        ("/autocompact", "enter apply", "autocompact", true),
     ] {
         term.type_text(command).press(key::ENTER);
         term.wait_for(shown, LONG);
@@ -109,6 +110,10 @@ fn narrow() {
         scene.shot(&term, &format!("{name}-usage"));
         term.type_text("/");
         scene.shot(&term, &format!("{name}-commands"));
-        term.press(key::ESC);
+        term.press(key::ESC).press(key::CTRL_C);
+        term.type_text("/autocompact").press(key::ENTER);
+        term.wait_for("enter apply", LONG);
+        term.press(key::RIGHT).press(key::RIGHT);
+        scene.shot(&term, &format!("{name}-autocompact"));
     }
 }

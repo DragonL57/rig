@@ -179,8 +179,8 @@ impl Atif {
         });
     }
 
-    /// The model's context neared its limit and was elided for its next request: every step
-    /// stays in the record, so this is a context management step, not a gap.
+    /// The conversation came to its size and was made less for its next request: every step stays in
+    /// the record, so this is a context management step, not a gap.
     pub(super) fn fitted(&self, agent: &str, stages: &str) {
         self.update(|state| {
             let note = format!("Context elided for the model's next request: {stages}");

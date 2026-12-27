@@ -11,6 +11,7 @@
 
 use std::time::Duration;
 
+use contracts::catalog::Effort;
 use provider_kit::App;
 use provider_kit::http::Web;
 
@@ -49,8 +50,9 @@ pub struct Host {
     pub context: u64,
     /// The most a reply writes as the settings say it; 0: the kind's own.
     pub output: u64,
-    /// Whether this host accepts `reasoning_effort` levels on models the catalog does not know.
-    pub reasoning: bool,
+    /// The levels its models take, which the catalog cannot know: what `reasoning_effort` is sent
+    /// with; empty: it is sent none.
+    pub efforts: Vec<Effort>,
 }
 
 impl Host {

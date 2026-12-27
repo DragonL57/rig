@@ -54,7 +54,10 @@ fn v1_modes_and_the_mode_option_stay_in_step_and_plan_refuses_a_change() {
     let names: Vec<&str> = (commands["availableCommands"].as_array().unwrap().iter())
         .map(|command| command["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["init", "diff", "status", "usage", "mode"]);
+    assert_eq!(
+        names,
+        ["init", "diff", "status", "usage", "mode", "autocompact"]
+    );
 
     agent.call(
         3,
@@ -326,13 +329,76 @@ fn commands_llx_carries_out_answer_without_the_model_and_init_is_a_task() {
         "plan"
     );
     assert_eq!(agent.response(4)["result"]["stopReason"], "end_turn");
+
+    // A size typed is kept, and the command alone says which holds.
+    for (id, text) in [(5, "/autocompact 200k"), (6, "/autocompact")] {
+        agent.call(id, "session/prompt", prompt(&session, text, text));
+        let said = agent.update("agent_message_chunk");
+        let said = said["content"]["text"].as_str().unwrap();
+        assert!(said.contains("200k tokens"), "{text}: {said}");
+        assert_eq!(agent.response(id)["result"]["stopReason"], "end_turn");
+    }
     assert!(model.requests().is_empty(), "no command asked the model");
 
-    agent.call(5, "session/prompt", prompt(&session, "/init", "c"));
-    assert_eq!(agent.response(5)["result"]["stopReason"], "end_turn");
+    agent.call(7, "session/prompt", prompt(&session, "/init", "c"));
+    assert_eq!(agent.response(7)["result"]["stopReason"], "end_turn");
     let asked = serde_json::to_string(&model.requests()).unwrap();
     assert!(asked.contains("AGENTS.md"), "/init is a task for the model");
     agent.close(&session);
+    agent.finish();
+}
+
+/// How a conversation is compacted is one choice for every session: picked in the client's menu or
+/// typed as a command, it is kept, and every session open is told.
+#[test]
+fn the_way_a_conversation_is_compacted_is_one_option_all_sessions_share() {
+    let home = Home::new();
+    let model = Model::start(vec![]);
+    let mut agent = Client::with_args(&home, &model, &["--autocompact", "100k"]);
+    agent.initialize(2);
+    let (first, created) = create(&mut agent, &home);
+    let way = option(&created["configOptions"], "compaction");
+    assert_eq!(way["currentValue"], "trim");
+    assert_eq!(values(way), ["trim", "summary"]);
+    let told = |way: &Value| {
+        way["description"]
+            .as_str()
+            .is_some_and(|told| !told.is_empty())
+    };
+    assert!(way["options"].as_array().unwrap().iter().all(told), "{way}");
+    // The specification keeps the names without `_` for itself.
+    assert_eq!(way["category"], "_compaction");
+    agent.call(3, "session/new", root(&home));
+    let second = agent.response(3)["result"]["sessionId"].clone();
+    let second = second.as_str().unwrap();
+
+    let set = json!({"sessionId":first,"configId":"compaction","type":"id","value":"summary"});
+    agent.call(4, "session/set_config_option", set);
+    let options = agent.response(4)["result"]["configOptions"].clone();
+    assert_eq!(option(&options, "compaction")["currentValue"], "summary");
+    let now = |agent: &Client, session: &str| {
+        let told = agent.wait(|message| {
+            message["params"]["sessionId"] == session
+                && message["params"]["update"]["sessionUpdate"] == "config_option_update"
+        });
+        let options = &told["params"]["update"]["configOptions"];
+        option(options, "compaction")["currentValue"].clone()
+    };
+    assert_eq!(now(&agent, second), "summary");
+    // Kept with the size the command line gave, for the sessions to come.
+    let kept = || {
+        let file = home.path().join("config/llx/settings.json");
+        let settings: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        settings["autocompact"].clone()
+    };
+    assert_eq!(kept(), "100k summary");
+
+    let typed = prompt(second, "/autocompact trim", "a");
+    agent.call(5, "session/prompt", typed);
+    assert_eq!(now(&agent, &first), "trim");
+    assert_eq!(kept(), "100k");
+    agent.close(&first);
+    agent.close(second);
     agent.finish();
 }
 

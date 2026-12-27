@@ -13,6 +13,9 @@ use crate::window::too_long;
 /// overloaded.
 const TRANSIENT: [u16; 7] = [408, 429, 500, 502, 503, 504, 529];
 
+/// A router's name for a refusal of a conversation longer than the model takes.
+const LONG: &str = "context_length_exceeded";
+
 /// Why a request to a host came to no answer.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ApiError {
@@ -116,13 +119,36 @@ pub(crate) fn code_of(error: &Value) -> u16 {
     })
 }
 
-/// What `error` says, its first 400 characters.
+/// What `error` says, its first 400 characters. A router says only that the host behind it refused;
+/// that host's own words, which say why, come after (OpenRouter's `metadata`: the host's answer as it
+/// came, or the kind of failure where that is a conversation too long).
 pub(crate) fn message_of(error: &Value) -> String {
-    let message = error
-        .get("message")
-        .and_then(Value::as_str)
-        .unwrap_or("no message");
+    let own = error["message"].as_str().unwrap_or("no message");
+    let behind = &error["metadata"];
+    let answer = behind["raw"].as_str().map_or_else(
+        || said(&behind["raw"]),
+        |raw| {
+            let read: Option<Value> = serde_json::from_str(raw).ok();
+            read.as_ref()
+                .and_then(said)
+                .or_else(|| Some(raw.to_string()))
+        },
+    );
+    let long = || behind["error_type"].as_str().filter(|kind| *kind == LONG);
+    let why = answer.or_else(|| long().map(str::to_string));
+    let why = why.filter(|why| !own.contains(why.as_str()));
+    let message = why.map_or_else(|| own.to_string(), |why| format!("{own}: {why}"));
     message.chars().take(400).collect()
+}
+
+/// The words of a host's answer that is an error.
+fn said(answer: &Value) -> Option<String> {
+    let error = &answer["error"];
+    let words = [&error["message"], &answer["message"], error];
+    words
+        .into_iter()
+        .find_map(Value::as_str)
+        .map(str::to_string)
 }
 
 #[cfg(test)]

@@ -214,8 +214,7 @@ impl Connection {
             ));
         }
         let (id, lane) = Lane::open(
-            &self.options,
-            &self.modes,
+            &self.common,
             place,
             resumed,
             Ui::new(Arc::clone(&self.peer)),

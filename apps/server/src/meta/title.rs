@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use agent::agent::Rules;
 use contracts::catalog::Selection;
 use contracts::chat::{Calling, Chat, Message, Request, TaskId};
 
@@ -54,7 +55,10 @@ pub(crate) fn namer(vars: crate::providers::Vars) -> Namer {
 /// of `exec` is not listed), when its lane has a [`Namer`], it has no title and none is being
 /// asked for. The title goes to the saved session, then to the interface.
 pub(crate) fn start(rig: &mut Rig, goal: &str) {
-    let Some(ui) = rig.ui.clone() else { return };
+    // Asked the lean way, nothing is asked of the model beside the task (K10).
+    let Some(ui) = rig.ui.clone().filter(|_| rig.agent.rules == Rules::Full) else {
+        return;
+    };
     let Some(namer) = rig.titling.namer.clone() else {
         return;
     };

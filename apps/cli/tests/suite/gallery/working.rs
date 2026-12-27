@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use super::{LONG, Scene, settle, until_file};
-use crate::common::model::{Model, Reply};
+use crate::common::model::{Model, Reply, Sent, progress, wrote};
 use crate::common::term::{Term, key};
 
 const ANSWER: &str = "\
@@ -121,4 +121,113 @@ fn waiting_for_the_model() {
     term.press(key::ESC);
     term.wait_for("Stopped after", LONG);
     scene.shot(&term, "reply-stopped-while-it-was-written");
+}
+
+#[test]
+#[ignore = "the gallery: scripts/gallery"]
+fn a_conversation_that_came_to_its_size() {
+    let mut scene = Scene::new("a-conversation-that-came-to-its-size");
+    let read = |n: usize| {
+        let rows = format!("seq {} {}", n * 100_000, n * 100_000 + 11_000);
+        Reply::call(
+            "bash",
+            json!({"command": format!("cat report-{n}.txt; {rows}")}),
+        )
+    };
+    let write = std::env::temp_dir().join(format!("llx-gallery-sum-{}", std::process::id()));
+    let _ = std::fs::remove_file(&write);
+    let rest = "The numbers run without a gap in each of them, from the first row to the last. Nothing \
+                was changed. Next: the last report, then the answer. The user wants one line for \
+                each report, and no file written. What is not known: whether the reports were \
+                made on the same day.";
+    let note = Reply::Held(
+        "I read the first reports. ".into(),
+        write.clone(),
+        rest.into(),
+    );
+    let answer = "The reports hold their numbers in order, with none missing.";
+    let model = Model::start(vec![
+        Reply::only_for("This conversation has come to the size", note),
+        read(1),
+        read(2),
+        read(3),
+        Reply::done(answer),
+        read(4),
+        read(5),
+        read(6),
+        Reply::done(answer),
+    ]);
+    let mut term = Term::start(&model, &["--autocompact", "20k summary"]);
+    term.type_text("check the reports").press(key::ENTER);
+    term.wait_for("Summing up the conversation so far", LONG);
+    scene.shot(&term, "its-model-sums-it-up");
+    std::fs::write(&write, "").unwrap();
+    term.wait_for("Worked for", LONG);
+    scene.shot(&term, "summed-up-and-answered");
+    let _ = std::fs::remove_file(write);
+    term.type_text("/autocompact 20k trim").press(key::ENTER);
+    term.wait_for("from the next request on", LONG);
+    term.type_text("and the next three").press(key::ENTER);
+    term.wait_for("outputs (", LONG);
+    scene.shot(&term, "trimmed");
+}
+
+#[test]
+#[ignore = "the gallery: scripts/gallery"]
+fn a_model_on_this_machine() {
+    let mut scene = Scene::new("a-model-on-this-machine");
+    let gate = |name: &str| {
+        let file = format!("llx-gallery-{name}-{}", std::process::id());
+        let file = std::env::temp_dir().join(file);
+        let _ = std::fs::remove_file(&file);
+        file
+    };
+    let (read, called, written) = (gate("read"), gate("called"), gate("written"));
+    let call = json!({"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+        "function": {"name": "bash", "arguments": "{\"command\": \"ls\"}"}}]});
+    let answer = "`add` in `calc.py` subtracts: the sign is wrong.\n\n";
+    let model = Model::start(vec![
+        Reply::Events(vec![
+            progress(1480, 896, 2_000),
+            Sent::Until(read.clone()),
+            wrote(&call, (17, 2_900.1), None),
+            Sent::Until(called.clone()),
+            wrote(&json!({}), (24, 4_000.0), Some("tool_calls")),
+        ]),
+        Reply::Events(vec![
+            wrote(&json!({"content": answer}), (17, 2_900.1), None),
+            Sent::Until(written.clone()),
+            wrote(
+                &json!({"content": "I made it add."}),
+                (143, 24_200.0),
+                Some("stop"),
+            ),
+        ]),
+    ]);
+    let mut term = Term::with_local(&model);
+    term.type_text("/model").press(key::ENTER);
+    term.wait_for("Local: box 1", LONG);
+    term.press(key::BACK_TAB).press(key::ENTER);
+    term.wait_for("Now box", LONG);
+    term.type_text("fix the bug in calc.py").press(key::ENTER);
+    term.wait_for("Reading 896", LONG);
+    scene.shot(&term, "reads-the-prompt");
+    std::fs::write(&read, "").unwrap();
+    term.wait_for("5.9 tokens/s", LONG);
+    scene.shot(&term, "writes-a-call");
+    std::fs::write(&called, "").unwrap();
+    term.wait_for("the sign is wrong", LONG);
+    term.wait_for("5.9 tokens/s", LONG);
+    scene.shot(&term, "writes-its-answer");
+    std::fs::write(&written, "").unwrap();
+    term.wait_for("Worked for", LONG);
+    scene.shot(&term, "ended-with-its-speed");
+    term.type_text("/model").press(key::ENTER);
+    term.wait_for("Local: [box 1]", LONG);
+    term.press(key::TAB).press(key::ENTER);
+    term.wait_for("This conversation stays lean", LONG);
+    scene.shot(&term, "a-hosted-model-in-a-lean-conversation");
+    for file in [read, called, written] {
+        let _ = std::fs::remove_file(file);
+    }
 }

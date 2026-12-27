@@ -1,9 +1,11 @@
 //! The answer as the interface draws it, and what the model is told so that it writes one the
 //! interface can draw.
 
+use serde_json::json;
+
 use super::LONG;
 use crate::common::home::Home;
-use crate::common::model::{Model, Reply};
+use crate::common::model::{Model, Reply, Sent, progress, wrote};
 use crate::common::term::{Term, key};
 
 #[test]
@@ -62,4 +64,45 @@ fn the_first_words_are_on_screen_before_the_model_has_written_its_reply() {
     );
     assert!(screen.contains("The hash picks a bucket."), "{screen}");
     assert!(screen.contains("The end of the answer."), "{screen}");
+}
+
+#[test]
+fn a_model_on_this_machine_shows_how_fast_it_reads_and_writes() {
+    let gate = |name: &str| {
+        let file = std::env::temp_dir().join(format!("llx-pace-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        file
+    };
+    let (read, written) = (gate("read"), gate("written"));
+    let model = Model::start(vec![Reply::Events(vec![
+        progress(1480, 896, 2_000),
+        Sent::Until(read.clone()),
+        wrote(&json!({"content": "The bug is "}), (17, 2900.1), None),
+        Sent::Until(written.clone()),
+        wrote(
+            &json!({"content": "in the parser."}),
+            (143, 24_200.0),
+            Some("stop"),
+        ),
+    ])]);
+    let mut term = Term::with_local(&model);
+    term.type_text("/model").press(key::ENTER);
+    term.wait_for("Local: box 1", LONG);
+    term.press(key::BACK_TAB).press(key::ENTER);
+    term.wait_for("Now box · local-model", LONG);
+    term.type_text("find the bug").press(key::ENTER);
+    term.wait_for("Reading 896 of 1.5k tokens · 290/s (", LONG);
+    std::fs::write(&read, "").unwrap();
+    let screen = term.wait_for("· 5.9 tokens/s · esc stop)", LONG);
+    assert!(screen.contains("Working ("), "{screen}");
+    assert!(!screen.contains("Reading"), "{screen}");
+    std::fs::write(&written, "").unwrap();
+    let screen = term.wait_for("Worked for", LONG);
+    assert!(
+        screen.contains(" · 1 turn · 5.9 tokens/s · $0.0000 ─"),
+        "{screen}"
+    );
+    for file in [read, written] {
+        let _ = std::fs::remove_file(file);
+    }
 }

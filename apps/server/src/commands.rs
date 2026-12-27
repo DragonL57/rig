@@ -2,6 +2,7 @@
 //! reports.
 
 mod acp;
+mod autocompact;
 pub(crate) mod decide;
 pub(crate) mod doctor;
 pub(crate) mod entry;

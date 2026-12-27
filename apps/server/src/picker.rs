@@ -28,6 +28,19 @@ pub(crate) trait Picker {
     /// The index of the option chosen; `None` when the person cancels.
     fn pick(&mut self, title: &str, items: &[Item]) -> Option<usize>;
 
+    /// The stop chosen on a scale and the way beside it, `notes` under the title. The default, for
+    /// test doubles, picks the stop from a list and keeps the way.
+    fn pick_along(
+        &mut self,
+        title: &str,
+        _notes: &[String],
+        stops: &[Item],
+        ways: &[Item],
+    ) -> Option<(usize, usize)> {
+        let way = ways.iter().position(|way| way.marked);
+        Some((self.pick(title, stops)?, way.unwrap_or(0)))
+    }
+
     /// The row and its selected value, the rows in `groups`. The default, for test doubles,
     /// shows one list and keeps the initial value.
     fn pick_adjustable(

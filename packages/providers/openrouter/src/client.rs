@@ -3,6 +3,7 @@
 //! kit's [`Http`], which keeps its connections from one request to the next, so a decision costs a
 //! request, not a handshake.
 
+use std::collections::HashSet;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -57,6 +58,8 @@ pub struct OpenRouter {
     pub(crate) name: String,
     /// What this host refused of earlier requests: the next ones go out mended at once.
     refused: Mutex<Vec<Mend>>,
+    /// The signed reasoning a host refused as the conversation before it changed: never sent again.
+    unbound: Mutex<HashSet<String>>,
     /// How often a request sent and not answered is sent again.
     resends: u32,
     /// The first pause before a request is asked again (C2: a test's is zero).
@@ -119,6 +122,7 @@ impl OpenRouter {
             wire,
             name: name.to_string(),
             refused: Mutex::new(vec![]),
+            unbound: Mutex::default(),
             resends: RESENDS,
             pause: PAUSE,
             over: vec![],
@@ -166,10 +170,20 @@ impl OpenRouter {
         reading: &mut Reading<'_>,
     ) -> Result<(Value, u64), ApiError> {
         if !matches!(self.wire, Wire::Plain | Wire::Local) {
+            let unbound = || self.unbound.lock().unwrap_or_else(PoisonError::into_inner);
+            crate::bound::without(&mut body, &unbound());
             // The text alone is held while the reply is waited for: the tree is let go here.
             let text = body.to_string();
             drop(body);
-            return self.post_reading(path, &text, wait, reading);
+            let answer = self.post_reading(path, &text, wait, reading);
+            if !matches!(&answer, Err(ApiError::Http(400, why)) if crate::bound::refused(why)) {
+                return answer;
+            }
+            let mut body: Value = serde_json::from_str(&text).unwrap_or_default();
+            log::info!("{} refused earlier reasoning, sent without it", self.name);
+            unbound().extend(crate::bound::sent(&body));
+            crate::bound::without(&mut body, &unbound());
+            return self.post_reading(path, &body.to_string(), wait, reading);
         }
         let refused = || self.refused.lock().unwrap_or_else(PoisonError::into_inner);
         refused().iter().for_each(|mend| mend.apply(&mut body));

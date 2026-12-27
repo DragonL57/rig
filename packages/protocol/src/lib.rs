@@ -14,8 +14,8 @@ mod frame;
 pub use asked::{Adjustment, Answer, Approval, Asked, Choice, Group, Question, Reply};
 pub use command::{Command, Done, Input, Offer, Running, Target};
 pub use event::{
-    Event, JobEnd, JobKind, JobRow, Label, Outcome, Picture, Saved, Total, Turn, Update, WorksOn,
-    Writing,
+    End, Event, JobEnd, JobKind, JobRow, Label, Outcome, Pace, Picture, Saved, Total, Turn, Update,
+    WorksOn, Writing,
 };
 pub use frame::{ToClient, ToServer};
 

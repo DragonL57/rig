@@ -12,8 +12,9 @@ use super::{crates, root, shown, walk, working};
 /// agents, parallel calls, steering, monitors and schedules took it to 20,000; the model catalog's
 /// build script, background sessions and the terminal window to 25,000, then to 30,000 for the
 /// window's tabs of every kind and the lanes' queue, then to 50,000 for the daemon, its thin
-/// client and what comes after: the owner's raises.
-const LIMIT: usize = 50_000;
+/// client and what comes after, then to 70,000 for models on the person's own machine and what
+/// comes after them (2026-12-26): the owner's raises.
+const LIMIT: usize = 70_000;
 
 /// Lines that are code: not blank and not a comment (a line may start with `*` as a
 /// dereference, so only `//` lines are comments).

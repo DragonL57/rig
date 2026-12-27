@@ -39,7 +39,7 @@ fn done(line: &str) -> bool {
 }
 
 /// The text an event of the stream carries, as it arrives: its content's delta, the answer's
-/// words, or its reasoning's, from the first field the host writes it in.
+/// words, or its reasoning's, from the first field the host writes it in; a call's is not read.
 pub(crate) fn text(event: &Value) -> Option<Said<'_>> {
     let delta = event.pointer("/choices/0/delta")?;
     let words = delta["content"].as_str().filter(|text| !text.is_empty());
@@ -48,9 +48,11 @@ pub(crate) fn text(event: &Value) -> Option<Said<'_>> {
             .iter()
             .find_map(|field| delta[*field].as_str().filter(|text| !text.is_empty()))
     };
+    let called = || delta["tool_calls"].is_array().then_some(Said::Unread);
     words
         .map(Said::Words)
         .or_else(|| thought().map(Said::Thought))
+        .or_else(called)
 }
 
 /// What the events said so far.
@@ -68,7 +70,8 @@ struct Whole {
     calls: Vec<Call>,
     finish: Option<Value>,
     usage: Option<Value>,
-    /// llama.cpp's own count of the reply: what of the prompt it took from its cache.
+    /// llama.cpp's own count of the reply: what of the prompt it took from its cache, and how fast
+    /// it read the rest and wrote.
     timings: Option<Value>,
 }
 

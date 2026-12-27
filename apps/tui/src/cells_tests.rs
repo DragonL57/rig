@@ -20,9 +20,10 @@ fn a_task_from_question_to_end() {
     out.push(Line::default());
     out.extend(end(
         &End {
-            status: "done",
+            status: "done".into(),
             millis: 48_200,
             turns: 6,
+            speed: Some(61.4),
             cost: 0.0087,
         },
         width,
@@ -46,7 +47,7 @@ fn a_task_from_question_to_end() {
     • a hero with three phones
     • a contact form
 
-    ─ Worked for 48s · 6 turns · $0.0087 ───────────────────────
+    ─ Worked for 48s · 6 turns · 61 tokens/s · $0.0087 ─────────
     ■ the model is unreachable: timed out after 90s
     resumed session 2026-10-23-1
     ❯ one
@@ -60,9 +61,10 @@ fn a_task_from_question_to_end() {
 fn the_end_rule_fills_the_width_and_says_how_it_ended() {
     let rule = end(
         &End {
-            status: "interrupted",
+            status: "interrupted".into(),
             millis: 65_000,
             turns: 1,
+            speed: None,
             cost: 0.0,
         },
         50,
@@ -132,9 +134,10 @@ fn the_end_rule_says_a_limit_ran_out_or_how_long_the_work_took() {
     let verb = |status: &str| {
         let rule = end(
             &End {
-                status,
+                status: status.into(),
                 millis: 3_000,
                 turns: 1,
+                speed: None,
                 cost: 0.0,
             },
             60,
@@ -180,4 +183,10 @@ fn a_tab_in_a_row_shown_as_it_is_is_air_to_its_next_column() {
     // The bug: `/diff` of a file indented with tabs drew each as the two characters `\t`.
     let rows = note("+\tcc\ta.c\n", 40);
     assert_eq!(style::plain(&rows[0]), "+   cc  a.c");
+}
+
+#[test]
+fn a_speed_is_said_in_two_digits_so_it_reads_the_same_while_it_hardly_changes() {
+    let said = [0.42, 5.86, 9.96, 48.4, 99.6, 288.5, 291.0].map(per_second);
+    assert_eq!(said, ["0.4", "5.9", "10", "48", "100", "290", "290"]);
 }

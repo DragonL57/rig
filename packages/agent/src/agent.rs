@@ -26,6 +26,7 @@ use handling::Came;
 use returned::Returned;
 use stalls::{stalled, unanswered};
 
+use contracts::catalog::Price;
 use contracts::chat::{
     Calling, Chat, ChatError, Completion, Ending, Message, Request, Spend, TaskId,
 };
@@ -35,13 +36,12 @@ use contracts::shape::Shape;
 use contracts::tool::{Image, Tool, ToolSpec};
 use serde_json::Value;
 
-use crate::context::Context;
+use crate::context::{Context, GOAL};
 use crate::conversation::Conversation;
 use crate::history::Strategy;
 use crate::observer::Observer;
 use crate::schema;
 
-const SYSTEM: &str = include_str!("prompt.md");
 /// Times a `result` that breaks its schema goes back to be fixed.
 const MAX_FIXES: usize = 2;
 /// Asked once the work has ended, with `--schema`: the request for the `result` call.
@@ -52,11 +52,31 @@ const RETURNED: &str = "The result was returned.";
 /// agent began them: the first is 1, as 0 is no task's.
 static TASKS: AtomicU64 = AtomicU64::new(1);
 
+/// The rules a conversation opens with, the system prompt: whole, or in a short form for a model
+/// that reads slowly and minds little at a time (K10).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Rules {
+    #[default]
+    Full,
+    Lean,
+}
+
+impl Rules {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Full => include_str!("prompt.md"),
+            Self::Lean => include_str!("lean.md"),
+        }
+    }
+}
+
 /// One participant's loop (the main session, or an agent it started): its model, its tools and
 /// how its conversation is kept; [`Agent::run`] reaches each goal.
 pub struct Agent<'a> {
     pub chat: &'a dyn Chat,
     pub tools: &'a [&'a dyn Tool],
+    /// What a new conversation opens with; one that goes on keeps its own.
+    pub rules: Rules,
     /// What the app knows of where the run happens (the project's instructions, the working
     /// directory, the system, the date): it opens a new conversation, before the first goal.
     pub context: Context<'a>,
@@ -71,6 +91,8 @@ pub struct Agent<'a> {
     /// The model's context window in tokens (0 when it is not known): the strategy fits the
     /// conversation to the limit it leaves.
     pub window: u64,
+    /// What its tokens cost as there are more of them.
+    pub price: Price,
     /// The model the requests go to, as the catalog names it (empty when it is not known): what
     /// earlier turns carried back for another goes, as no provider would send it.
     pub model: String,
@@ -141,7 +163,7 @@ impl Agent<'_> {
             }
             conversation
         });
-        let mut conversation = self.tell(conversation, &format!("Goal: {goal}"));
+        let mut conversation = self.tell(conversation, &format!("{GOAL}{goal}"));
         for (name, image) in attached {
             conversation.attach(name, image.clone());
         }
@@ -155,7 +177,7 @@ impl Agent<'_> {
     /// keeps.
     pub fn tell(&self, conversation: Option<Conversation>, message: &str) -> Conversation {
         let mut conversation = conversation.unwrap_or_else(|| {
-            let mut opened = Conversation::new(SYSTEM);
+            let mut opened = Conversation::new(self.rules.text());
             for part in self.context.messages() {
                 opened.push(part);
             }
@@ -172,7 +194,7 @@ impl Agent<'_> {
         // and a list that changed at the data's request would cost the whole prompt cache.
         let mut specs: Vec<ToolSpec> = self.tools.iter().map(|tool| tool.spec()).collect();
         specs.extend(self.schema.map(|shape| schema::spec(shape.schema())));
-        (self.observer).offered(SYSTEM, &self.context.whole(), &specs);
+        (self.observer).offered(self.rules.text(), &self.context.whole(), &specs);
         let mut run = Run::begun(conversation);
         let mut fit = Fit::new(self.window, &specs, &run.conversation);
         let (mut stalls, mut fixes, mut continuing) = (0, 0, false);
@@ -181,7 +203,7 @@ impl Agent<'_> {
                 self.conclude(&mut run, task, &specs);
                 return run;
             }
-            self.fit(&mut fit, &mut run.conversation);
+            self.fit(&mut fit, &mut run, &specs, task);
             let request = Request {
                 conversation: run.conversation.messages(),
                 tools: &specs,

@@ -42,6 +42,7 @@ fn another_runs_spend_is_added_and_the_model_kept() {
         cached_tokens: 4,
         output_tokens: 6,
         millis: 9,
+        ..Spend::default()
     };
     mine.absorb(&theirs);
     assert_eq!((mine.model.as_str(), mine.calls, mine.cost), ("m", 5, 0.75));

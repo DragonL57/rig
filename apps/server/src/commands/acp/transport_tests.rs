@@ -1,4 +1,4 @@
-use protocol::{Event, Writing};
+use protocol::{End, Event, Writing};
 
 use super::*;
 use crate::server::Ui;
@@ -24,12 +24,13 @@ fn a_reply_as_it_is_written_takes_no_place_in_a_mailbox_nobody_reads() {
         lane.send(Event::Writing(over));
     }
     lane.send(Event::Answer("Done.".into()));
-    lane.send(Event::TaskEnded {
+    lane.send(Event::TaskEnded(End {
         status: "done".into(),
         millis: 0,
         turns: 1,
+        speed: None,
         cost: 0.0,
-    });
+    }));
     assert!(!overflow.load(Ordering::Acquire), "the mailbox is full");
     let heard: Vec<Input> = inbox.try_iter().collect();
     assert!(
@@ -37,7 +38,7 @@ fn a_reply_as_it_is_written_takes_no_place_in_a_mailbox_nobody_reads() {
             heard.as_slice(),
             [
                 Input::Frame(ToClient::Event { event: Event::Answer(text), .. }),
-                Input::Frame(ToClient::Event { event: Event::TaskEnded { .. }, .. }),
+                Input::Frame(ToClient::Event { event: Event::TaskEnded(_), .. }),
             ] if text == "Done."
         ),
         "{} frames arrived",

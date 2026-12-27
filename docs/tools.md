@@ -1,6 +1,7 @@
 # Tools
 
-llx has five tools; where a session has MCP servers (a plugin's, an editor's) also `mcp`, and with `--schema` also `result`, offered with every request and called once the work is done. The
+llx has five tools; where a session has MCP servers (a plugin's, an editor's) also `mcp`, and with `--schema` also `result`, offered with every request and called once the work is done. A model on your own machine is offered
+`bash`, `apply_patch` and `ask` alone ([the lean way](usage.md#the-lean-way)). The
 set is deliberately minimal: a new capability goes into one of them (as an `action`), or is left
 to the shell. The model works as you do at a terminal: it reads with `cat`,
 `sed -n` and `rg` and runs the checks in the shell, and changes files with a patch, as free text with

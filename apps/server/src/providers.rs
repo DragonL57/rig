@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use contracts::catalog::{Effort, ModelEntry};
+use contracts::catalog::{Effort, ModelEntry, Price};
 use models::{CHAT_COMPLETIONS, Catalog, RESPONSES};
 
 use crate::app::APP;
@@ -176,6 +176,7 @@ impl Provider {
             output: 0,
             marks: models::takes_marks(id),
             sight: None,
+            price: Price::Even,
         })
     }
 

@@ -11,6 +11,7 @@
 //! - [`mcp`]: the session's MCP servers (an editor's, a plugin's), reached through an action of
 //!   `bash`.
 //! - [`private`]: a folder that is the person's alone, for what the tools and the app keep.
+//! - [`shelf`]: long texts kept for the model to read again, for a day.
 //! - [`seen`]: what a model sees of what the others give it: pictures and PDFs, known by their bytes.
 //! - [`ask`]: questions to the person (`contracts::person::Person`), who answers in the app.
 
@@ -21,6 +22,7 @@ pub mod fs;
 pub mod mcp;
 pub mod private;
 pub mod seen;
+pub mod shelf;
 pub mod shell;
 pub mod workspace;
 

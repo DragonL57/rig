@@ -3,6 +3,11 @@
 
 use contracts::chat::Message;
 
+/// The tag the context is said in.
+const TAG: &str = "<context>";
+/// What a goal begins with, apart from all else that is said to the model.
+pub(crate) const GOAL: &str = "Goal: ";
+
 /// What the app says of where the agent works, each part a message of its own; an empty one is
 /// not said.
 #[derive(Debug, Clone, Copy, Default)]
@@ -21,7 +26,16 @@ impl Context<'_> {
 
     pub(crate) fn messages(&self) -> impl Iterator<Item = Message> {
         self.parts()
-            .map(|part| Message::User(format!("<context>\n{part}\n</context>")))
+            .map(|part| Message::User(format!("{TAG}\n{part}\n</context>")))
+    }
+
+    /// Whether `message` is one a conversation opens with, before its first goal: the rules, or this.
+    pub(crate) fn opens(message: &Message) -> bool {
+        match message {
+            Message::System(_) => true,
+            Message::User(text) => text.starts_with(TAG),
+            Message::Assistant { .. } | Message::ToolResult { .. } | Message::Image { .. } => false,
+        }
     }
 
     /// All of it as one text, for a record of the run.

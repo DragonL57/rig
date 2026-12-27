@@ -21,7 +21,7 @@ use std::io::BufReader;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use contracts::catalog::{Effort, ModelEntry};
+use contracts::catalog::{Effort, ModelEntry, Price};
 use provider_kit::store;
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -274,6 +274,7 @@ fn entry(id: &str, model: &Model) -> ModelEntry {
         output: limit.and_then(|l| l.output).unwrap_or(0),
         marks: takes_marks(id),
         sight: sight::of(id, model),
+        price: (model.dearer_past()).map_or(Price::Even, Price::DearerPast),
     }
 }
 

@@ -1,4 +1,4 @@
-use protocol::{Event, JobRow, Running, Update};
+use protocol::{End, Event, JobRow, Running, Update};
 
 use super::Work;
 
@@ -49,12 +49,13 @@ fn a_lane_working_is_named_by_its_title_and_its_jobs_by_theirs() {
             running("schedule", "nightly"),
         ]
     );
-    let ended = Event::TaskEnded {
+    let ended = Event::TaskEnded(End {
         status: "done".into(),
         millis: 1,
         turns: 1,
+        speed: None,
         cost: 0.0,
-    };
+    });
     work.saw(Some("A"), &ended);
     work.ended("B");
     assert_eq!(work.running(), []);

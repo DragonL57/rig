@@ -69,7 +69,7 @@ impl Connection {
             Some(Way::Terminal) => {
                 // v1 leaves this to the agent: the client ran the terminal sign-in and asks again
                 // only to check it took.
-                let result = signed_in(&self.options.models)
+                let result = signed_in(&self.common.options.models)
                     .then(|| json!({}))
                     .ok_or_else(|| {
                         Error::new(REQUIRED, "Not signed in yet: finish `llx acp --login`")
@@ -109,7 +109,7 @@ impl Connection {
             self.pipe.write(&ask)?;
         }
         let abandon = login.abandon();
-        let (mail, models) = (self.pipe.mail(), self.options.models.clone());
+        let (mail, models) = (self.pipe.mail(), self.common.options.models.clone());
         let (held, open) = (Arc::clone(&stage), link.is_none());
         let started = std::thread::Builder::new()
             .name("llx-acp-sign-in".into())
@@ -171,7 +171,7 @@ impl Connection {
                     .then(|| provider.save_key(&key).map_err(|why| why.to_string()))
                     .ok_or_else(|| "the sign-in was cancelled".to_string())
                     .and_then(|saved| saved.map(drop))
-                    .and_then(|()| adopt(&provider, &self.options.models));
+                    .and_then(|()| adopt(&provider, &self.common.options.models));
                 self.signed(number, result)
             }
             (Held::Key(_), Answer::Accepted(None)) => {

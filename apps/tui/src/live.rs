@@ -5,7 +5,7 @@
 //! ```text
 //! ⠹ Running cargo test --workspace
 //!
-//! ⠹ Working (12s · esc stop)
+//! ⠹ Working (12s · 5.9 tokens/s · esc stop)
 //!   └ OpenRouter answered 503: busy · asked again in 6s
 //!   ↳ then update the changelog
 //!
@@ -20,7 +20,7 @@ use std::time::Instant;
 use ratatui::text::{Line, Span};
 
 use super::app::App;
-use super::cells::clock;
+use super::cells::{clock, paced};
 use super::keys::{MODE, Offer, mode_typed};
 use super::list::dimmed;
 use super::motion::Motion;
@@ -35,6 +35,9 @@ const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "�
 /// One spinner frame, as the interface redraws it (`drawing.rs`).
 const FRAME_MS: u128 = super::drawing::FRAME.as_millis();
 const PLACEHOLDER: &str = "Type a task, / for commands";
+
+/// What the task does while its conversation, come to its size, is summed up (`Writing::SummingUp`).
+const SUMMING_UP: &str = "Summing up the conversation so far";
 
 /// The live rows at `now`, and where the cursor goes among them.
 pub(crate) fn render(app: &App, now: Instant) -> (Vec<Line<'static>>, Option<Cursor>) {
@@ -62,10 +65,18 @@ pub(crate) fn render(app: &App, now: Instant) -> (Vec<Line<'static>>, Option<Cur
         let quiet = out.iter().any(|row| !row.spans.is_empty());
         let motion = if quiet { Motion::Off } else { app.motion };
         let mut line = Line::from(vec![spinner(started), Span::raw(" ")]);
+        let (mut doing, read, wrote) = match app.shown().summing_up {
+            true => (SUMMING_UP, String::new(), String::new()),
+            false => paced(app.shown().pace),
+        };
+        let mut rest = format!("{read} ({took}{wrote} · {state})");
+        // The time and what stops it come first where there is no room for all of it.
+        if doing.len() + 2 + super::wrap::width(&rest) > width {
+            (doing, rest) = ("Working", format!(" ({took} · {state})"));
+        }
         line.spans
-            .extend(motion.shimmer("Working", style::bold(), started, now));
-        line.spans
-            .push(Span::styled(format!(" ({took} · {state})"), style::dim()));
+            .extend(motion.shimmer(doing, style::bold(), started, now));
+        line.spans.push(Span::styled(rest, style::dim()));
         out.push(line);
         out.extend(asked_again(app, width, now));
     }

@@ -224,6 +224,7 @@ pub(crate) fn run(
     // A session that goes on is told what it did before; a new one has done nothing.
     let context = fresh.resumed(&session, workspace.root());
     let shared = Shared {
+        compacting: crate::autocompact::Compacting::of(options.autocompact),
         options,
         workspace,
         history,

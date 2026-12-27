@@ -52,7 +52,7 @@ fn settled(response: &Value) {
                 .or_else(|| option["configId"].as_str())
         })
         .collect();
-    assert_eq!(ids, ["mode", "model", "thought_level"]);
+    assert_eq!(ids, ["mode", "model", "thought_level", "compaction"]);
 }
 
 struct Client {

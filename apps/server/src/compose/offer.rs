@@ -5,6 +5,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, TryLockError};
 
+use agent::agent::Rules;
 use contracts::chat::ToolCall;
 use contracts::hooks::{Hooks, Outcome};
 use contracts::tool::{Tool, ToolError, ToolSpec};
@@ -12,14 +13,15 @@ use tools::mcp::{Mcp, Pool, Servers};
 
 use super::{Base, Lane};
 use crate::gate::Refusal;
+use crate::lean::Brief;
 use crate::output::{Output, logged};
 use crate::sync::lock;
 
 pub(crate) struct Offer<'a> {
     mcp: Option<&'a Mcp<'a>>,
-    /// The tools with it, and without.
-    with: &'a [&'a dyn Tool],
-    pub(super) without: &'a [&'a dyn Tool],
+    /// The tools of a conversation asked in full, and of a lean one (K10), `mcp` the last of each.
+    full: &'a [&'a dyn Tool],
+    lean: &'a [&'a dyn Tool],
     /// What was offered last: the agents the session starts are offered the same.
     main: &'a Mutex<Vec<ToolSpec>>,
 }
@@ -80,29 +82,47 @@ impl<'a> Offers<'a> {
             Mcp::new(servers, lane.tools.shell(), &calls, llx, &asking)
         });
         let ask = base.shared.asks.then_some(base.ask as &dyn Tool);
-        let without: Vec<&dyn Tool> = (own.iter().chain(rest).copied()).chain(ask).collect();
-        let mut with = without.clone();
-        with.extend(mcp.iter().map(|mcp| mcp as &dyn Tool));
-        work(Offer {
-            mcp: mcp.as_ref(),
-            with: &with,
-            without: &without,
-            main: &lane.kit.main,
+        let served = mcp.as_ref().map(|mcp| mcp as &dyn Tool);
+        let full = own.iter().chain(rest).copied().chain(ask).chain(served);
+        // Without jobs `bash` is an agent's: a command past its time is killed (B9).
+        lane.tools.with(|alone| {
+            let brief: Vec<Brief> = alone.iter().copied().chain(ask).map(Brief).collect();
+            let lean = brief.iter().map(|tool| tool as &dyn Tool).chain(served);
+            work(Offer {
+                mcp: mcp.as_ref(),
+                full: &full.collect::<Vec<_>>(),
+                lean: &lean.collect::<Vec<_>>(),
+                main: &lane.kit.main,
+            })
         })
     }
 }
 
 impl<'a> Offer<'a> {
+    /// The tools without `mcp`, for a conversation asked by `rules`.
+    pub(super) fn own(&self, rules: Rules) -> &'a [&'a dyn Tool] {
+        let all = self.all(rules);
+        let served = self.mcp.and_then(|_| all.split_last());
+        served.map_or(all, |(_, own)| own)
+    }
+
+    fn all(&self, rules: Rules) -> &'a [&'a dyn Tool] {
+        match rules {
+            Rules::Full => self.full,
+            Rules::Lean => self.lean,
+        }
+    }
+
     /// The tools of the task that starts, the session's local servers started before them, so what
     /// the model is told of their tools is what they have now.
-    pub(crate) fn now(&self) -> &'a [&'a dyn Tool] {
+    pub(crate) fn now(&self, rules: Rules) -> &'a [&'a dyn Tool] {
         let served = self.mcp.map(Mcp::servers);
         let tools = match served.filter(|servers| !servers.pool.is_empty()) {
             Some(servers) => {
                 servers.prepare();
-                self.with
+                self.all(rules)
             }
-            None => self.without,
+            None => self.own(rules),
         };
         *lock(self.main) = tools.iter().map(|tool| tool.spec()).collect();
         tools

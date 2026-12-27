@@ -145,9 +145,10 @@ the list says it removes; the rest stays until you delete it.
   use them from its first step. A short key counts as a field's name, so `{"alice": 1}` is kept as
   `{alice: number}`; keys that look like ids, and those of large objects, are left out. At most 100
   servers are kept, those that changed last.
-- **Long outputs**: when the model is shown only part of a command's output, the whole of it goes to
-  `llx-output-<your user id>` in the temporary directory. A file there is removed after a day, when
-  another is made, and the oldest go once they pass 512 MiB together.
+- **Long texts**: when the model is shown only part of a command's output, the whole of it goes to
+  `llx-output-<your user id>` in the temporary directory, and so does what goes out of a conversation
+  that came to its size (outputs, commands, the model's words). A file there is removed a day after it
+  was last written, when another is made, and the oldest go once they pass 512 MiB together.
 - **A run kept whole**, only with `LLX_RECORD=<dir>`: every output as the model read it.
 
 ## Releases

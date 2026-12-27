@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 
+use agent::agent::Rules;
 use contracts::catalog::{ModelEntry, Selection};
 
 use crate::choice::{self, Choice};
@@ -206,7 +207,20 @@ pub(super) fn adopted(rig: &mut Rig, choice: Choice) -> String {
         Ok(Err(error)) => format!("not saved: {error}"),
         Err(why) => return why,
     };
-    format!("Now {} ({saved}).\n", rig.choice.label())
+    format!("Now {} ({saved}).\n{}", rig.choice.label(), kept(rig))
+}
+
+/// What to say of a conversation that goes on with a model it would not be asked so (K10).
+fn kept(rig: &Rig) -> &'static str {
+    match (rig.conversation.is_some(), rig.agent.rules, rig.rules()) {
+        (true, Rules::Full, Rules::Lean) => {
+            "This conversation keeps its full rules and tools; a new one with this model is lean.\n"
+        }
+        (true, Rules::Lean, Rules::Full) => {
+            "This conversation stays lean; a new one with this model gets the full rules and tools.\n"
+        }
+        (true, Rules::Full, Rules::Full) | (true, Rules::Lean, Rules::Lean) | (false, ..) => "",
+    }
 }
 
 #[cfg(test)]

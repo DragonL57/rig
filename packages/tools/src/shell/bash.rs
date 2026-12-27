@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use contracts::catalog::Sight;
 use contracts::gate::{Effect, Gate, Needs, Subject};
-use contracts::tool::{Tool, ToolError, ToolOutput, ToolSpec};
+use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -62,6 +62,15 @@ impl Tool for BashTool<'_> {
             name: NAME.into(),
             description: spec::description(SHELL, output::SHOWN),
             input: spec::arguments(),
+        }
+    }
+
+    /// Of a session that keeps no jobs: nothing is said of them.
+    fn brief(&self) -> ToolSpec {
+        ToolSpec {
+            name: NAME.into(),
+            description: spec::brief(SHELL, output::SHOWN),
+            input: Input::stated(include_str!("bash/told/brief.json"), None),
         }
     }
 

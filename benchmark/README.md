@@ -102,6 +102,47 @@ The server of the MCP job says that its tools only read, as they do, which some 
 before they call any together. It counts its calls: an answer found with fewer than the 74 it takes
 went round it, and is not solved.
 
+## A long session, its conversation kept to a size
+
+What `--autocompact` is worth ([a long conversation](../docs/usage.md#a-long-conversation)), in two
+sessions driven over ACP, as an editor drives them. `--way label=VALUE` is what the option is given,
+and `--way label@/path/to/llx=VALUE` another build; each way is run `--repeat` times.
+
+```bash
+bun benchmark/series.ts --way "none=max" --way "trim=60k trim" --way "summary=60k summary" --repeat 3
+bun benchmark/memory.ts --way "none=max" --way "trim=50k trim" --way "summary=50k summary" --repeat 3
+```
+
+`series.ts` is a day's work in one conversation: 14 jobs one after another in `debugkit`'s project, four
+faults mended, eight things added, a list of what was changed and what had failed at the start. Each is
+held to tests, those of what was added not given to the agent, as it ends and again at the end of all.
+
+gpt-6.1-terra at low, two whole runs of each way (2026-12-27); left to grow, the conversation comes to
+some 75k tokens, so 40k is about half of it:
+
+| Way | Passed | Compactions | Requests | Largest request | Cost | Time |
+|---|---|---|---|---|---|---|
+| nothing set | 30 of 30 | 0 | 53, 60 | 78k | $0.25, $0.28 | 211, 268 s |
+| `60k trim` | 30 of 30 | 2 | 55, 62 | 53k | $0.27, $0.28 | 246, 296 s |
+| `40k trim` | 30 of 30 | 2, 3 | 57, 64 | 41k | $0.21, $0.26 | 243, 280 s |
+| `60k summary` | 30 of 30 | 1, 2 | 62, 64 | 56k | $0.23, $0.30 | 270, 316 s |
+
+Nothing is lost at half the length. What it saves shows in sessions many times longer than the size.
+
+`memory.ts` asks what is still known of the beginning: what to keep to, a probe that runs once, a
+design, a mended fault, then eight long logs, and 12 checks of what came first, by the words of an
+answer or the files, none by a model. gpt-6-luna at low, at a size of 50k:
+
+| Way | Runs | Knows | Compactions | Requests | Input tokens | From the cache | Cost | Time |
+|---|---|---|---|---|---|---|---|---|
+| nothing set | 3 | 36 of 36 | 0 | 37 | 3.9M | 95 % | $0.058 | 126 s |
+| `trim` | 3 | 36 of 36 | 5 | 45 | 1.7M | 83 % | $0.044 | 114 s |
+| `summary` | 6 | 72 of 72 | 6 | 46 | 1.7M | 78 % | $0.055 | 190 s, 71 of them to sum up |
+
+A summary alone forgot what only an output had said, in five of nine runs, and did not look for it. It
+does since its model is told, as it is asked for the note, that the outputs stay in a file, and finds
+each by its command and its lines.
+
 ## What a run is judged by
 
 The task as a whole, from the prompt to the agent's last word:

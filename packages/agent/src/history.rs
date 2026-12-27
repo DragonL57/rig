@@ -2,79 +2,73 @@
 //! the app. Each participant (the main agent, each agent it started) keeps its own conversation
 //! and is fitted to its own model, so one strategy serves them all.
 //!
-//! [`Pipeline`] is the strategy llx uses: named `Stage`s, least valuable first, each eliding
-//! what it owns (old reasoning, outputs, arguments), outputs and arguments for pointers that say
-//! how to get them back. No summary. Made for the prompt cache:
-//! - nothing runs while the conversation is under `HIGH` of llx's ceiling (a pruned prefix
-//!   trades cheap cached tokens for a rewrite of everything after it);
-//! - once it is, the stages run until `LOW`, so one cache miss buys many stable turns;
-//! - a pass that could not get down to `LOW` (what no stage elides, a model's reasoning carried
-//!   back, its words, came to more) opens again only once the conversation has grown by
-//!   `HIGH - LOW` since: else every request would elide the one output just past the tail, and
+//! [`Pipeline`] is the strategy llx uses (C10). Under `HIGH` of its ceiling, the size the person
+//! chose, else the one that pays best (`best`), a conversation is left alone. Once it is there it is
+//! made less, by the [`Way`] the person chose:
+//! - trimmed: named `Stage`s take out what they own, least valuable first and the oldest of it
+//!   first, until `LOW`; no model is asked;
+//! - summed up: the model writes what everything but the latest steps came to (`summary`), and the
+//!   stages do the rest, or all of it where it wrote nothing whole.
+//!
+//! `pass` says who gives way, in which order, and when the latest steps and the person's words do.
+//!
+//! Made for the prompt cache:
+//! - a changed prefix trades cheap cached tokens for a rewrite of everything after it, so one pass
+//!   goes far down, and one cache miss buys many stable turns;
+//! - a pass that could not get down to `LOW` opens again only once the conversation has grown by
+//!   `HIGH - LOW` since: else every request would take out the one output just past the tail, and
 //!   miss the cache from there;
-//! - an elision is made in the conversation itself, so it is never undone (a ratchet);
-//! - the recent tail, `tail` tokens and at least `MIN_TAIL` messages, is left alone unless the
-//!   model's own limit is passed (not llx's ceiling, `AUTO`, under it: past that, a conversation
-//!   the stages cannot bring down goes on whole rather than lose what it just read);
+//! - what goes is gone from the conversation itself, so it is never undone (a ratchet);
+//! - the latest steps, `TAIL` tokens or a quarter of a smaller ceiling, are left alone unless the
+//!   model's own limit is passed (not a ceiling chosen under it);
 //! - so is the newest output of each call the app keeps ([`Lasting`]): what is still in force once
-//!   read, as the rules of a directory are.
+//!   read, as the rules of a directory are;
+//! - a result no request has carried yet costs the cache nothing: one too long for the window is cut
+//!   before the model first reads it.
+//!
+//! What went leaves its names in one message, and its whole text on the [`Shelf`].
 
+use std::fmt;
+
+use contracts::catalog::Price;
 use contracts::chat::{Message, ToolCall};
-use contracts::tool::{Image, Media, ToolSpec};
 use serde_json::Value;
 
 use crate::conversation::Conversation;
 
+mod desk;
+pub(crate) mod names;
+mod pass;
+mod pointer;
+mod size;
 mod stages;
+mod summary;
 
-use stages::{Arguments, Outputs, Reasoning};
+pub use desk::{Changes, Desk, Shelf, Shelve, Titles};
+pub(crate) use pass::Frame;
+pub(crate) use pointer::{argument, is_pointer, pointer};
+pub(crate) use size::{held, specs, tokens, whole, worth};
+use stages::{Arguments, Asked, Outputs, Reasoning, Spoken, Steps, Theirs};
 
-/// The window assumed when the model's is not known.
-const FALLBACK: u64 = 128_000;
-/// The most a request holds, whatever the window: quality and cost fall well before a million.
-const AUTO: u64 = 272_000;
-/// Messages at the end the tail always holds, however many tokens they take; past the ceiling,
-/// all but these give way.
-const MIN_TAIL: usize = 4;
-/// Tokens of the recent tail llx leaves alone.
+/// The window assumed when the model's is not known: a server that says nothing of it may cut the
+/// conversation's start off without a word.
+pub const FALLBACK: u64 = 128_000;
+/// Tokens of the latest steps llx leaves alone, at most.
 const TAIL: u64 = 16_384;
 /// Percent of the ceiling that opens the gate.
 const HIGH: u64 = 90;
 /// Percent of the ceiling a pass stops at.
-const LOW: u64 = 40;
-/// Bytes below which nothing is worth eliding.
-const MIN_BYTES: usize = 400;
-/// What every pointer says, so an elision is told apart.
-pub(crate) const MARKER: &str = "elided to save context";
+const LOW: u64 = 30;
+/// The sizes that pay best, trimmed and summed up ([`best`]).
+const TRIMMED: u64 = 150_000;
+const SUMMED: u64 = 250_000;
+/// Under this, a price that goes up is no reason to keep to where it does: each session comes to it,
+/// and one held there would lose more than it saves.
+const EARLY: u64 = 100_000;
 /// The most pictures and documents of its calls a conversation holds, and the most their data takes:
 /// each request sends them all again, and a host refuses one with more than it takes.
 const MOST_SEEN: usize = 48;
 const HEAVIEST: usize = 8 << 20;
-/// The pixels of a picture to a token, as the hosts count one, and what a document counts for: no one
-/// says before it is read, and one counted for too much would have the rest elided.
-const PIXELS: u64 = 750;
-const PDF: u64 = 3_000;
-
-/// The arithmetic of one request.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Frame {
-    /// Where a pass stops.
-    pub(crate) target: u64,
-    /// Real tokens per estimated one, from the last answer's usage.
-    pub(crate) ratio: f64,
-    /// Where the protected tail starts.
-    pub(crate) tail: usize,
-    pub(crate) pass: Pass,
-}
-
-/// Which pass a frame is of.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Pass {
-    /// Down to the target: the tail and what the app keeps are left alone.
-    Gate,
-    /// Past the limit itself: all but the last messages give way.
-    Ceiling,
-}
 
 /// Whether the app keeps what a call got back through a pass (C3): the agent knows no tool, the
 /// app knows which outputs are still in force once read. Given the call and its output.
@@ -86,22 +80,103 @@ pub type Lasting = dyn Fn(&ToolCall, &str) -> bool + Send + Sync;
 /// A value it does not know it leaves as it is.
 pub type Shed = dyn Fn(&mut Value) -> bool + Send + Sync;
 
-impl Frame {
-    /// `estimate` tokens, estimated, in real tokens, as far as the ratio tells.
-    fn real(&self, estimate: u64) -> u64 {
-        held(estimate as f64 * self.ratio)
+/// How a conversation that came to its size is made less.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Way {
+    /// What is least needed goes; no model is asked.
+    #[default]
+    Trim,
+    /// The model sums up all but the latest steps.
+    Summary,
+}
+
+/// The most a conversation holds before it is made less.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Size {
+    /// The one a long session costs least at for what it keeps ([`best`]).
+    #[default]
+    Best,
+    /// All the model takes.
+    All,
+    /// So many real tokens.
+    Tokens(u64),
+}
+
+/// What the person chose of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Choice {
+    pub size: Size,
+    pub way: Way,
+}
+
+/// The choice, asked for at each request, so a new one holds from the next, an agent's too.
+pub type Chosen = dyn Fn() -> Choice + Send + Sync;
+
+/// The model a conversation is with, asked something of it that is not kept.
+pub trait Teller {
+    /// What it answers the last message of `asked`.
+    fn tell(&self, asked: &[Message]) -> Told;
+}
+
+/// What came of asking a model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Told {
+    Words(String),
+    /// No words: a call, or a reply its limit cut off.
+    Nothing,
+    /// It could not be asked now.
+    Unreached,
+}
+
+/// What a preparation did.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Report {
+    /// Each thing that went, named for several of it, and how many did.
+    pub did: Vec<(&'static str, usize)>,
+    /// The conversation's size before it and after, in real tokens; 0 where only what no request
+    /// had carried yet was changed.
+    pub before: u64,
+    pub after: u64,
+    /// What the conversation now says of all that ever went, the model's own summary in it.
+    pub told: String,
+}
+
+impl Report {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.did.is_empty()
     }
 
-    /// The conversation's size in real tokens.
-    fn size(&self, conversation: &Conversation) -> u64 {
-        self.real(conversation.tokens())
+    pub(crate) fn add(&mut self, stage: &'static str, count: usize) {
+        if count == 0 {
+            return;
+        }
+        // A stage that ran twice in one pass, the second time into the tail, did one thing.
+        match self.did.iter_mut().find(|(did, _)| *did == stage) {
+            Some((_, done)) => *done += count,
+            None => self.did.push((stage, count)),
+        }
     }
 }
 
-/// What a preparation did: each stage that changed something, and how much.
-pub type Report = Vec<(&'static str, usize)>;
+impl fmt::Display for Report {
+    /// What went, in words: `12 outputs, 1 step`.
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        for (at, (what, count)) in self.did.iter().enumerate() {
+            let mut words: Vec<&str> = what.split(' ').collect();
+            if *count == 1
+                && let Some(several) = words.iter_mut().find(|word| word.ends_with('s'))
+            {
+                *several = several.trim_end_matches('s');
+            }
+            let before = if at == 0 { "" } else { ", " };
+            write!(f, "{before}{count} {}", words.join(" "))?;
+        }
+        Ok(())
+    }
+}
 
-/// What a request may hold, in real tokens: `ceiling`, what llx keeps it under (the gate opens at
+/// What a request may hold, in real tokens: `ceiling`, what it is kept under (the gate opens at
 /// `HIGH` of it, a pass stops at `LOW`), and `limit`, what the model itself takes, less a reserve
 /// for the answer: past it, the tail gives way too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,31 +197,71 @@ impl Limits {
 }
 
 pub trait Strategy: Send + Sync {
-    /// The most a request to a model with a `window` of tokens may hold.
-    fn ceiling(&self, window: u64) -> u64 {
-        self.limits(window).ceiling
-    }
-
-    /// What a request to a model with a `window` of tokens may hold: llx's ceiling, and the
-    /// model's own limit.
-    fn limits(&self, window: u64) -> Limits {
-        let window = if window == 0 { FALLBACK } else { window };
-        // A reserve for the answer and the growth within a run.
-        let reserve = (window / 5).min(16_384).max(window / 10);
-        let limit = window - reserve;
+    /// What a request to a model with a `window` of tokens may hold: the model's own limit, and
+    /// under it the ceiling, which may go by what the model's tokens cost, its `price`.
+    fn limits(&self, window: u64, _price: Price) -> Limits {
+        let limit = limit(window);
         Limits {
-            ceiling: limit.min(AUTO),
+            ceiling: limit,
             limit,
         }
     }
 
     /// Prepare `conversation` for a request within `limits`; `ratio`: real tokens per estimated
-    /// one, from the last answer's usage.
-    fn prepare(&self, conversation: &mut Conversation, limits: Limits, ratio: f64) -> Report;
+    /// one, from the last answer's usage; `model`: who may be asked what it came to.
+    fn prepare(
+        &self,
+        conversation: &mut Conversation,
+        limits: Limits,
+        ratio: f64,
+        model: &dyn Teller,
+    ) -> Report;
 }
 
-/// One step of a pipeline: elides what it owns before the frame's tail, oldest first, until the
-/// conversation is down to the frame's target; how much it elided.
+/// What `choice` comes to for a model with a `window` of tokens at `price`.
+pub fn limits(choice: Choice, window: u64, price: Price) -> Limits {
+    let limit = limit(window);
+    let ceiling = match choice.size {
+        Size::Best => best(choice.way, price),
+        Size::All => limit,
+        Size::Tokens(size) => size,
+    };
+    Limits {
+        ceiling: ceiling.min(limit),
+        limit,
+    }
+}
+
+/// The size a long session pays best at. Every request sends the whole conversation, so the smaller it
+/// is held, the less a session costs; and the smaller, the more often something goes that is needed
+/// again. Replayed over 81 recorded sessions longer than 200k (2026-12-27), one trimmed at 150k costs
+/// a half to a quarter, by the model, of what it does left to grow, and still holds three of four
+/// lines the model quotes from an output; at 100k it costs a seventh less, and is made less half as
+/// often again. A summary keeps less and takes work to get over, so it pays further on. Never past
+/// where the model's price goes up, unless that is before a session is long (`EARLY`); and on the
+/// person's own machine the whole window, as only what is read anew costs there, and each pass has
+/// all that is left read anew.
+fn best(way: Way, price: Price) -> u64 {
+    let size = match way {
+        Way::Trim => TRIMMED,
+        Way::Summary => SUMMED,
+    };
+    match price {
+        Price::DearerPast(tokens) if tokens >= EARLY => size.min(tokens),
+        Price::Even | Price::DearerPast(_) => size,
+        Price::Own => u64::MAX,
+    }
+}
+
+/// What a model with a `window` of tokens takes of a request: the window less a reserve for the
+/// answer and the growth within a run.
+fn limit(window: u64) -> u64 {
+    let window = if window == 0 { FALLBACK } else { window };
+    window - (window / 5).min(16_384).max(window / 10)
+}
+
+/// One step of a pipeline: takes out what it owns before the frame's tail, oldest first, until the
+/// conversation is down to the frame's target; how much it took out.
 pub(crate) trait Stage: Send + Sync {
     fn name(&self) -> &'static str;
     fn run(&self, conversation: &mut Conversation, frame: &Frame) -> usize;
@@ -155,13 +270,15 @@ pub(crate) trait Stage: Send + Sync {
 /// Stages behind a gate, in order.
 pub struct Pipeline {
     stages: Vec<Box<dyn Stage>>,
-    /// Tokens of the recent tail left alone.
+    keep: Box<Lasting>,
+    /// Tokens of the latest steps left alone.
     tail: u64,
+    chosen: Box<Chosen>,
+    desk: Desk,
 }
 
 impl Default for Pipeline {
-    /// llx's with nothing kept and no reasoning let go: old outputs, old arguments; the tail only
-    /// past the model's limit.
+    /// llx's with nothing kept, no reasoning let go and no shelf.
     fn default() -> Self {
         Self::shedding(Box::new(|_, _| false), Box::new(|_| false))
     }
@@ -171,195 +288,80 @@ impl Pipeline {
     /// llx's: first the reasoning old turns carried back, as `shed` lets it go (the least
     /// valuable: a provider drops it itself once the person speaks again, and in a long task it
     /// grows with every turn), then old outputs but the newest of each call `keep` names, then
-    /// old arguments.
+    /// old arguments; then old steps whole and the model's old words; what the person said last of
+    /// all, so there is always something to take, however small the window.
     pub fn shedding(keep: Box<Lasting>, shed: Box<Shed>) -> Self {
         Self {
             stages: vec![
                 Box::new(Reasoning { shed }),
-                Box::new(Outputs { keep }),
+                Box::new(Outputs),
                 Box::new(Arguments),
+                Box::new(Steps),
+                Box::new(Spoken),
+                Box::new(Asked),
+                Box::new(Theirs),
             ],
+            keep,
             tail: TAIL,
+            chosen: Box::new(Choice::default),
+            desk: Desk::default(),
         }
+    }
+
+    /// The same, a conversation kept under the size and made less in the way `chosen` says.
+    #[must_use]
+    pub fn choosing(self, chosen: Box<Chosen>) -> Self {
+        Self { chosen, ..self }
+    }
+
+    /// The same, what goes handled at `desk`.
+    #[must_use]
+    pub fn at(self, desk: Desk) -> Self {
+        Self { desk, ..self }
     }
 }
 
 impl Strategy for Pipeline {
-    fn prepare(&self, conversation: &mut Conversation, limits: Limits, ratio: f64) -> Report {
+    fn limits(&self, window: u64, price: Price) -> Limits {
+        limits((self.chosen)(), window, price)
+    }
+
+    fn prepare(
+        &self,
+        conversation: &mut Conversation,
+        limits: Limits,
+        ratio: f64,
+        model: &dyn Teller,
+    ) -> Report {
         let Limits { ceiling, limit } = limits;
-        let mut frame = Frame {
-            target: ceiling * LOW / 100,
-            ratio,
-            tail: 0,
-            pass: Pass::Gate,
-        };
-        let mut report = Report::new();
-        match conversation.lighten(MOST_SEEN, HEAVIEST) {
-            0 => {}
-            went => report.push(("pictures", went)),
-        }
-        let size = frame.size(conversation);
+        let mut report = Report::default();
+        report.add("pictures", conversation.lighten(MOST_SEEN, HEAVIEST));
+        let cut = [limit / 4, limit / 2].map(|tokens| borne(tokens, ratio));
+        let cut = conversation.cut_fresh(cut, &self.desk);
+        report.add("long outputs cut", cut);
+        let size = sized(conversation, ratio);
         // At the gate, and a pass's headroom past where the last one left it.
         let due = size * 100 >= ceiling * HIGH
             && size >= conversation.settled() + ceiling * (HIGH - LOW) / 100;
-        if !due && size <= limit {
-            return report;
+        if due || size > limit {
+            report.before = size;
+            self.pass(conversation, limits, (ratio, model), &mut report);
+            report.after = sized(conversation, ratio);
+            report.told = conversation.told().to_string();
+            conversation.settle(report.after);
         }
-        // The tail is counted in real tokens too.
-        frame.tail = tail(conversation, whole(self.tail as f64 / ratio.max(0.01)));
-        let mut run = |frame: &Frame, conversation: &mut Conversation| {
-            for stage in &self.stages {
-                if frame.size(conversation) <= frame.target {
-                    break;
-                }
-                let elided = stage.run(conversation, frame);
-                if elided > 0 {
-                    report.push((stage.name(), elided));
-                }
-            }
-        };
-        run(&frame, conversation);
-        // Still past the model's own limit: the tail gives way too, all but its last messages.
-        if frame.size(conversation) > limit {
-            frame.tail = conversation.messages().len().saturating_sub(MIN_TAIL);
-            frame.pass = Pass::Ceiling;
-            run(&frame, conversation);
-        }
-        conversation.settle(frame.size(conversation));
         report
     }
 }
 
-/// Elide the messages before the frame's tail that a stage `owns`, oldest first, until the
-/// frame's target.
-fn elide(conversation: &mut Conversation, frame: &Frame, owns: impl Fn(&Message) -> bool) -> usize {
-    pass(conversation, frame, |conversation, at| {
-        match conversation.messages().get(at).is_some_and(&owns) {
-            true => conversation.elide(at),
-            false => 0,
-        }
-    })
+/// The conversation's size in real tokens.
+fn sized(conversation: &Conversation, ratio: f64) -> u64 {
+    held(conversation.tokens() as f64 * ratio)
 }
 
-/// `act` on each message before the frame's tail, oldest first, until the frame's target: how
-/// much it did. The size is counted once and kept by what each act took out, not read again from
-/// the whole conversation.
-fn pass(
-    conversation: &mut Conversation,
-    frame: &Frame,
-    mut act: impl FnMut(&mut Conversation, usize) -> usize,
-) -> usize {
-    let mut estimate = conversation.tokens();
-    let mut done = 0;
-    for at in 0..frame.tail {
-        if frame.real(estimate) <= frame.target {
-            break;
-        }
-        let before = conversation.size_at(at);
-        done += act(conversation, at);
-        estimate = estimate - before + conversation.size_at(at);
-    }
-    done
-}
-
-/// Where the tail of `budget` tokens starts: at least `MIN_TAIL` messages from the end. The
-/// sizes are those kept with the messages: worked out again, every call's arguments in the tail
-/// would be written out once more.
-fn tail(conversation: &Conversation, budget: u64) -> usize {
-    let len = conversation.messages().len();
-    let (mut size, mut start) = (0, len);
-    while start > 0 {
-        size += conversation.size_at(start - 1);
-        if size > budget && len - start >= MIN_TAIL {
-            break;
-        }
-        start -= 1;
-    }
-    start
-}
-
-/// Whether a text is worth eliding. A pointer is far shorter than this, so it never is: an
-/// output that only quotes the marker is elided as any other.
-pub(crate) fn worth(text: &str) -> bool {
-    text.len() >= MIN_BYTES
-}
-
-/// Whether a call's arguments hold a text worth eliding: a value of its object, or the text
-/// itself for a text tool.
-fn large(arguments: &Value) -> bool {
-    arguments.as_object().map_or_else(
-        || arguments.as_str().is_some_and(worth),
-        |map| map.values().any(|v| v.as_str().is_some_and(worth)),
-    )
-}
-
-/// A size held to a limit, in whole tokens: rounded up, so that part of a token counts as one
-/// and what is compared with the limit is never smaller than what is sent.
-pub(crate) fn held(tokens: f64) -> u64 {
-    whole(tokens.ceil())
-}
-
-/// An estimate in whole tokens.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "`as` saturates and drops the fraction: whole tokens are meant, and none below zero"
-)]
-pub(crate) fn whole(tokens: f64) -> u64 {
-    tokens as u64
-}
-
-/// A message's tokens, estimated: four bytes of its text to a token, what its turn carried back
-/// with it (a model's reasoning, sent with every request of the task, and counted by the model).
-/// Only the model's own is ever there (`Conversation::for_model`): another's is never sent.
-pub(crate) fn tokens(message: &Message) -> u64 {
-    let bytes = match message {
-        Message::System(text) | Message::User(text) => text.len(),
-        Message::Assistant {
-            text,
-            calls,
-            carried,
-        } => {
-            let arguments: usize = calls.iter().map(|c| c.arguments.to_string().len()).sum();
-            let kept: usize = carried.iter().map(|kept| kept.to_string().len()).sum();
-            text.as_deref().map_or(0, str::len) + arguments + kept
-        }
-        Message::ToolResult { content, seen, .. } => {
-            let seen = seen.iter().map(|it| match &it.media {
-                Media::Picture(image) => pixels(image),
-                Media::Pdf(_) => PDF,
-            });
-            return content.len() as u64 / 4 + 1 + seen.sum::<u64>();
-        }
-        Message::Image { image, .. } => return pixels(image),
-    };
-    bytes as u64 / 4 + 1
-}
-
-/// What a picture counts for, in tokens.
-fn pixels(image: &Image) -> u64 {
-    u64::from(image.width) * u64::from(image.height) / PIXELS
-}
-
-/// The tool specs' tokens, estimated as a message's are.
-pub(crate) fn specs(specs: &[ToolSpec]) -> u64 {
-    let size = |spec: &ToolSpec| {
-        spec.name.len() + spec.description.len() + spec.input.schema().to_string().len()
-    };
-    specs.iter().map(|spec| size(spec) as u64 / 4).sum()
-}
-
-/// The pointer left in place of an output of `chars` characters.
-pub(crate) fn pointer(chars: usize) -> String {
-    format!(
-        "[output {MARKER}: {chars} characters. Call the tool again if you still need it; if the \
-         file changed since, read it again rather than relying on what was here]"
-    )
-}
-
-/// The pointer left in place of an argument of `chars` characters.
-pub(crate) fn argument(chars: usize) -> String {
-    format!("[{MARKER}: {chars} characters]")
+/// `tokens`, real ones, as the messages are measured.
+fn borne(tokens: u64, ratio: f64) -> u64 {
+    whole(tokens as f64 / ratio.max(0.01))
 }
 
 #[cfg(test)]

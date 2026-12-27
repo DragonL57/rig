@@ -43,9 +43,10 @@ impl Chat for ChatModel {
         let shown = |piece: Piece<'_>| match piece {
             Piece::More(text) => request.words.more(text),
             Piece::Thought(text) => request.words.thought(text),
+            Piece::Pace(pace) => request.words.pace(crate::usage::told(pace)),
             Piece::Again => request.words.again(),
         };
-        let mut reading = Reading::new(crate::stream::text, &shown);
+        let mut reading = Reading::new(crate::stream::text, &shown).paced(crate::usage::pace);
         let unwanted = || request.words.unwanted();
         let pausing = |why: &str, pause| {
             request
@@ -71,7 +72,10 @@ impl Chat for ChatModel {
                     }
                 }
             })?;
-        let completion = read(&value, model, millis)?;
+        let mut completion = read(&value, model, millis)?;
+        // A reasoning not seen as it came was written before what was.
+        let unseen = (completion.usage.reasoning_tokens).filter(|_| completion.thought.is_none());
+        (completion.usage).clocked(reading.clock(), unseen.unwrap_or(0));
         Ok(arrived(
             completion,
             request.tools,
@@ -183,6 +187,12 @@ fn body(host: Wire, selection: &Selection, request: &Request, switch: Switch) ->
     body["stream"] = json!(true);
     if host != Wire::OpenRouter {
         body["stream_options"] = json!({"include_usage": true});
+    }
+    // It says how far it is with the prompt, and how fast it reads and writes, as it does; one
+    // that takes no such field is asked again without it (`mend`).
+    if host == Wire::Local {
+        body["return_progress"] = json!(true);
+        body["timings_per_token"] = json!(true);
     }
     // OpenAI keeps the cache apart by the key.
     if host == Wire::OpenAi {

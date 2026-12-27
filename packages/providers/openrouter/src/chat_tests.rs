@@ -194,6 +194,7 @@ fn selection_of(id: &str, efforts: Vec<Effort>, effort: Effort) -> Selection {
         output: 0,
         marks: id.starts_with("marked/"),
         sight: None,
+        price: contracts::catalog::Price::Even,
     };
     Selection::new(model).with_effort(effort).unwrap()
 }
@@ -212,6 +213,7 @@ fn selection_with_output(efforts: Vec<Effort>, effort: Effort, output: u64) -> S
         output,
         marks: false,
         sight: None,
+        price: contracts::catalog::Price::Even,
     };
     Selection::new(model).with_effort(effort).unwrap()
 }
@@ -744,6 +746,7 @@ fn a_local_host_is_asked_to_stream_with_its_usage_and_no_other_hosts_field() {
         output: 4_096,
         marks: false,
         sight: None,
+        price: contracts::catalog::Price::Even,
     };
     let sent = request_body(Wire::Local, &Selection::new(model), Calling::Any);
     // Streamed: a reply the limit cuts keeps its last call's text (B7), and the usage comes only
@@ -751,6 +754,9 @@ fn a_local_host_is_asked_to_stream_with_its_usage_and_no_other_hosts_field() {
     assert_eq!(sent["stream"], json!(true));
     assert_eq!(sent["stream_options"], json!({"include_usage": true}));
     assert_eq!(sent["max_tokens"], json!(4_096), "the host's own limit");
+    // It says how far it is with the prompt, and how fast it goes, as it works.
+    assert_eq!(sent["return_progress"], json!(true));
+    assert_eq!(sent["timings_per_token"], json!(true));
     for other in ["usage", "session_id", "reasoning", "prompt_cache_key"] {
         assert_eq!(sent.get(other), None, "{other}");
     }
@@ -792,6 +798,7 @@ fn a_host_whose_settings_say_its_output_keeps_the_levels_bound() {
         output,
         marks: false,
         sight: None,
+        price: contracts::catalog::Price::Even,
     };
     let at = |output| {
         Selection::new(model(output))
@@ -878,6 +885,7 @@ fn a_replys_limit_fits_in_what_the_prompt_leaves_of_the_window() {
         output: 131_072,
         marks: false,
         sight: None,
+        price: contracts::catalog::Price::Even,
     };
     let limit = |chars: usize| {
         let conversation = [Message::User("x".repeat(chars))];

@@ -242,7 +242,7 @@ fn named(event: &Event) -> bool {
 }
 
 fn task_ended(event: &Event) -> bool {
-    matches!(event, Event::TaskEnded { .. })
+    matches!(event, Event::TaskEnded(_))
 }
 
 fn lane_ended(event: &Event) -> bool {

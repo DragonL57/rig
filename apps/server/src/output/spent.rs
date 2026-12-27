@@ -44,6 +44,7 @@ impl Output {
     }
 }
 
+/// The tokens and the money of both: how fast they went is a model's, not the session's.
 fn add(all: Spent, more: Spent) -> Spent {
     Spent {
         input_tokens: all.input_tokens + more.input_tokens,
@@ -51,6 +52,7 @@ fn add(all: Spent, more: Spent) -> Spent {
         written_tokens: all.written_tokens + more.written_tokens,
         output_tokens: all.output_tokens + more.output_tokens,
         cost: all.cost + more.cost,
+        ..all
     }
 }
 

@@ -83,8 +83,8 @@ place.
 
 Run `llx` in a project and type `/login`: a ChatGPT sign-in in the browser, an OpenRouter key, or a
 key for any other provider of the catalog. A provider's key in its variable (`OPENROUTER_API_KEY`)
-works too, and is what CI uses. A model on your own machine (Ollama, LM Studio, llama.cpp's
-`llama-server`) needs no sign-in, and any other host that speaks OpenAI's chat completions can be
+works too, and is what CI uses. A model on your own machine (Ollama, LM Studio,
+llama.cpp's `llama-server`) needs no sign-in, and any other host that speaks OpenAI's chat completions can be
 added: [Signing in and choosing a model](usage.md#signing-in-and-choosing-a-model).
 
 `llx doctor` checks the sign-ins, the models and the shell, and says what is missing.

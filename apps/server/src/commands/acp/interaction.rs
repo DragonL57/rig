@@ -64,7 +64,10 @@ impl Pending {
                 };
                 (kind, "elicitation/create", form(&session, question))
             }
-            Asked::Choose { .. } | Asked::ChooseAdjustable { .. } | Asked::Line { .. } => {
+            Asked::Choose { .. }
+            | Asked::ChooseAdjustable { .. }
+            | Asked::Scale { .. }
+            | Asked::Line { .. } => {
                 return None;
             }
         };

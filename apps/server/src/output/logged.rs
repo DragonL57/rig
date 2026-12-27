@@ -45,10 +45,12 @@ pub(crate) fn said(who: &str, text: &str) {
 }
 
 pub(crate) fn turn(who: &str, usage: &Usage) {
+    let pace = usage.pace.unwrap_or_default();
     debug!(
         target: TARGET,
-        "{who} turn: {} in ({} cached), {} out, {} ms",
-        usage.input_tokens, usage.cached_tokens, usage.output_tokens, usage.millis
+        "{who} turn: {} in ({} cached), {} out, {} ms, first word {} ms{}",
+        usage.input_tokens, usage.cached_tokens, usage.output_tokens, usage.millis,
+        pace.first_ms, super::human::speeds(pace.reading, pace.writing)
     );
 }
 

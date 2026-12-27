@@ -33,6 +33,14 @@ impl Tool for AskTool<'_> {
         }
     }
 
+    fn brief(&self) -> ToolSpec {
+        ToolSpec {
+            name: NAME.into(),
+            description: include_str!("ask/brief.md").trim_ascii_end().into(),
+            input: Input::stated(include_str!("ask/brief.json"), None),
+        }
+    }
+
     fn call(&self, arguments: &Value) -> Result<ToolOutput, ToolError> {
         let questions = questions(arguments).map_err(ToolError::Failed)?;
         match self.person.ask(&questions) {

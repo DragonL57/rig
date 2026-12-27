@@ -40,7 +40,7 @@ fn steps(rig: &mut Rig, terminal: &mut dyn Terminal) -> String {
         return "Nothing changed.\n".into();
     };
     match &mut rig.conversation {
-        Some(conversation) if task.at > 0 => conversation.truncate(task.at),
+        Some(conversation) if task.at > 0 => conversation.rewind(task.at),
         _ => rig.conversation = None,
     }
     rig.agents.forget(rig.output);

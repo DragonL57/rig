@@ -80,6 +80,7 @@ pub(crate) fn selection(id: &str, efforts: Vec<Effort>, effort: Effort) -> Selec
         output: 128_000,
         marks: true,
         sight: None,
+        price: contracts::catalog::Price::Even,
     };
     Selection::new(entry)
 }

@@ -2,6 +2,7 @@ Type a task and press Enter; each one goes on from the last.
   /model            choose the model and its reasoning level, of those signed in to (also /models)
   /login            sign in to a provider, then choose its model and reasoning level
   /mode [name]      the modes, or switch to one (also /permissions)
+  /autocompact      when a conversation is compacted, and how (also 200k, auto, max, summary)
   /rewind           the conversation back to before a task; files stay (also /undo, /checkpoint)
   /diff             the changes since the last commit, new files too
   /init             write an AGENTS.md for this project

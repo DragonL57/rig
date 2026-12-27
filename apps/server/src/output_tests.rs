@@ -143,12 +143,13 @@ fn a_person_reads_the_trace_on_stderr_and_the_answer_alone_on_stdout() {
     // The trace is told what an interface is told (`tui::Trace` draws it): the call, its result,
     // how the task ended, then the spend line.
     let [call, result] = told_call();
-    let end = Event::TaskEnded {
+    let end = Event::TaskEnded(End {
         status: "done".into(),
         millis: 10,
         turns: 0,
+        speed: None,
         cost: 0.0,
-    };
+    });
     let spend = Event::Note("session  1-ab\n".into());
     assert_eq!(*lock(&told), [call, result, end, spend]);
     assert_eq!(err.text(), "Call\nResult\nTaskEnded\nNote\n");
@@ -406,7 +407,7 @@ fn the_interface_is_sent_an_answer_once() {
             match frames.recv_timeout(Duration::from_secs(5)) {
                 Ok(ToClient::Event { event, .. }) => {
                     answers += usize::from(matches!(event, Event::Answer(_)));
-                    ended = matches!(event, Event::TaskEnded { .. });
+                    ended = matches!(event, Event::TaskEnded(_));
                 }
                 Ok(_) => {}
                 Err(why) => panic!("no end came: {why}"),

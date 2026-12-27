@@ -3,9 +3,10 @@
 
 use std::sync::Mutex;
 
-use agent::agent::Agent;
+use agent::agent::{Agent, Rules};
 use agent::conversation::Conversation;
 use contracts::catalog::ModelEntry;
+use contracts::catalog::Price;
 use contracts::history::Session;
 use contracts::hooks::Hooks;
 use contracts::shape::Shape;
@@ -17,6 +18,7 @@ use crate::agents::fork::Recording;
 use crate::agents::{AgentsTool, Registry};
 use crate::brake::Brake;
 use crate::choice::Choice;
+use crate::context::late::Late;
 use crate::interrupt::Interrupt;
 use crate::jobs::{Jobs, JobsTool, Shells};
 use crate::live::LiveChat;
@@ -52,6 +54,8 @@ pub(crate) struct Rig<'a> {
     pub spent: contracts::chat::Spend,
     pub begun: std::time::Instant,
     pub session: Session,
+    /// What a conversation of the session opens with after its rules.
+    pub context: &'a Late,
     /// The conversation so far: the next task goes on from it.
     pub conversation: Option<Conversation>,
     /// The mode now: the gate and the person read it at each question.
@@ -145,13 +149,15 @@ pub(super) fn drive(
             offers.with([own, &rest], |offer| {
                 let agent = Agent {
                     chat: &recording,
-                    tools: offer.without,
+                    tools: offer.own(Rules::Full),
+                    rules: Rules::Full,
                     context: context.get(),
                     max_turns: lane.kit.max_turns,
                     observer: base.output,
                     schema: schema.as_ref().map(|schema| schema as &dyn Shape),
                     inbox: Some(lane.inbox),
                     window: 0,
+                    price: Price::Even,
                     model: String::new(),
                     strategy: lane.kit.strategy,
                     hooks,
@@ -174,6 +180,7 @@ pub(super) fn drive(
                     spent: contracts::chat::Spend::default(),
                     begun: std::time::Instant::now(),
                     session,
+                    context: &context,
                     conversation: None,
                     mode: base.mode,
                     told: shared.started.clone(),
@@ -256,6 +263,25 @@ impl Rig<'_> {
         self.mode.set(mode);
         if let Some(ui) = &self.ui {
             ui.send(Event::Mode(name));
+        }
+    }
+
+    /// How a conversation that began now would be asked.
+    pub(crate) fn rules(&self) -> Rules {
+        let shared = self.shared;
+        let here = || (self.choice.provider).on_this_machine(shared.workspace.env());
+        crate::lean::rules(shared.options.lean, here)
+    }
+
+    /// A conversation that begins is asked as its model is (K10), and keeps to it: the start of its
+    /// prompt is what the cache holds (C4).
+    pub(crate) fn settle(&mut self) {
+        if self.conversation.is_none() {
+            self.agent.rules = self.rules();
+            self.agent.context = match self.agent.rules {
+                Rules::Full => self.context.get(),
+                Rules::Lean => self.context.plain(),
+            };
         }
     }
 

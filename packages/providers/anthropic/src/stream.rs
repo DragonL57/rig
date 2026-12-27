@@ -34,8 +34,11 @@ pub(crate) fn assembled(body: &str) -> Option<Streamed> {
 /// is not shown, and then nothing).
 pub(crate) fn text(event: &Value) -> Option<Said<'_>> {
     let delta = &event["delta"];
-    if event["type"] != "content_block_delta" {
-        return None;
+    match event["type"].as_str() {
+        Some("content_block_delta") => {}
+        // A call, or a thinking whose words the API keeps, begins.
+        Some("content_block_start") => return Some(Said::Unread),
+        Some(_) | None => return None,
     }
     match delta["type"].as_str() {
         Some("text_delta") => delta["text"].as_str().map(Said::Words),

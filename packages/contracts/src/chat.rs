@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use crate::pace::{Pace, Rate};
 use crate::tool::{Image, Seen, ToolSpec};
 
 /// One message of a conversation.
@@ -118,6 +119,8 @@ pub struct Usage {
     pub cost: f64,
     /// How long the completion took.
     pub millis: u64,
+    /// How fast it went; `None` where nothing of it was seen to arrive.
+    pub pace: Option<Pace>,
     pub input_tokens: u64,
     /// Input tokens read from the provider's prompt cache: counted in `input_tokens` too.
     pub cached_tokens: u64,
@@ -133,6 +136,26 @@ pub struct Usage {
     pub provider: String,
 }
 
+impl Usage {
+    /// The clock's word of the reply, where some of it was seen to arrive: its first piece
+    /// `first_ms` after it was asked for, all of it in `written_ms` from there. `unseen` tokens
+    /// were written before that piece (a reasoning the host keeps to itself). The speed a host says
+    /// itself stands.
+    pub fn clocked(&mut self, seen: Option<(u64, u64)>, unseen: u64) {
+        let Some((first_ms, written_ms)) = seen else {
+            return;
+        };
+        let pace = self.pace.get_or_insert_default();
+        pace.first_ms = first_ms;
+        if pace.writing.is_empty() {
+            pace.writing = Rate {
+                tokens: self.output_tokens.saturating_sub(unseen),
+                millis: written_ms,
+            };
+        }
+    }
+}
+
 /// What a model spent over a run: its calls' usage, summed.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Spend {
@@ -141,6 +164,9 @@ pub struct Spend {
     pub calls: u64,
     pub cost: f64,
     pub millis: u64,
+    /// What of the prompts was read, and what was written, where how fast is known.
+    pub reading: Rate,
+    pub writing: Rate,
     pub input_tokens: u64,
     pub cached_tokens: u64,
     pub output_tokens: u64,
@@ -155,6 +181,9 @@ impl Spend {
         self.calls += 1;
         self.cost += usage.cost;
         self.millis += usage.millis;
+        let pace = usage.pace.unwrap_or_default();
+        self.reading.add(pace.reading);
+        self.writing.add(pace.writing);
         self.input_tokens += usage.input_tokens;
         self.cached_tokens += usage.cached_tokens;
         self.output_tokens += usage.output_tokens;
@@ -168,6 +197,8 @@ impl Spend {
         self.calls += other.calls;
         self.cost += other.cost;
         self.millis += other.millis;
+        self.reading.add(other.reading);
+        self.writing.add(other.writing);
         self.input_tokens += other.input_tokens;
         self.cached_tokens += other.cached_tokens;
         self.output_tokens += other.output_tokens;
@@ -260,6 +291,9 @@ pub trait Words: Send + Sync {
     /// What came of the reply so far is void: the request is asked again from its start (a
     /// retry, a refresh), and its words come again.
     fn again(&self);
+    /// How far the reply is and how fast it goes, where its host says it as it works: the prompt
+    /// while it is read, then the tokens written so far, of a call too.
+    fn pace(&self, _pace: Pace) {}
     /// The request waits `pause` before it is asked again, because of `why`.
     fn waits(&self, _why: &str, _pause: std::time::Duration) {}
     /// Whether nobody wants the reply any more (the person stopped the task): the request is
