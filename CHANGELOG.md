@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.18.0
+
 - **You see how fast the model goes.** A model on your own machine reads a few hundred tokens a second
   and writes a handful, and the session only said `Working`. Now it says how far the prompt is read
   (`Reading 896 of 1.5k tokens · 290/s`), then how fast the answer is written (`Working (12s · 5.9
