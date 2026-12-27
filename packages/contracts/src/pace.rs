@@ -26,7 +26,7 @@ impl Rate {
     #[must_use]
     pub fn per_second(self) -> Option<f64> {
         let enough = self.tokens >= TOLD.tokens && self.millis >= TOLD.millis;
-        enough.then(|| self.tokens as f64 * 1000.0 / self.millis as f64)
+        enough.then_some(self.tokens as f64 * 1000.0 / self.millis as f64)
     }
 
     /// Whether nothing of it is known: what a session's file leaves out.
