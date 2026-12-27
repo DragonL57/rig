@@ -68,8 +68,8 @@ pub fn models(host: &Host, http: &dyn Get) -> Result<Vec<ModelEntry>, Unsaid> {
     Ok(ids.into_iter().map(model).collect())
 }
 
-/// Model `id` of `host` with `context` (0: unknown): the levels said of the host's models, and the most a reply writes as
-/// the settings say it, else the kind's own.
+/// Model `id` of `host` with `context` (0: unknown): the levels said of the host's models, and the
+/// most a reply writes as the settings say it, else the kind's own.
 pub fn entry(host: &Host, id: &str, context: u64) -> ModelEntry {
     let output = match (host.output, host.kind, context) {
         (0, Kind::Any, _) => 0,

@@ -14,7 +14,8 @@
   no agents, no background jobs and none of the forms an answer is drawn with. What runs without
   asking and the sandbox are the same. `--lean` asks any model so and `--lean never` none;
   `"lean": "always"` or `"never"` in `settings.json` does it for every session. A conversation keeps
-  the way it began when you switch models in it.
+  the way it began when you switch models in it. A server at `127.0.0.1:7117` is found by itself, as
+  Ollama, LM Studio and `llama-server` are (`--provider local`).
 - **A new file written without a `+` is written.** A small model often sends `apply_patch` a new file
   as it is, without the `+` its lines start with, and each such patch was refused and written again.
   Where no line of the file has one, what it means is plain, and the file is written as it stands.
@@ -24,8 +25,8 @@
   16k window each of 92 long recorded conversations did. Now old steps go after the outputs, then the
   model's own old words, and one output no longer fills the window: all 92 go on to their end. What
   went leaves the files that were changed, the long outputs by their commands, and the names, paths
-  and numbers met in it, and its whole text is in a file the model can look a line up in, so nothing
-  is lost for good. ([A long conversation](docs/usage.md#a-long-conversation))
+  and numbers met in it, and its whole text is kept for a day in a file the model can look a line up
+  in. ([A long conversation](docs/usage.md#a-long-conversation))
 - **Or let the model sum it up.** `/autocompact summary` has the model write a note to itself when the
   conversation comes to its size, and go on from that, with your messages and the latest steps word
   for word. It takes a request and some ten seconds each time; `trim`, which asks no model, stays the
@@ -44,6 +45,9 @@
   whose earlier messages changed under their reasoning. llx knew that of Anthropic's own API alone;
   over OpenRouter the session ended there. Now the reasoning that no longer fits is left out and the
   request asked again.
+- **Gemini works with your Google key.** It failed at the first command it ran: `Function call is
+  missing a thought_signature`. Gemini signs its calls and wants each signature back, and llx dropped
+  it from a streamed reply. Through OpenRouter it was sent back already.
 - **OpenRouter's errors say why.** `Provider returned error` was all that was shown of a provider's
   refusal. Now its own words follow, and a conversation it finds too long is shortened and asked
   again, as with every other host.

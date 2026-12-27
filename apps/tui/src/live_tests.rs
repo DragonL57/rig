@@ -174,6 +174,18 @@ fn the_working_line_says_how_far_the_model_is_and_how_fast_it_goes() {
 }
 
 #[test]
+fn a_task_stopped_while_it_was_summed_up_leaves_the_next_one_working() {
+    let mut app = app();
+    let now = Instant::now();
+    app.event(Event::TaskStarted("fix the parser".into()), now);
+    app.event(Event::Writing(Writing::SummingUp), now);
+    assert!(working(&app, now).contains(SUMMING_UP));
+    app.event(crate::test_support::task_ended("interrupted", 900), now);
+    app.event(Event::TaskStarted("and the tests".into()), now);
+    assert!(!working(&app, now).contains(SUMMING_UP));
+}
+
+#[test]
 fn slash_lists_the_commands_under_the_prompt() {
     let now = Instant::now();
     let mut app = app();

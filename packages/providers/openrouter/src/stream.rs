@@ -82,6 +82,8 @@ struct Call {
     id: String,
     name: String,
     arguments: String,
+    /// What the host has sent back with it as it came (`carry`: Gemini's thought signature).
+    extra: Option<Value>,
 }
 
 impl Whole {
@@ -208,6 +210,9 @@ impl Whole {
         }
         call.arguments
             .push_str(function["arguments"].as_str().unwrap_or(""));
+        if let Some(extra) = delta.get("extra_content").filter(|extra| !extra.is_null()) {
+            call.extra = Some(extra.clone());
+        }
     }
 
     fn completion(self) -> Value {
@@ -227,8 +232,12 @@ impl Whole {
         if !self.calls.is_empty() {
             let calls: Vec<Value> = (self.calls.into_iter())
                 .map(|call| {
-                    json!({"id": call.id, "type": "function",
-                        "function": {"name": call.name, "arguments": call.arguments}})
+                    let mut whole = json!({"id": call.id, "type": "function",
+                        "function": {"name": call.name, "arguments": call.arguments}});
+                    if let Some(extra) = call.extra {
+                        whole["extra_content"] = extra;
+                    }
+                    whole
                 })
                 .collect();
             message.insert("tool_calls".into(), json!(calls));

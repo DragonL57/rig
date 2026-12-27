@@ -180,6 +180,33 @@ fn a_call_whose_every_piece_repeats_its_id_and_name_is_one_call() {
 }
 
 #[test]
+fn a_calls_own_extra_stays_on_it() {
+    // Gemini signs the first of a reply's parallel calls in `extra_content`, and refuses the next
+    // request with a 400 when the signature is gone.
+    let signed = json!({"google": {"thought_signature": "sig=="}});
+    let body = streamed(&[
+        delta(
+            &json!({"tool_calls": [{"index": 0, "id": "a", "type": "function",
+            "extra_content": signed, "function": {"name": "bash", "arguments": "{}"}}]}),
+        ),
+        delta(
+            &json!({"tool_calls": [{"index": 0, "id": "b", "type": "function",
+            "function": {"name": "bash", "arguments": "{}"}}]}),
+        ),
+    ]);
+    let message = whole(&body)["choices"][0]["message"].clone();
+    // As the next request sends the turn: the calls without it, and what was kept put back.
+    let mut sent = json!({"tool_calls": [{"id": "a"}, {"id": "b"}]});
+    let kept: Vec<Value> = crate::carry::carried(&message, "g").into_iter().collect();
+    crate::carry::restore(&mut sent, &kept, "g");
+    assert_eq!(sent["tool_calls"][0]["extra_content"], signed);
+    assert!(
+        sent["tool_calls"][1].get("extra_content").is_none(),
+        "{sent}"
+    );
+}
+
+#[test]
 fn a_reply_that_finished_with_an_error_is_no_answer() {
     let mut last = delta(&json!({"content": ""}));
     last["choices"][0]["finish_reason"] = json!("error");

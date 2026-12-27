@@ -18,8 +18,8 @@ or usage, 130 interrupted.
 Environment: OPENROUTER_API_KEY (else the key /login saved), LLX_PROVIDER, LLX_MODEL,
 LLX_REASONING, LLX_DECISION_MODEL (decide, doctor), LLX_MODELS_REFRESH (0: no background
 catalog refresh), LLX_UPDATE_CHECK (0: no release notices in a session),
-LLX_LOCAL (0: no look for Ollama, LM Studio or llama.cpp
-on this machine; what settings.json names under `local` and `hosts` stays), OLLAMA_HOST, LLX_SESSIONS (where sessions are kept, default ~/.llx/sessions), LLX_RECORD
+LLX_LOCAL (0: no look for Ollama, LM Studio or llama.cpp on this
+machine; what settings.json names under `local` and `hosts` stays), OLLAMA_HOST, LLX_SESSIONS (where sessions are kept, default ~/.llx/sessions), LLX_RECORD
 (a directory: each session's run kept whole there, every output as the model read it),
 RUST_LOG (the log ~/.config/llx/logs/llx.log, on by default: off keeps none, llx=debug adds
 the model's words). Sign-ins and the /login choice are kept in ~/.config/llx/ (0600).

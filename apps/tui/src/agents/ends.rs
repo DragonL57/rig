@@ -80,6 +80,7 @@ impl App {
         let view = &mut self.views.sessions[at];
         view.busy = None;
         view.pace = None;
+        view.summing_up = false;
         view.running.clear();
         view.worked += millis;
         if let Some(lane) = &mut view.lane {
