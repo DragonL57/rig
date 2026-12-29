@@ -94,15 +94,22 @@ for pair in $systems; do
   tar -xzf "$release/rig-cli-${pair#*:}.tar.gz" -C "$stage/bin" rig ||
     fail "could not unpack rig from rig-cli-${pair#*:}.tar.gz"
   chmod 755 "$stage/bin/rig"
-  (cd "$stage" && npm pack --ignore-scripts --silent --pack-destination "$out" >/dev/null) ||
+  tarball=$(cd "$stage" && npm pack --ignore-scripts --silent --pack-destination "$out") ||
     fail "npm pack failed for $system"
+  # npm folds the scope's directory into its tarball name (@rig/rig-darwin-arm64 -> rig-rig-...).
+  packed="$out/$(printf '%s' "$tarball" | tail -1)"
+  [ -f "$packed" ] || fail "npm pack named no tarball for $system"
+  mv "$packed" "$out/rig-$system-$version.tgz"
 done
 from_template rig "$work/rig" "" ""
 mkdir -p "$work/rig/bin"
 cp "$root/npm/rig/bin/rig.js" "$work/rig/bin/rig.js"
 chmod 755 "$work/rig/bin/rig.js"
-(cd "$work/rig" && npm pack --ignore-scripts --silent --pack-destination "$out" >/dev/null) ||
+tarball=$(cd "$work/rig" && npm pack --ignore-scripts --silent --pack-destination "$out") ||
   fail "npm pack failed for the launcher"
+packed="$out/$(printf '%s' "$tarball" | tail -1)"
+[ -f "$packed" ] || fail "npm pack named no tarball for @rig/rig"
+mv "$packed" "$out/rig-$version.tgz"
 
 for pair in $systems; do
   [ -f "$out/rig-${pair%%:*}-$version.tgz" ] || fail "no tarball for ${pair%%:*}"
