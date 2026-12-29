@@ -11,7 +11,7 @@ fn sign_in(stage: Stage) -> (SignIn, loopback::Callback) {
         path: "/back",
         state: None,
         provider: "test",
-        app: "llx",
+        app: "rig",
     };
     let callback = loopback::listen(listen).unwrap();
     let held = SignIn {

@@ -50,7 +50,7 @@ pub fn query(mut command: Command, wait: Duration) -> Result<Vec<u8>, Unanswered
     run(command, None, (wait, &|| false), Past::Cut)
 }
 
-/// [`query`], its stderr left where `command` has it, the person's unless set: `llx --update`'s
+/// [`query`], its stderr left where `command` has it, the person's unless set: `rig --update`'s
 /// installer, which says there why it failed.
 pub fn heard(command: Command, wait: Duration) -> Result<Vec<u8>, Unanswered> {
     run(command, None, (wait, &|| false), Past::Cut)
@@ -69,7 +69,7 @@ enum Past {
 /// [`query`], with `input` written to its stdin, which is then closed, and stopped with all it
 /// started once `stop` says so: a program of a plugin's, [`led`] (ARCHITECTURE.md G6). The input
 /// is written on a thread of its own, so a command that prints before it reads all of it never
-/// waits on llx; the thread is joined once the command ends (R8).
+/// waits on rig; the thread is joined once the command ends (R8).
 pub fn fed(
     mut command: Command,
     input: Option<&[u8]>,
@@ -151,7 +151,7 @@ impl Printed {
         let kept = Arc::new(Mutex::new(vec![]));
         let over = Arc::new(AtomicBool::new(false));
         let (to, past) = (Arc::clone(&kept), Arc::clone(&over));
-        let ended = process::pump(pipe, "llx-query", move |bytes| {
+        let ended = process::pump(pipe, "rig-query", move |bytes| {
             let mut kept = crate::lock(&to);
             let room = MOST.saturating_sub(kept.len());
             if bytes.len() > room {
@@ -204,7 +204,7 @@ fn exchange(
     let writer = match (input, child.stdin.take()) {
         (Some(input), Some(stdin)) => {
             let (input, ended) = (input.to_vec(), Arc::clone(&done));
-            let writing = std::thread::Builder::new().name("llx-query-input".into());
+            let writing = std::thread::Builder::new().name("rig-query-input".into());
             // With no thread, the pipe goes with the closure: the command reads an empty input.
             writing.spawn(move || os::feed(stdin, &input, &ended)).ok()
         }

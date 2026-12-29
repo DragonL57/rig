@@ -1,5 +1,5 @@
-//! ACP's types (CLI-027), made by flowapi from the specification's own schemas of each version llx
-//! speaks (`schema/<version>/`, copied unchanged with their hashes): what llx sends an editor is
+//! ACP's types (CLI-027), made by flowapi from the specification's own schemas of each version rig
+//! speaks (`schema/<version>/`, copied unchanged with their hashes): what rig sends an editor is
 //! built from them. A new version of the specification is a new file and a build, never types kept
 //! by hand.
 //!
@@ -13,7 +13,7 @@ use std::{env, fmt, fs};
 use flowapi::Documents;
 
 /// The schemas, each written as the module's file: v1, and v2 as its unstable schema has it, which
-/// holds the stable one and the drafts llx serves (`providers/*`).
+/// holds the stable one and the drafts rig serves (`providers/*`).
 const SCHEMAS: &[(&str, &str)] = &[
     ("schema/v1/schema.json", "acp_v1.rs"),
     ("schema/v2/schema.unstable.json", "acp_v2.rs"),

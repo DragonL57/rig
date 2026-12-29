@@ -12,7 +12,7 @@ fn sessions_and_resume_with_none_saved() {
     assert_eq!(text(&list.stdout), "No saved sessions.\n");
     let resume = home.run_with_key(&["resume", "--last"]);
     assert_eq!(resume.status.code(), Some(3));
-    assert!(text(&resume.stderr).contains("llx sessions"));
+    assert!(text(&resume.stderr).contains("rig sessions"));
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn resuming_a_session_from_elsewhere_says_where_it_ran() {
 }
 
 #[test]
-fn a_session_another_llx_has_open_is_not_opened_and_is_left_as_it_was() {
+fn a_session_another_rig_has_open_is_not_opened_and_is_left_as_it_was() {
     let home = Home::new();
     let here = home.path().canonicalize().unwrap().display().to_string();
     home.save_session("1700000000-ab12", &here, 1700000000);
@@ -129,7 +129,7 @@ fn a_session_another_llx_has_open_is_not_opened_and_is_left_as_it_was() {
     assert_eq!(resume.status.code(), Some(3), "{}", text(&resume.stderr));
     let said = text(&resume.stderr);
     assert!(
-        said.contains("session 1700000000-ab12 is open in another llx: quit it there first"),
+        said.contains("session 1700000000-ab12 is open in another rig: quit it there first"),
         "{said}"
     );
     assert!(model.requests().is_empty(), "no model asked");

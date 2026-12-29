@@ -1,6 +1,6 @@
 //! What a refreshed model catalog costs a run as it starts. models.dev lists hundreds of
-//! providers and thousands of models, and a run uses one: `llx decide` reads none of them, and
-//! `llx exec` decodes only what it uses. What is counted is memory, the peak a run reaches with a
+//! providers and thousands of models, and a run uses one: `rig decide` reads none of them, and
+//! `rig exec` decodes only what it uses. What is counted is memory, the peak a run reaches with a
 //! large catalog against the same run without one: unlike time, it is the same on a loaded CI
 //! machine as on a laptop.
 
@@ -13,7 +13,7 @@ use crate::common::eventually;
 use crate::common::home::{Home, detach, feed};
 use crate::common::model::{Model, Reply};
 
-/// One model as a refresh keeps it: what llx reads of models.dev's v2 API.
+/// One model as a refresh keeps it: what rig reads of models.dev's v2 API.
 fn model(provider: usize, at: usize) -> String {
     format!(
         r#""m{at}": {{"name": "Model {at}", "type": "chat", "release_date": "2026-01-{day:02}",
@@ -51,7 +51,7 @@ fn catalog(bytes: usize) -> String {
 /// A home whose last refresh left `catalog`.
 fn refreshed(catalog: &str) -> Home {
     let home = Home::new();
-    let dir = home.path().join("config").join("llx");
+    let dir = home.path().join("config").join("rig");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("catalog.json"), catalog).unwrap();
     home
@@ -193,7 +193,7 @@ fn a_session_is_ready_to_type_before_git_has_answered() {
     // large tree, a cold disk): a person types while it answers. Here git never does, and is
     // stopped at its deadline of 3 s; the prompt must not wait for that.
     use std::os::unix::fs::PermissionsExt as _;
-    let bin = std::env::temp_dir().join(format!("llx-slow-git-{}", std::process::id()));
+    let bin = std::env::temp_dir().join(format!("rig-slow-git-{}", std::process::id()));
     std::fs::create_dir_all(&bin).unwrap();
     let git = bin.join("git");
     std::fs::write(&git, "#!/bin/sh\nsleep 30\n").unwrap();

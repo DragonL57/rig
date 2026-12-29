@@ -27,7 +27,7 @@ impl Checked {
         (!unchecked.is_empty()).then(|| {
             let names = unchecked.join(", ");
             format!(
-                "llx: --schema: {names} {are} not checked (the model is told {them}; the data is not held to {them})\n"
+                "rig: --schema: {names} {are} not checked (the model is told {them}; the data is not held to {them})\n"
             )
         })
     }

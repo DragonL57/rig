@@ -150,7 +150,7 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
         working(true);
         let (kit, registry) = (self.kit, self.registry);
         let (child, task) = (id.to_string(), task.to_string());
-        let thread = std::thread::Builder::new().name("llx-agent".into());
+        let thread = std::thread::Builder::new().name("rig-agent".into());
         let started = thread.spawn_scoped(self.scope, move || {
             child::work(kit, registry, &child, &task);
         });

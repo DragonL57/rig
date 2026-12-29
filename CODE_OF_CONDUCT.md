@@ -1,6 +1,6 @@
 # Code of Conduct
 
-Everyone who takes part in Localix CLI (issues, pull requests, discussions) is expected to keep it
+Everyone who takes part in Rig CLI (issues, pull requests, discussions) is expected to keep it
 respectful, constructive and safe, whatever their experience, identity, background or role.
 
 ## Expected
@@ -23,5 +23,5 @@ respectful, constructive and safe, whatever their experience, identity, backgrou
 
 Maintainers may edit or remove contributions, comments or issues that break these expectations.
 Depending on what happened, the answer may be a warning, a temporary restriction or a permanent
-ban. Report a concern to support@localix.ai; for abuse on GitHub itself, use GitHub's report and
+ban. Report a concern through [GitHub issues](https://github.com/DragonL57/rig/issues); for abuse on GitHub itself, use GitHub's report and
 block tools. Reports are seen only by the people who must handle them.

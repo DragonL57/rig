@@ -1,6 +1,6 @@
 //! §7.3.6 `PreToolUse`: before every tool call, root or subagent, and before the gate asks
 //! anyone; `deny` refuses the call with its reason to the model, `allow` settles only the
-//! discretionary permission; the portable profiles. Host choices: `tool_name` is llx's own,
+//! discretionary permission; the portable profiles. Host choices: `tool_name` is rig's own,
 //! `tool_input` the call's arguments as the model sent them, `tool_profile` the shell profile for
 //! `bash` and the file-modification profile for `apply_patch`, omitted for the other tools.
 

@@ -10,10 +10,10 @@ services:
       context: .
       args:
         WITH_DOCKER: '1'
-    image: localixai-docker-runner
-    env_file: /opt/localixai-runner/.env
+    image: DragonL57-docker-runner
+    env_file: /opt/DragonL57-runner/.env
     environment:
-      ORG: localixai
+      ORG: DragonL57
       LABELS: self-hosted,linux,x64,docker
     group_add: ['${DOCKER_GID:?the docker group id}']
     volumes:

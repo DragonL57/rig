@@ -1,5 +1,5 @@
 //! MCP's messages as the specification types them, revision 2025-11-25: the types flowapi makes at
-//! build time from its own `schema.json` (build.rs). Every request, notification and answer llx
+//! build time from its own `schema.json` (build.rs). Every request, notification and answer rig
 //! sends is built from them, so it follows the specification. A server's answers are read as JSON
 //! where they are used, which costs the binary nothing; the tests hold that reading to the same
 //! types (CLI-020).
@@ -23,7 +23,7 @@ use self::types::{
 use super::failure::Failure;
 use super::process::frame;
 
-/// The types, as flowapi prints them for every definition of the schema: llx builds a few.
+/// The types, as flowapi prints them for every definition of the schema: rig builds a few.
 #[expect(
     dead_code,
     unreachable_pub,
@@ -31,7 +31,7 @@ use super::process::frame;
     clippy::large_enum_variant,
     clippy::cast_possible_truncation,
     clippy::lossy_float_literal,
-    reason = "flowapi's output for the whole schema, of which llx builds a few types: its unions \
+    reason = "flowapi's output for the whole schema, of which rig builds a few types: its unions \
               named and sized as the specification has them, and its `Integer` casting an `f64` \
               only inside the range it checks first"
 )]
@@ -39,10 +39,10 @@ pub(super) mod types {
     include!(concat!(env!("OUT_DIR"), "/mcp_2025_11_25.rs"));
 }
 
-/// The revisions llx accepts in a server's answer to its handshake, the one it asks for first.
+/// The revisions rig accepts in a server's answer to its handshake, the one it asks for first.
 pub(super) const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-/// What llx asks a server.
+/// What rig asks a server.
 pub(super) enum Ask {
     Initialize,
     ListTools {
@@ -80,7 +80,7 @@ pub(super) fn request(ask: Ask, id: u64) -> Result<Vec<u8>, Failure> {
                 client_info: Implementation {
                     description: None,
                     icons: None,
-                    name: "llx".into(),
+                    name: "rig".into(),
                     title: None,
                     version: env!("CARGO_PKG_VERSION").into(),
                     website_url: None,
@@ -213,8 +213,8 @@ pub(super) fn answer(message: &mut Value) -> Result<Value, Failure> {
     }
 }
 
-/// What llx reads of a server's answer to its handshake: whether it has tools, when the answer is
-/// one llx can work with (a revision it speaks, capabilities and the server's description as
+/// What rig reads of a server's answer to its handshake: whether it has tools, when the answer is
+/// one rig can work with (a revision it speaks, capabilities and the server's description as
 /// objects). It reads no more than it uses: a field it does not use is never checked.
 pub(super) fn handshake(init: &Value) -> Option<bool> {
     let speaks = init["protocolVersion"]
@@ -225,7 +225,7 @@ pub(super) fn handshake(init: &Value) -> Option<bool> {
 }
 
 /// A page of `tools/list`: its tools, taken out, and the cursor of the next page if there is one;
-/// none when a field llx uses is not what the specification allows (a null is no cursor, as the
+/// none when a field rig uses is not what the specification allows (a null is no cursor, as the
 /// types read it).
 pub(super) fn page(page: &mut Value) -> Option<(Vec<Value>, Option<String>)> {
     let next = match page.get("nextCursor") {

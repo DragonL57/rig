@@ -1,5 +1,5 @@
 //! What a session spent, read from its steps: by task, by agent, by model; the prompt cache's
-//! misses and their likely cause; the dearest requests. `llx spend` prints it, `/usage` ends with
+//! misses and their likely cause; the dearest requests. `rig spend` prints it, `/usage` ends with
 //! it, and the run notes a miss as it happens ([`Streams`], fed by `Output`).
 //!
 //! A session's steps hold its agents' model turns too, each named by its agent (`Step::agent`):
@@ -19,7 +19,7 @@ pub(crate) use miss::{Cause, Miss, Streams};
 const LISTED: usize = 10;
 
 /// The stream a step belongs to: an agent's name, `main` for the session's own model, or the step
-/// itself for another model's (`decision`, in sessions of llx up to 0.16.0).
+/// itself for another model's (`decision`, in sessions).
 fn stream(step: &Step) -> &str {
     match (step.what.as_str(), step.agent.as_str()) {
         ("model" | "elided", "") => "main",
@@ -176,7 +176,7 @@ fn read(session: &Session) -> Read {
     read
 }
 
-/// The whole report, as `llx spend` prints it.
+/// The whole report, as `rig spend` prints it.
 pub(crate) fn report(session: &Session) -> String {
     let title = match session.title.as_str() {
         "" => String::new(),

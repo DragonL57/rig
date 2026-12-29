@@ -13,7 +13,7 @@ The Agent Client Protocol's JSON Schemas, copied unchanged from
 | `v2/schema.unstable.json` | `schema/v2/schema.unstable.json` | `de183d87ccd3769c7fb2b828c27ae705ac2e80b64f81a45387d24b697fe21ead` |
 
 The build makes the types from `v1/schema.json` and `v2/schema.unstable.json`
-(`packages/acp/build.rs`, with flowapi); the tests read every message llx sends against the schema
+(`packages/acp/build.rs`, with flowapi); the tests read every message rig sends against the schema
 of the version the client chose, and a test holds each file to the hash above, so none is changed in
 place. To update: copy the files from a newer commit, put the commit and the new hashes here, and
 build.

@@ -23,7 +23,7 @@ Keys
   Shift+Left/Right  select (with Alt by word, Shift+Home/End to the line's ends)
   Ctrl-_            undo the last edit
   Ctrl-O            open what the commands printed and the model's thinking, or fold them
-  Ctrl-Z            suspend llx: `fg` in the shell comes back to it
+  Ctrl-Z            suspend rig: `fg` in the shell comes back to it
   Shift+Tab         the next mode (after the task if working)
   Shift+Up/Down     more or less reasoning, as far as the model takes it
   Left              on an empty prompt: the list of sessions, or back to main from an agent

@@ -234,7 +234,7 @@ fn what_was_elided_stays_elided_and_a_second_pass_changes_nothing() {
 
 #[test]
 fn an_output_that_quotes_the_marker_is_elided_as_any_other() {
-    // A read of this very module, or of llx's own log, says "elided to save context" too.
+    // A read of this very module, or of rig's own log, says "elided to save context" too.
     let quoting = format!("history.rs: {MARKER}\n{}", "x".repeat(4_000));
     let mut conversation = reading_of(10, &quoting);
     let pipeline = Pipeline {
@@ -727,7 +727,7 @@ mod dialogue {
             };
             let mut requests = self.requests.lock().unwrap();
             if let Some(Message::User(asked)) = request.conversation.last()
-                && asked.starts_with("A note from llx")
+                && asked.starts_with("A note from rig")
             {
                 let mut summed = self.summed.lock().unwrap();
                 *summed += 1;

@@ -3,11 +3,11 @@ import './More.css';
 
 const MORE = [
   { name: 'Any model', text: 'ChatGPT sign-in, OpenRouter, a provider’s key, or a local server such as Ollama. Switch with /model', href: `${DOCS}/install` },
-  { name: 'Your rules', text: 'On macOS and Linux commands run in a sandbox with no network. What llx may do is set by you, never by the repository', href: `${DOCS}/modes` },
+  { name: 'Your rules', text: 'On macOS and Linux commands run in a sandbox with no network. What rig may do is set by you, never by the repository', href: `${DOCS}/modes` },
   { name: 'Several agents', text: 'One task split between agents that work at once, with long commands left in the background', href: `${DOCS}/tools` },
   { name: 'Answers you can press', text: 'Tables, formulas, sliders and buttons, drawn in the terminal as the model writes', href: `${DOCS}/usage#the-screen` },
-  { name: 'llx decide', text: 'A quick choice for a script or another agent: a question in, one of your options out', href: AGENTS_DOCS },
-  { name: 'Beside other agents', text: 'How its GitHub Action differs from theirs, and what llx leaves out on purpose', href: `${DOCS}/compare` },
+  { name: 'rig decide', text: 'A quick choice for a script or another agent: a question in, one of your options out', href: AGENTS_DOCS },
+  { name: 'Beside other agents', text: 'How its GitHub Action differs from theirs, and what rig leaves out on purpose', href: `${DOCS}/compare` },
 ];
 
 /** The rest, a row each, to the page that tells it. */

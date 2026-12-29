@@ -32,7 +32,7 @@ impl Worker {
         let id = seat.session.id.clone();
         let (send, jobs) = sync_channel::<Job>(JOBS);
         let thread = thread::Builder::new()
-            .name(format!("llx-acp-{id}"))
+            .name(format!("rig-acp-{id}"))
             .spawn(move || {
                 let _ = crate::error::guarded(std::panic::AssertUnwindSafe(|| {
                     crate::compose::lane(&shared, seat, |rig| {
@@ -74,7 +74,7 @@ impl Worker {
     }
 }
 
-/// Run one prompt: a command llx carries out is answered and ended as a task is, so the turn
+/// Run one prompt: a command rig carries out is answered and ended as a task is, so the turn
 /// ends the same way; anything else is a task for the model.
 fn prompt(rig: &mut Rig, work: Work) {
     match commands::run(rig, &work.text) {

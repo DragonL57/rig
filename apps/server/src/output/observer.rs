@@ -174,7 +174,7 @@ impl Words for Output {
         match &self.ui {
             Some(ui) => Written::waits(why, pause, |event| ui.send(event)),
             None => self.note(&format!(
-                "llx: {why}; asked again in {:.0?}\n",
+                "rig: {why}; asked again in {:.0?}\n",
                 pause.max(Duration::from_secs(1))
             )),
         }

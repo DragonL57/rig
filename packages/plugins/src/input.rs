@@ -1,5 +1,5 @@
 //! The input each event gives its handlers (§7.3.3-§7.3.8): the common fields, then the event's
-//! own, and nothing the specification does not define. The tool profiles llx gives (§7.3.6): the
+//! own, and nothing the specification does not define. The tool profiles rig gives (§7.3.6): the
 //! shell profile for a command, the file-modification profile for a patch, the MCP profile for a
 //! call of an MCP tool; none for any other call.
 

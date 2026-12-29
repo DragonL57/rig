@@ -1,1 +1,0 @@
-`bun test` is not passing yet: 301 tests pass and 6 fail, all in `src/query.ts` around `ORDER BY` resolution and ordering. I fixed additional faults in `src/expr.ts`, `src/semver.ts`, `src/query.ts`, and `src/diff.ts`, but the remaining failures still need to be resolved.

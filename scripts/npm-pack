@@ -4,11 +4,11 @@
 #   scripts/npm-pack <version> <release-dir> [<out-dir>]
 #
 # <release-dir> holds what the GitHub release vX.Y.Z ships: `SHA256SUMS` and the four
-# `localix-cli-<target>.tar.gz` of macOS and Linux on arm64 and x86_64. Every archive is checked
+# `rig-cli-<target>.tar.gz` of macOS and Linux on arm64 and x86_64. Every archive is checked
 # against SHA256SUMS before anything is packed; a mismatch packs nothing (where each archive was
 # built is checked by the workflow, `gh attestation verify`). Then four platform packages
-# `@localix-ai/llx-<os>-<arch>` (npm/platform/: the archive's executable as it is, with `os`,
-# `cpu` and, on Linux, `libc`) and the package `@localix-ai/llx` (npm/llx/: the launcher, with the
+# `@rig/rig-<os>-<arch>` (npm/platform/: the archive's executable as it is, with `os`,
+# `cpu` and, on Linux, `libc`) and the package `@rig/rig` (npm/rig/: the launcher, with the
 # four as optional dependencies of the same version) are packed into <out-dir> (default
 # <release-dir>/npm), platform packages first. No package has an install script.
 # Needs tar, npm and sha256sum or shasum. Exit 0: five tarballs; 1: refused.
@@ -57,7 +57,7 @@ verified() {
 }
 
 for pair in $systems; do
-  verified "localix-cli-${pair#*:}.tar.gz"
+  verified "rig-cli-${pair#*:}.tar.gz"
 done
 
 work=$(mktemp -d)
@@ -91,21 +91,21 @@ for pair in $systems; do
   stage="$work/$system"
   from_template platform "$stage" "${system%-*}" "${system#*-}"
   mkdir -p "$stage/bin"
-  tar -xzf "$release/localix-cli-${pair#*:}.tar.gz" -C "$stage/bin" llx ||
-    fail "could not unpack llx from localix-cli-${pair#*:}.tar.gz"
-  chmod 755 "$stage/bin/llx"
+  tar -xzf "$release/rig-cli-${pair#*:}.tar.gz" -C "$stage/bin" rig ||
+    fail "could not unpack rig from rig-cli-${pair#*:}.tar.gz"
+  chmod 755 "$stage/bin/rig"
   (cd "$stage" && npm pack --ignore-scripts --silent --pack-destination "$out" >/dev/null) ||
     fail "npm pack failed for $system"
 done
-from_template llx "$work/llx" "" ""
-mkdir -p "$work/llx/bin"
-cp "$root/npm/llx/bin/llx.js" "$work/llx/bin/llx.js"
-chmod 755 "$work/llx/bin/llx.js"
-(cd "$work/llx" && npm pack --ignore-scripts --silent --pack-destination "$out" >/dev/null) ||
+from_template rig "$work/rig" "" ""
+mkdir -p "$work/rig/bin"
+cp "$root/npm/rig/bin/rig.js" "$work/rig/bin/rig.js"
+chmod 755 "$work/rig/bin/rig.js"
+(cd "$work/rig" && npm pack --ignore-scripts --silent --pack-destination "$out" >/dev/null) ||
   fail "npm pack failed for the launcher"
 
 for pair in $systems; do
-  [ -f "$out/localix-ai-llx-${pair%%:*}-$version.tgz" ] || fail "no tarball for ${pair%%:*}"
+  [ -f "$out/rig-${pair%%:*}-$version.tgz" ] || fail "no tarball for ${pair%%:*}"
 done
-[ -f "$out/localix-ai-llx-$version.tgz" ] || fail "no tarball for @localix-ai/llx"
+[ -f "$out/rig-$version.tgz" ] || fail "no tarball for @rig/rig"
 ls -l "$out"/*.tgz

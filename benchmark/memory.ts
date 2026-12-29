@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // What a long session still knows once its conversation was compacted (ARCHITECTURE.md, C10).
 //
-// One session of llx, driven over ACP as an editor drives it: the person says what to keep to, a
+// One session of rig, driven over ACP as an editor drives it: the person says what to keep to, a
 // probe that can run once prints a long report, a design is chosen, a fault is mended; then long logs
 // are read, one after another, until the conversation has come to its size several times. Then it is
 // asked about the beginning, and to do one thing that needs it. Every answer is checked by its words,
@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 
 import { runs, Session, way, type Ran, type Thinks, type Way } from "./lib/acp";
 
-const BUILT = path.join(import.meta.dir, "../target/release/llx");
+const BUILT = path.join(import.meta.dir, "../target/release/rig");
 
 /** Numbers that are the same in every run: a run differs from another by the model alone. */
 function random(seed: number) {
@@ -146,7 +146,7 @@ const { values: v } = parseArgs({
     keep: { type: "string" },
   },
 });
-const keep = path.resolve(v.keep ?? fs.mkdtempSync(path.join(os.tmpdir(), "llx-memory-")));
+const keep = path.resolve(v.keep ?? fs.mkdtempSync(path.join(os.tmpdir(), "rig-memory-")));
 const thinks = { provider: v.provider!, model: v.model!, reasoning: v.reasoning! };
 console.log(`${thinks.model}, ${thinks.reasoning}; the runs are in ${keep}`);
 await runs(v.way!.map((spec) => way(spec, BUILT)), Number(v.repeat), Number(v.parallel), (one, run) => session(one, run, thinks, keep));

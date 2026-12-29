@@ -301,7 +301,7 @@ fn core_11_3_a_data_folder_that_cannot_be_made_leaves_the_skills() {
     let window = Window::start();
     let remote = json!({"type": "streamable-http", "url": window.address});
     plugin.mcp(&json!({"$schema": MCP_SCHEMA, "mcpServers": {"window": remote}}));
-    let settings = lab.root.join("config/llx");
+    let settings = lab.root.join("config/rig");
     std::fs::create_dir_all(settings.join("plugins")).unwrap();
     // A file where the plugins' data folders go: none can be made under it.
     std::fs::write(settings.join("plugins/data"), "not a folder").unwrap();

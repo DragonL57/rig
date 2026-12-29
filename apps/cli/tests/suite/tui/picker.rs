@@ -60,7 +60,7 @@ fn login_adds_a_host_by_its_address_and_takes_its_model() {
     term.press(key::ENTER);
     term.wait_for("Now work · local-model", LONG);
     // Saved as a server on this machine, with nothing else written beside the choice.
-    let saved = std::fs::read_to_string(term.home().join("config/llx/settings.json")).unwrap();
+    let saved = std::fs::read_to_string(term.home().join("config/rig/settings.json")).unwrap();
     let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
     assert_eq!(
         saved["local"],
@@ -123,8 +123,8 @@ fn a_host_that_refuses_the_key_is_asked_its_key_again() {
     term.wait_for("the host answered 401: check the key", LONG);
     term.type_text("sk-right").press(key::ENTER);
     term.wait_for("Login › work › Model", LONG);
-    // The key is kept as llx's own, where `llx logout` removes it, not among what the person wrote.
-    let config = term.home().join("config/llx");
+    // The key is kept as rig's own, where `rig logout` removes it, not among what the person wrote.
+    let config = term.home().join("config/rig");
     let saved = std::fs::read_to_string(config.join("settings.json")).unwrap();
     assert!(!saved.contains("sk-right"), "{saved}");
     let key = std::fs::read_to_string(config.join("host-key-work")).unwrap();

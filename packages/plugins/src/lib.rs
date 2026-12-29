@@ -1,4 +1,4 @@
-//! Agent Plugins, version 1.1.0, as llx is a client of them (ARCHITECTURE.md G1-G7): a plugin
+//! Agent Plugins, version 1.1.0, as rig is a client of them (ARCHITECTURE.md G1-G7): a plugin
 //! folder read and checked ([`load`]), what it brings (its skills, its MCP servers, stdio
 //! and Streamable HTTP, its hooks' handlers), the input each hook event is given ([`input`]) and what a handler's output
 //! comes to ([`answer`]). It runs nothing: the app starts the servers and the handlers, as it
@@ -36,7 +36,7 @@ pub struct Plugin {
     pub name: String,
     /// Its folder, filesystem-resolved: `PLUGIN_ROOT`.
     pub root: PathBuf,
-    /// The folder of its own that llx keeps across its updates, made: `PLUGIN_DATA`.
+    /// The folder of its own that rig keeps across its updates, made: `PLUGIN_DATA`.
     pub data: PathBuf,
     pub skills: Vec<Skill>,
     /// Its MCP servers, stdio and Streamable HTTP, each under its key in `mcpServers`.
@@ -78,7 +78,7 @@ pub fn load(dirs: &[PathBuf], data_home: &Path, check: &dyn Check) -> (Vec<Plugi
 /// The data folder's name of the plugin `name` installed at `root`: one per installed instance
 /// (§9.1), so two plugins of one name never share it, and the same while it stays where it is.
 fn instance(name: &str, root: &Path) -> String {
-    // FNV-1a: a hash that stays the same from one build of llx to the next.
+    // FNV-1a: a hash that stays the same from one build of rig to the next.
     let hash = (root.as_os_str().as_encoded_bytes().iter())
         .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
             (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)

@@ -1,17 +1,17 @@
 #!/bin/sh
-# What a change does to an HTTP API's clients, read by llx: the spec's structure, and what no
+# What a change does to an HTTP API's clients, read by rig: the spec's structure, and what no
 # structural diff can see (descriptions, defaults, the code that serves it).
 #
 # Run in the repository, after `git fetch`: check.sh [SPEC] [BASE]
 #   SPEC  the spec's directory or file (src/spec)
 #   BASE  what the change is compared with (origin/main)
-# Writes breaking-changes.json (LLX_OUT to change it) and prints a line per change.
-# Exit: 0 nothing breaks, 1 something breaks, 2 llx could not finish.
+# Writes breaking-changes.json (RIG_OUT to change it) and prints a line per change.
+# Exit: 0 nothing breaks, 1 something breaks, 2 rig could not finish.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 spec=${1:-src/spec}
 base=${2:-origin/main}
-out=${LLX_OUT:-breaking-changes.json}
+out=${RIG_OUT:-breaking-changes.json}
 prompt=$(sed -e "s|{SPEC}|$spec|g" -e "s|{BASE}|$base|g" "$here/prompt.md")
 
 # The default mode, with no one to ask. The commands the --allow lines name run as they are,
@@ -23,7 +23,7 @@ prompt=$(sed -e "s|{SPEC}|$spec|g" -e "s|{BASE}|$base|g" "$here/prompt.md")
 # can be set up, it is refused. A patch changes the workspace's files. Run it on a checkout you
 # can throw away. stdin is closed: with the prompt on the command line, an open stdin (a CI
 # runner's, `ssh` without -n) would be read to its end first.
-llx exec \
+rig exec \
   --allow 'bash(git diff *)' --allow 'bash(git show *)' --allow 'bash(git log *)' \
   --allow 'bash(git status *)' --allow 'bash(ls *)' --allow 'bash(grep *)' \
   --allow 'bash(cat *)' --allow 'bash(head *)' --allow 'bash(rg *)' \
@@ -33,8 +33,8 @@ llx exec \
     # time or budget; 3: no key, no network; 130: Ctrl-C, SIGTERM or SIGHUP. None is a verdict
     # on the change.
     case $code in
-      1) echo "llx could not judge the change: no answer matched schema.json (llx says why above)" >&2 ;;
-      *) echo "llx could not finish: exit $code" >&2 ;;
+      1) echo "rig could not judge the change: no answer matched schema.json (rig says why above)" >&2 ;;
+      *) echo "rig could not finish: exit $code" >&2 ;;
     esac
     exit 2
   }

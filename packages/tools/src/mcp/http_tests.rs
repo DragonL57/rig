@@ -12,7 +12,7 @@ use crate::mcp::fakes::{
 };
 use crate::mcp::peer::{LATE, STOPPED};
 
-/// The server has the handshake's end before any request: llx waits for its notification to be
+/// The server has the handshake's end before any request: rig waits for its notification to be
 /// taken, as slow as the server is to take it.
 #[test]
 fn no_request_goes_before_the_server_took_the_end_of_the_handshake() {
@@ -272,7 +272,7 @@ fn a_cancellation_never_overtakes_its_request() {
     );
 }
 
-/// A session the server ended while llx answered its request (404) ends the request with it, and
+/// A session the server ended while rig answered its request (404) ends the request with it, and
 /// nothing goes on it again, its DELETE neither.
 #[test]
 fn a_session_the_server_ended_ends_every_use_of_it() {
@@ -379,7 +379,7 @@ fn a_request_that_never_went_out_is_not_cancelled() {
     );
 }
 
-/// llx's answer to the server's own request, not taken (anything but 202), fails the request it
+/// rig's answer to the server's own request, not taken (anything but 202), fails the request it
 /// came in: the server is left waiting for it.
 #[test]
 fn an_answer_the_server_did_not_take_fails_the_request() {
@@ -397,7 +397,7 @@ fn an_answer_the_server_did_not_take_fails_the_request() {
     let failed = peer.request(list(), Instant::now() + SOON, &never);
     assert_eq!(
         failed,
-        Err(Failure::Broken("MCP server did not take llx's answer"))
+        Err(Failure::Broken("MCP server did not take rig's answer"))
     );
 }
 

@@ -19,7 +19,7 @@ const PATIENCE: Duration = Duration::from_secs(60);
 fn the_version_is_printed() {
     let out = Home::new().run(&["--version"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    let version = format!("llx {}", env!("CARGO_PKG_VERSION"));
+    let version = format!("rig {}", env!("CARGO_PKG_VERSION"));
     assert_eq!(text(&out.stdout).trim(), version);
 }
 
@@ -73,7 +73,7 @@ fn with_no_sandbox_a_command_no_one_allowed_is_refused() {
     assert!(!home.path().join("made.txt").exists());
 }
 
-/// `llx acp` and its two pipes.
+/// `rig acp` and its two pipes.
 struct Editor {
     child: Child,
     input: ChildStdin,
@@ -122,7 +122,7 @@ impl Editor {
         }
     }
 
-    /// The editor closes its end, and llx ends well.
+    /// The editor closes its end, and rig ends well.
     fn leave(self) {
         let Self {
             mut child, input, ..
@@ -134,10 +134,10 @@ impl Editor {
 
 #[test]
 fn an_editor_is_answered_while_signed_out() {
-    let mut editor = Editor::start(Home::new().llx(&["acp"]));
+    let mut editor = Editor::start(Home::new().rig(&["acp"]));
     let told = editor.ask(1, "initialize", &json!({"protocolVersion": 1}));
     assert_eq!(told["result"]["protocolVersion"], 1, "{told}");
-    assert_eq!(told["result"]["agentInfo"]["name"], "llx", "{told}");
+    assert_eq!(told["result"]["agentInfo"]["name"], "rig", "{told}");
     editor.leave();
 }
 

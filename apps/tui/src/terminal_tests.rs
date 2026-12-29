@@ -57,7 +57,7 @@ fn a_frame_reaches_the_terminal_whole_before_any_flush() {
 #[test]
 fn the_editors_draft_never_writes_through_a_planted_link() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir().join(format!("llx-draft-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rig-draft-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let victim = dir.join("victim");

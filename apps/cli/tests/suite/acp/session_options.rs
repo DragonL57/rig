@@ -84,7 +84,7 @@ fn an_entry_the_session_cannot_take_is_left_out_and_the_session_opens_as_it_woul
 }
 
 #[test]
-fn two_entries_for_one_option_or_a_value_type_llx_lacks_refuse_the_session() {
+fn two_entries_for_one_option_or_a_value_type_rig_lacks_refuse_the_session() {
     let (home, model) = (Home::new(), Model::start(vec![]));
     let mut agent = Client::start(&home, &model);
     agent.initialize(2);

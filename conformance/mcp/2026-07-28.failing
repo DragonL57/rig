@@ -1,4 +1,4 @@
-# The client scenarios the suite's 2026-07-28 requirement set scores that llx's MCP client fails
+# The client scenarios the suite's 2026-07-28 requirement set scores that rig's MCP client fails
 # today (scripts/checks/mcp.sh). The list only shrinks: a scenario's line goes when it passes,
 # and none comes back to let a change through.
 tools_call

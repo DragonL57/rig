@@ -3,7 +3,7 @@
 //! rule's refusal or the sandbox: [`settled`]), `PostToolUse` after its result, what it adds
 //! appended to the result as data (C5); `Stop` when the root agent would end its task.
 //!
-//! The host's mapping (§7.3.6): `tool_name` is llx's own, `tool_input` the call's arguments as the
+//! The host's mapping (§7.3.6): `tool_name` is rig's own, `tool_input` the call's arguments as the
 //! model sent them; `bash` running a command has the shell profile, `apply_patch` the
 //! file-modification one, and a call that a program of `mcp` makes the MCP one, or the shell's where
 //! it runs a command; no other call has a profile.
@@ -175,7 +175,7 @@ impl Hooks for Hooked<'_> {
 fn profile(call: &ToolCall, root: &Path) -> Option<Profile> {
     match call.name.as_str() {
         "bash" => call.arguments["command"].as_str().map(Profile::shell),
-        // A call a program makes, as llx writes it; the program itself, a text, has none.
+        // A call a program makes, as rig writes it; the program itself, a text, has none.
         "mcp" => {
             let tool = call.arguments["tool"].as_str()?;
             Some(Profile::mcp(tool, &call.arguments["arguments"]))
@@ -189,7 +189,7 @@ fn profile(call: &ToolCall, root: &Path) -> Option<Profile> {
     }
 }
 
-/// The `CallToolResult` a completed MCP call returned to the agent: the result llx wrote, its
+/// The `CallToolResult` a completed MCP call returned to the agent: the result rig wrote, its
 /// server's secrets already taken out (§7.3.7); `None` for a failure with no result (a server that
 /// broke off, a call given up).
 fn returned(text: &str) -> Option<Value> {

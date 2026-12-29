@@ -1,17 +1,17 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "llx",
-  "description": "Delegate bulk reading and side tasks from Claude Code to llx on another model or local server, and run fast choices with llx decide",
+  "name": "DragonL57",
+  "description": "Delegate bulk reading and side tasks from Claude Code to rig on another model or local server, and run fast choices with rig decide",
   "owner": {
-    "name": "Localix Lab",
-    "url": "https://localix.ai"
+    "name": "DragonL57",
+    "url": "https://github.com/DragonL57/rig"
   },
   "plugins": [
     {
-      "name": "llx",
-      "description": "Offload bulk reading and side tasks to cheaper models from the models.dev catalog or a local server (llx exec), and run fast yes/no or multi-choice judgments over files and logs (llx decide)",
-      "homepage": "https://cli.localix.ai",
-      "repository": "https://github.com/localixai/localix-cli",
+      "name": "DragonL57",
+      "description": "Offload bulk reading and side tasks to cheaper models from the models.dev catalog or a local server (rig exec), and run fast yes/no or multi-choice judgments over files and logs (rig decide)",
+      "homepage": "https://github.com/DragonL57/rig",
+      "repository": "https://github.com/DragonL57/rig",
       "license": "MIT",
       "keywords": [
         "claude-code",
@@ -24,7 +24,7 @@
       "source": "./",
       "strict": false,
       "skills": [
-        "./skills/llx"
+        "./skills/rig"
       ],
       "category": "development"
     }

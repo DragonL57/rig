@@ -35,7 +35,7 @@ function sourceCount() {
 function build() {
   const cargo = spawnSync(
     'cargo',
-    ['test', '-p', 'localix-cli', '--test', 'all', '--no-run', '--message-format=json'],
+    ['test', '-p', 'rig-cli', '--test', 'all', '--no-run', '--message-format=json'],
     { env: ENV, encoding: 'utf8', maxBuffer: 1 << 28 },
   )
   let executable = null

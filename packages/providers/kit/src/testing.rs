@@ -6,10 +6,10 @@ use std::net::TcpStream;
 use crate::App;
 
 pub(crate) const APP: App = App {
-    name: "llx",
-    slug: "llx",
+    name: "rig",
+    slug: "rig",
     version: "0",
-    site: "https://llx.sh",
+    site: "https://github.com/DragonL57/rig",
 };
 
 /// A request read to its end, its body too (by its `content-length`): a server that closes with

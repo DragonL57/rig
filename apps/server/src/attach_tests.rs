@@ -67,7 +67,7 @@ fn a_picture_from_a_pipe_is_read_no_further_than_the_limit() {
     assert!(made.success());
     let writing = pipe.clone();
     let writer = std::thread::Builder::new()
-        .name("llx-test-pipe".into())
+        .name("rig-test-pipe".into())
         .spawn(move || {
             let mut sink = std::fs::OpenOptions::new()
                 .write(true)

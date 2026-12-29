@@ -7,12 +7,12 @@ levels keep one from getting that far, and each is a short shell script:
    private key's block) and your company's own. A match is replaced by `[REDACTED:NAME]`, so
    whoever reads the text sees that a key was there and never its value. No model, no network.
 2. **A decision model**, for what no format gives away: a password in a config, a token in a URL.
-   `llx decide` answers one question, "is there a secret here?", in about a second, $0.0003 for
+   `rig decide` answers one question, "is there a secret here?", in about a second, $0.0003 for
    20 KB of text.
 
 The second level sends the text to the decision model's provider, a secret no pattern knew with
 it. A text a pattern matched is never sent, and in the agent's hook what the patterns masked is
-not in what is asked. Where no text may leave at all, `LLX_SECRETS_LEVEL=patterns` keeps the first
+not in what is asked. Where no text may leave at all, `RIG_SECRETS_LEVEL=patterns` keeps the first
 level alone.
 
 | Where | What runs | What happens to a secret |
@@ -32,8 +32,8 @@ level alone.
 | [claude-hook.sh](claude-hook.sh) | A Claude Code hook: masks, then checks, what a command printed before the model reads it. |
 | [demo/](demo) | `run.sh`, the first two on a throwaway repository, and its recorded run, [output.txt](demo/output.txt). |
 
-They need a POSIX shell, `git`, and `llx` signed in with an OpenRouter key for the second level
-(`llx decide --check` says whether one is there); the hook also needs `jq` 1.6 or later. Copy this
+They need a POSIX shell, `git`, and `rig` signed in with an OpenRouter key for the second level
+(`rig decide --check` says whether one is there); the hook also needs `jq` 1.6 or later. Copy this
 folder into your repository as `ci/secrets/`.
 
 ## Before a commit
@@ -60,7 +60,7 @@ goes through with `--no-verify`.
 
 ## In CI
 
-GitHub: a workflow in `.github/workflows/`, with the action installing llx and the provider key
+GitHub: a workflow in `.github/workflows/`, with the action installing rig and the provider key
 as the secret `OPENROUTER_API_KEY`. It skips pull requests from forks, which get no secrets:
 
 ```yaml
@@ -77,7 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, persist-credentials: false }
-      - uses: localixai/localix-cli@v0
+      - uses: DragonL57/rig@v0
         with: { install-only: 'true' }
       - env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -90,8 +90,8 @@ jobs:
           }
 ```
 
-Any other CI runs the same line after a fetch of the base branch, with llx installed
-(`curl -fsSL https://llx.sh/install | sh`).
+Any other CI runs the same line after a fetch of the base branch, with rig installed
+(`curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh`).
 
 The scripts are the pull request's own, so its author can change them: the job catches a secret
 committed by mistake, not one hidden on purpose. And a secret that reached a pull request is
@@ -122,7 +122,7 @@ The command printed a secret, so its output was withheld and I can't reproduce i
 
 The command has already run: the hook changes only what the model reads. It reads the output of
 `Bash`, not a file opened with the `Read` tool: deny those by a permission rule (`Read(.env*)`).
-Each call waits for the decision model, about a second; `LLX_SECRETS_LEVEL=patterns` in the
+Each call waits for the decision model, about a second; `RIG_SECRETS_LEVEL=patterns` in the
 hook's environment keeps the masking alone, with no wait.
 
 In an agent of your own, the same two lines go where a tool's output is handed to the model:
@@ -155,6 +155,6 @@ taken out.
   expression.
 - **The question**: `question=` in [check.sh](check.sh). Say what counts as a secret for you (an
   internal host name, a customer's id) and what does not.
-- **A model of your own**: `llx decide` asks OpenRouter's decision models (`LLX_DECISION_MODEL`).
+- **A model of your own**: `rig decide` asks OpenRouter's decision models (`RIG_DECISION_MODEL`).
   To keep every text on your machine, stay on the first level, or put a model you host behind the
   second: `check.sh` needs one command that answers yes or no.

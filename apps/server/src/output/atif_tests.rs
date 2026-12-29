@@ -33,7 +33,7 @@ fn start(atif: &Atif, goal: &str) {
 
 #[test]
 fn writes_atif_v1_6_with_reasoning_tools_and_metrics() {
-    let dir = std::env::temp_dir().join(format!("llx-atif-main-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rig-atif-main-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let path = dir.join("logs/trajectory.json");
     let atif = Atif::new(path.clone());
@@ -79,7 +79,7 @@ fn writes_atif_v1_6_with_reasoning_tools_and_metrics() {
     let doc = read_json(&path);
     assert_eq!(doc["schema_version"], "ATIF-v1.6");
     assert_eq!(doc["session_id"], "sess-1");
-    assert_eq!(doc["agent"]["name"], "llx");
+    assert_eq!(doc["agent"]["name"], "rig");
     assert_eq!(doc["agent"]["model_name"], "org/model");
     let steps = doc["steps"].as_array().unwrap();
     assert_eq!(steps.len(), 3);
@@ -101,7 +101,7 @@ fn writes_atif_v1_6_with_reasoning_tools_and_metrics() {
 
 #[test]
 fn records_subagent_trajectories_and_compaction() {
-    let dir = std::env::temp_dir().join(format!("llx-atif-sub-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rig-atif-sub-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let path = dir.join("trajectory.json");
     let atif = Atif::new(path.clone());
@@ -133,7 +133,7 @@ fn records_subagent_trajectories_and_compaction() {
 
 #[test]
 fn agents_writing_at_once_leave_one_whole_trajectory_and_no_temporary_file() {
-    let dir = std::env::temp_dir().join(format!("llx-atif-threads-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rig-atif-threads-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let path = dir.join("trajectory.json");
     let atif = Atif::new(path.clone());
@@ -170,7 +170,7 @@ fn agents_writing_at_once_leave_one_whole_trajectory_and_no_temporary_file() {
 
 #[test]
 fn records_what_the_model_was_given_and_told_how_each_reply_ended_and_how_the_run_did() {
-    let dir = std::env::temp_dir().join(format!("llx-atif-whole-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rig-atif-whole-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let path = dir.join("trajectory.json");
     let atif = Atif::new(path.clone());
@@ -182,7 +182,7 @@ fn records_what_the_model_was_given_and_told_how_each_reply_ended_and_how_the_ru
     };
     atif.offered(
         "",
-        "You are llx.",
+        "You are rig.",
         "Workspace: /app",
         std::slice::from_ref(&bash),
     );
@@ -215,7 +215,7 @@ fn records_what_the_model_was_given_and_told_how_each_reply_ended_and_how_the_ru
         session: "sess-1",
     });
     let doc = read_json(&path);
-    assert_eq!(doc["agent"]["extra"]["system_prompt"], "You are llx.");
+    assert_eq!(doc["agent"]["extra"]["system_prompt"], "You are rig.");
     assert_eq!(
         doc["agent"]["tool_definitions"][0]["function"]["name"],
         "bash"
@@ -259,13 +259,13 @@ fn records_what_the_model_was_given_and_told_how_each_reply_ended_and_how_the_ru
         (end["status"].as_str(), end["exit_code"].as_i64()),
         (Some("error"), Some(3))
     );
-    assert_eq!(end["error_type"], "llx.error");
+    assert_eq!(end["error_type"], "rig.error");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn an_agents_start_links_to_the_agents_trajectory() {
-    let dir = std::env::temp_dir().join(format!("llx-atif-link-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rig-atif-link-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let path = dir.join("trajectory.json");
     let atif = Atif::new(path.clone());
@@ -296,7 +296,7 @@ fn an_agents_start_links_to_the_agents_trajectory() {
 
 #[test]
 fn the_runs_thought_is_summed_apart_when_every_reply_counted_it() {
-    let dir = std::env::temp_dir().join(format!("llx-atif-thought-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rig-atif-thought-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let path = dir.join("trajectory.json");
     let atif = Atif::new(path.clone());

@@ -443,16 +443,16 @@ fn a_hook_that_could_not_start_is_said_once() {
     ok(&output);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let mut told: Vec<&str> = (stderr.lines())
-        .filter(|line| line.starts_with("llx: plugin probe"))
+        .filter(|line| line.starts_with("rig: plugin probe"))
         .collect();
     // The hooks of one event run at once.
     told.sort_unstable();
     assert_eq!(
         told,
         [
-            "llx: plugin probe: its hook ./hooks/guard did not start (No such file or directory \
-             (os error 2)): llx goes on without it",
-            "llx: plugin probe: its hook ./hooks/node did not start (exited 127): llx goes on \
+            "rig: plugin probe: its hook ./hooks/guard did not start (No such file or directory \
+             (os error 2)): rig goes on without it",
+            "rig: plugin probe: its hook ./hooks/node did not start (exited 127): rig goes on \
              without it",
         ],
         "{stderr}"

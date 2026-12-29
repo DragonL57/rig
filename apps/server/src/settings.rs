@@ -1,6 +1,6 @@
-//! The person's settings, `~/.config/llx/settings.json`: what they write there by hand (modes,
-//! hosts, plugins) beside what llx keeps there for them (the model chosen, a host added). Read
-//! whole wherever something of it is wanted, as it may change while llx runs. A file that is there
+//! The person's settings, `~/.config/rig/settings.json`: what they write there by hand (modes,
+//! hosts, plugins) beside what rig keeps there for them (the model chosen, a host added). Read
+//! whole wherever something of it is wanted, as it may change while rig runs. A file that is there
 //! and is no JSON object is an error, never taken as empty: what it denies would silently not
 //! hold, and a choice saved over it would lose the rest.
 

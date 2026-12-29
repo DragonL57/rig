@@ -16,14 +16,14 @@ fn what_the_check_cannot_hold_data_to_is_said_once_as_the_run_starts() {
     }}));
     let note = schema.unchecked_note().unwrap();
     assert!(
-        note.starts_with("llx: --schema: format, pattern are not checked (the model is told them;"),
+        note.starts_with("rig: --schema: format, pattern are not checked (the model is told them;"),
         "{note}"
     );
     let one = Checked::new(json!({"pattern": "(a)\\1"}))
         .unchecked_note()
         .unwrap();
     assert!(
-        one.starts_with("llx: --schema: pattern is not checked (the model is told it;"),
+        one.starts_with("rig: --schema: pattern is not checked (the model is told it;"),
         "{one}"
     );
     assert_eq!(

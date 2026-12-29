@@ -4,7 +4,7 @@
 //! ```text
 //! • Ran cargo test --workspace
 //!   │ --all-targets
-//!   └ Compiling llx v0.1.0
+//!   └ Compiling rig v0.1.0
 //!     Finished `test` profile
 //!     … +41 lines
 //!     running 2 tests

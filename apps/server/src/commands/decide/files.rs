@@ -1,4 +1,4 @@
-//! `llx decide QUESTION FILE…`: each file asked on its own, a few at once, the answers printed in
+//! `rig decide QUESTION FILE…`: each file asked on its own, a few at once, the answers printed in
 //! the order the files were given; a file that cannot be read or answered is named on stderr and
 //! the rest are still answered, so one command covers a directory where a shell loop would not
 //! fit an agent's allow rule.
@@ -38,8 +38,8 @@ pub(super) fn each(
             }
             Err(failure) => {
                 failed = true;
-                // The reason alone: `message` is a line of its own, already headed `llx:`.
-                error::note(&format!("llx decide: {name}: {failure}\n"));
+                // The reason alone: `message` is a line of its own, already headed `rig:`.
+                error::note(&format!("rig decide: {name}: {failure}\n"));
             }
         }
     }
@@ -60,7 +60,7 @@ fn answered(
 ) -> Result<Vec<Answer>, Failure> {
     let ask =
         |file: &PathBuf| input::read_file(file).and_then(|text| ask(decider, questions, &text));
-    let answers = each_at_once(files, AT_ONCE, "llx-decide", ask)
+    let answers = each_at_once(files, AT_ONCE, "rig-decide", ask)
         .map_err(|error| Failure::Environment(format!("could not start a thread: {error}")))?;
     Ok(answers
         .into_iter()

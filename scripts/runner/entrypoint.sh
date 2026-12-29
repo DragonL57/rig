@@ -13,6 +13,6 @@ unset ACCESS_TOKEN
 cd ~/actions-runner
 ./config.sh --unattended --ephemeral --disableupdate --replace \
   --url "https://github.com/$ORG" --token "$token" \
-  --name "${RUNNER_NAME:-$(hostname)}" --labels "${LABELS:-self-hosted,linux,llx}" \
+  --name "${RUNNER_NAME:-$(hostname)}" --labels "${LABELS:-self-hosted,linux,rig}" \
   --work "${RUNNER_WORK:-_work}"
 exec ./run.sh

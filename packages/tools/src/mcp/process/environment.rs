@@ -60,7 +60,7 @@ pub(super) fn give(
     }
 }
 
-/// The plugin variables, which only llx sets (§9.1).
+/// The plugin variables, which only rig sets (§9.1).
 fn plugged(name: &str) -> bool {
     matches!(name, "PLUGIN_ROOT" | "PLUGIN_DATA")
 }

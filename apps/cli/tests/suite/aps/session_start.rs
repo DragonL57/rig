@@ -121,7 +121,7 @@ fn core_7_3_4_a_result_outside_its_schema_adds_nothing() {
     }
 }
 
-/// A saved session in the lab's workspace, and `llx exec resume` going on with it.
+/// A saved session in the lab's workspace, and `rig exec resume` going on with it.
 fn resume(lab: &Lab, model: &Model, id: &str) {
     let args = ["exec", "resume", "-C", lab.work(), id, "go", "on"];
     ok(&lab.run(lab.home.with_model(model, &args)));

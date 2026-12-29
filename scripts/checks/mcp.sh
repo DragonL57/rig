@@ -1,7 +1,7 @@
 #!/bin/sh
-# llx's MCP client held to the official conformance suite (modelcontextprotocol/conformance, the
+# rig's MCP client held to the official conformance suite (modelcontextprotocol/conformance, the
 # version conformance/mcp/package-lock.json pins): every client scenario the suite's frozen
-# requirement set scores for each revision llx speaks, run against the client in
+# requirement set scores for each revision rig speaks, run against the client in
 # apps/server/examples/mcp_conformance.rs (a session's servers, as the calls of a program reach
 # them), and judged here more strictly than the suite judges itself. A scored scenario passes only
 # when the client ended with 0 (conformance/mcp/client.sh records how it ended), the suite made a
@@ -13,7 +13,7 @@
 # The scored scenarios that fail are listed in conformance/mcp/REVISION.failing, and the lists
 # only shrink: a failing scenario not listed fails the check (a regression), and so does a listed
 # one that passes, until its line is taken out, and a line the list did not have at the branch's
-# base (scripts/checks/tree.sh's merge base: $LLX_CHECK_BASE, main or origin/main). A broken stand
+# base (scripts/checks/tree.sh's merge base: $RIG_CHECK_BASE, main or origin/main). A broken stand
 # (a scenario the suite did not run, a client it ran with no end recorded, checks that do not
 # parse) fails it whatever the lists say. The scenarios a set does not score run, are counted and
 # decide nothing.
@@ -33,7 +33,7 @@ root=$(cd "$checks/../.." && pwd)
 # shellcheck source=scripts/checks/tree.sh
 . "$checks/tree.sh"
 
-# The revisions llx speaks, each with its requirement set in the suite and its list here.
+# The revisions rig speaks, each with its requirement set in the suite and its list here.
 REVISIONS="2025-11-25 2026-07-28"
 suite=$root/conformance/mcp
 stamp='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'
@@ -180,8 +180,8 @@ case $suite$client in
 esac
 (cd "$root" && cargo build --locked --quiet -p server --example mcp_conformance) || exit 1
 # A folder of its own for each run, so two runs never share one; kept when it fails.
-mkdir -p "$target/llx-check"
-out=$(mktemp -d "$target/llx-check/mcp.XXXXXX") || exit 1
+mkdir -p "$target/rig-check"
+out=$(mktemp -d "$target/rig-check/mcp.XXXXXX") || exit 1
 status=0
 for revision in $REVISIONS; do
   dir=$out/$revision
@@ -192,7 +192,7 @@ for revision in $REVISIONS; do
     exit 1
   # The suite's own exit is not the verdict (above); its log stays beside the run. `exec`: the
   # suite's signal to the shell it starts reaches client.sh.
-  LLX_MCP_EXITS=$dir/exits "$conformance" client --command "exec sh $suite/client.sh $client" \
+  RIG_MCP_EXITS=$dir/exits "$conformance" client --command "exec sh $suite/client.sh $client" \
     --requirements "$revision" -o "$dir/runs" >"$dir/suite.log" 2>&1
   echo "MCP $revision"
   judge "$dir/scored" "$suite/$revision.failing" "$dir/runs" "$dir/exits" "$dir/unscored" ||

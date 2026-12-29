@@ -1,4 +1,4 @@
-# llx drafts a release. Run it by hand: the agent reads the commits since the last tag with git and
+# rig drafts a release. Run it by hand: the agent reads the commits since the last tag with git and
 # answers in one piece, the version bump and the notes, so the bump agrees with what the notes
 # say. A second job, with the write token, creates a draft release; a person publishes it.
 #
@@ -7,7 +7,7 @@
 #
 # Security: the model job can read the repository and write nothing; the job that creates the
 # draft holds no model key.
-name: llx release
+name: rig release
 
 on:
   workflow_dispatch:
@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      result: ${{ steps.llx.outputs.result }}
+      result: ${{ steps.rig.outputs.result }}
       last: ${{ steps.last.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
@@ -33,8 +33,8 @@ jobs:
           tag=$(git describe --tags --abbrev=0 2> /dev/null || true)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "range=${tag:+$tag..}HEAD" >> "$GITHUB_OUTPUT"
-      - id: llx
-        uses: localixai/localix-cli@v0
+      - id: rig
+        uses: DragonL57/rig@v0
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           RANGE: ${{ steps.last.outputs.range }}

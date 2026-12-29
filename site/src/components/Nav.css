@@ -66,15 +66,3 @@
   color: var(--white);
 }
 /* The cup to the lab's tip page: the same target as GitHub's mark, without its pull to the edge. */
-.nav-support {
-  display: inline-grid;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  margin-inline: -0.6rem;
-  color: var(--soft);
-  transition: color 160ms ease;
-}
-.nav-support:hover {
-  color: var(--white);
-}

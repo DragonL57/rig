@@ -105,7 +105,7 @@ pub(crate) fn usage(rig: &Rig) -> String {
     if !rig.session.turns.is_empty() {
         let _ = writeln!(
             shown,
-            "\nthe tasks before this one, in detail (`llx spend {}`):",
+            "\nthe tasks before this one, in detail (`rig spend {}`):",
             rig.session.id
         );
         shown.push_str(&crate::spend::detail(&rig.session));

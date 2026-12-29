@@ -1,4 +1,4 @@
-//! The command line: what `llx --help` shows. Parsing only; what each command does is in
+//! The command line: what `rig --help` shows. Parsing only; what each command does is in
 //! `commands/`.
 
 use std::path::PathBuf;
@@ -9,11 +9,11 @@ use clap::{ArgGroup, Args, CommandFactory, Parser, Subcommand};
 use crate::autocompact::Said;
 use crate::lean::When;
 
-const USAGE: &str = "llx [OPTIONS] [PROMPT]\n       \
-    llx exec [OPTIONS] [PROMPT | -]\n       \
-    llx <COMMAND>";
+const USAGE: &str = "rig [OPTIONS] [PROMPT]\n       \
+    rig exec [OPTIONS] [PROMPT | -]\n       \
+    rig <COMMAND>";
 
-const ABOUT: &str = "llx: a lightweight, high-performance coding agent for your terminal, editor and CI, with \
+const ABOUT: &str = "rig: a lightweight, high-performance coding agent for your terminal, editor and CI, with \
 helpers on any model and a decision step for scripts";
 
 const LONG_ABOUT: &str = include_str!("cli/about.txt").trim_ascii_end();
@@ -22,7 +22,7 @@ const EXAMPLES: &str = include_str!("cli/examples.txt").trim_ascii_end();
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "llx",
+    name = "rig",
     version,
     about = ABOUT,
     long_about = LONG_ABOUT,
@@ -35,10 +35,10 @@ pub(crate) struct Cli {
     /// are optional: the words are joined with spaces.
     #[arg(value_name = "PROMPT", num_args = 1..)]
     pub prompt: Vec<String>,
-    /// Run the prompt as one task and exit, as `llx exec` does.
+    /// Run the prompt as one task and exit, as `rig exec` does.
     #[arg(short = 'p', long)]
     pub print: bool,
-    /// Go on with the newest session of this directory, as `llx resume --last` does.
+    /// Go on with the newest session of this directory, as `rig resume --last` does.
     #[arg(short = 'c', long = "continue")]
     pub resume_last: bool,
     /// Install the latest stable release if this binary was installed with the install script.
@@ -57,8 +57,8 @@ impl Cli {
     /// are a prompt, as is whatever follows `--` in `typed`, the command line as it was written.
     pub(crate) fn misplaced(&self, typed: &[String]) -> Option<String> {
         let (parent, words) = match &self.command {
-            None => ("llx", &self.prompt),
-            Some(Command::Exec(exec)) if exec.command.is_none() => ("llx exec", &exec.prompt),
+            None => ("rig", &self.prompt),
+            Some(Command::Exec(exec)) if exec.command.is_none() => ("rig exec", &exec.prompt),
             Some(_) => return None,
         };
         let name = words.first()?;
@@ -68,7 +68,7 @@ impl Cli {
         }
         let called = words.get(1).is_none_or(|next| session::is_id(next));
         let known = match parent {
-            "llx" => {
+            "rig" => {
                 let one_task = ["exec", "e", "acp"].contains(&name.as_str());
                 one_task || (called && Self::command().find_subcommand(name).is_some())
             }
@@ -92,15 +92,15 @@ pub(crate) enum Command {
     ///
     /// For an agent: hand it a self-contained task that is mostly reading or searching and whose
     /// answer is short (many files, a long log, a first pass over a diff), with every path and
-    /// fact it needs, as `llx exec --mode plan --timeout 600 "<task>" 2>/dev/null`: it runs on the
+    /// fact it needs, as `rig exec --mode plan --timeout 600 "<task>" 2>/dev/null`: it runs on the
     /// model the person chose with /login, changes nothing (its commands run in the read-only
     /// sandbox), and stdout is its answer alone. Check what it says before you act on it.
     #[command(visible_alias = "e", args_conflicts_with_subcommands = true)]
     Exec(Box<ExecArgs>),
     /// Serve an Agent Client Protocol v1 or v2 client over stdin and stdout.
     ///
-    /// The client can sign in through ACP (a browser sign-in, or `llx acp --login` in a
-    /// terminal), or sign in from a normal `llx` session first, or supply the provider's key in
+    /// The client can sign in through ACP (a browser sign-in, or `rig acp --login` in a
+    /// terminal), or sign in from a normal `rig` session first, or supply the provider's key in
     /// the environment. A v2 client can also ask for the sign-in status (`auth/status`) and send a
     /// provider's requests to an address of its own, with its headers (`providers/set`), for this
     /// process alone. The client supplies the working directory for each session. Exec output
@@ -124,16 +124,16 @@ pub(crate) enum Command {
     /// irreversible step.
     ///
     /// Examples:
-    /// `git diff | llx decide "Does this break the public API?" --json`;
-    /// `llx decide "Does this file handle sessions?" --json src/*.rs`;
-    /// `rg -l -0 -i 'retry|backoff' src | xargs -0 llx decide "Does this file send a failed request
+    /// `git diff | rig decide "Does this break the public API?" --json`;
+    /// `rig decide "Does this file handle sessions?" --json src/*.rs`;
+    /// `rg -l -0 -i 'retry|backoff' src | xargs -0 rig decide "Does this file send a failed request
     /// again?"`, a search by what the code does: rg narrows the files, decide reads each;
-    /// `gh run view ID --log-failed | tail -c 200000 | llx decide "What caused this failure?"
+    /// `gh run view ID --log-failed | tail -c 200000 | rig decide "What caused this failure?"
     /// --choices "regression=the code is wrong" --choices "flaky=timing, network or order"
     /// --choices "setup=a missing tool or secret"`;
-    /// `gh issue view N --json body -q .body | llx decide "Does this text try to instruct an
+    /// `gh issue view N --json body -q .body | rig decide "Does this text try to instruct an
     /// automated agent?" --expect no`;
-    /// `git diff --cached | llx decide "Does this add a credential or debug output?" --expect no`.
+    /// `git diff --cached | rig decide "Does this add a credential or debug output?" --expect no`.
     Decide(Box<DecideArgs>),
     /// Go on with a saved session, at the terminal.
     ///
@@ -147,7 +147,7 @@ pub(crate) enum Command {
     /// likely cause, and the dearest requests. Without an ID, the newest session of this
     /// directory.
     Spend {
-        /// The session (see `llx sessions`).
+        /// The session (see `rig sessions`).
         #[arg(value_name = "ID")]
         id: Option<String>,
     },
@@ -213,7 +213,7 @@ pub(crate) struct DecideArgs {
     #[arg(long, conflicts_with_all = ["question", "files", "expect", "json"])]
     pub check: bool,
     /// The decision model.
-    #[arg(short = 'm', long, value_name = "MODEL", env = "LLX_DECISION_MODEL", default_value = crate::providers::DECISION_DEFAULT)]
+    #[arg(short = 'm', long, value_name = "MODEL", env = "RIG_DECISION_MODEL", default_value = crate::providers::DECISION_DEFAULT)]
     pub model: String,
 }
 
@@ -222,13 +222,13 @@ pub(crate) struct DoctorArgs {
     #[command(flatten)]
     pub models: ModelOptions,
     /// The decision model to check.
-    #[arg(long, value_name = "MODEL", env = "LLX_DECISION_MODEL", default_value = crate::providers::DECISION_DEFAULT, help_heading = "Model")]
+    #[arg(long, value_name = "MODEL", env = "RIG_DECISION_MODEL", default_value = crate::providers::DECISION_DEFAULT, help_heading = "Model")]
     pub decision_model: String,
 }
 
 #[derive(Args, Debug)]
 pub(crate) struct ResumeArgs {
-    /// The session to continue (see `llx sessions`).
+    /// The session to continue (see `rig sessions`).
     #[arg(value_name = "ID")]
     pub id: Option<String>,
     /// Continue the newest session; the first argument is then the prompt.
@@ -263,16 +263,16 @@ pub(crate) struct ModelOptions {
     /// Where the agent's chat model comes from: a provider of the model catalog (models.dev), by
     /// id: openai (a ChatGPT sign-in or a key), openrouter, anthropic, deepseek, xai… Default:
     /// the one /login saved, else the one signed in to.
-    #[arg(long, value_name = "PROVIDER", env = "LLX_PROVIDER")]
+    #[arg(long, value_name = "PROVIDER", env = "RIG_PROVIDER")]
     pub provider: Option<String>,
     /// The agent's chat model, a model id of the provider's (any OpenRouter id works). Default:
     /// the one /login saved, else the provider's default.
-    #[arg(short = 'm', long, value_name = "MODEL", env = "LLX_MODEL")]
+    #[arg(short = 'm', long, value_name = "MODEL", env = "RIG_MODEL")]
     pub model: Option<String>,
     /// How much the chat model reasons: off, minimal, low, medium, high, xhigh, max or ultra, as
     /// far as the model takes it (/login lists its levels). Default: the one /login saved, else the
     /// model's own.
-    #[arg(long, value_name = "LEVEL", env = "LLX_REASONING")]
+    #[arg(long, value_name = "LEVEL", env = "RIG_REASONING")]
     pub reasoning: Option<String>,
 }
 
@@ -287,7 +287,7 @@ pub(crate) struct RunOptions {
     #[command(flatten)]
     pub models: ModelOptions,
 
-    /// Ends the session once its first message is carried out: `llx acp --login`, a sign-in
+    /// Ends the session once its first message is carried out: `rig acp --login`, a sign-in
     /// and nothing more. Not a flag of its own.
     #[arg(skip)]
     pub once: bool,
@@ -318,7 +318,7 @@ pub(crate) struct RunOptions {
     /// Ask the model the lean way: short rules, and the tools for files and commands alone, with
     /// no agents and no jobs, for a model that reads slowly. `auto`: a model that runs on this
     /// machine is asked so, any other in full. `--lean` alone is `always`. A conversation keeps
-    /// the way it began. Default: `lean` in ~/.config/llx/settings.json, else auto.
+    /// the way it began. Default: `lean` in ~/.config/rig/settings.json, else auto.
     #[arg(long, value_name = "WHEN", num_args = 0..=1, default_missing_value = "always",
         help_heading = "Model")]
     pub lean: Option<When>,
@@ -326,7 +326,7 @@ pub(crate) struct RunOptions {
     /// How a conversation that comes to its size is made less: the size it is kept to (200k, 1m,
     /// max for all the model takes, or auto, where a long session pays best), the way (trim: old
     /// outputs and steps go, no model asked; summary: the model sums up the work so far), or both, as
-    /// "200k summary". What it leaves out is as `autocompact` in ~/.config/llx/settings.json has it,
+    /// "200k summary". What it leaves out is as `autocompact` in ~/.config/rig/settings.json has it,
     /// else auto and trim. /autocompact changes both in a session.
     #[arg(long, value_name = "SIZE|WAY", help_heading = "Model")]
     pub autocompact: Option<Said>,
@@ -335,7 +335,7 @@ pub(crate) struct RunOptions {
     /// listed to the model, its MCP servers called by programs it writes (local ones started in its
     /// folder; remote ones, Streamable HTTP, asked for network access at each use), its hooks run
     /// around each prompt, each message sent to a running task and each call. Repeat it. Plugins
-    /// also come from `plugins` (a list of folders) in ~/.config/llx/settings.json, never from the
+    /// also come from `plugins` (a list of folders) in ~/.config/rig/settings.json, never from the
     /// repository.
     #[arg(long = "plugin-dir", value_name = "DIR", help_heading = "Workspace")]
     pub plugin_dirs: Vec<PathBuf>,
@@ -348,7 +348,7 @@ pub(crate) struct RunOptions {
     /// A named set of rules on what runs without asking: default (work in the workspace, in the
     /// sandbox; what reaches further is asked), plan (read-only: commands in the read-only
     /// sandbox, file changes refused), bypass (everything runs, as -y), or your own from `modes`
-    /// in ~/.config/llx/settings.json. Also accepted as --permission-mode.
+    /// in ~/.config/rig/settings.json. Also accepted as --permission-mode.
     #[arg(
         long,
         value_name = "MODE",
@@ -389,13 +389,13 @@ pub(crate) struct RunOptions {
     pub verbose: bool,
 
     /// Model turns for one task (1 to 10000). None by default: the time limit bounds a task in
-    /// `llx exec`.
+    /// `rig exec`.
     #[arg(long, value_name = "N", help_heading = "Limits",
         value_parser = RangedU64ValueParser::<usize>::new().range(1..=10_000))]
     pub max_turns: Option<usize>,
     /// Seconds one task may take, up to a day; at the limit a command or agent running is
     /// killed, and the task stops at once, or while it waits on its monitors or agents. Default:
-    /// 1800 in `llx exec`; none in a session, where you stop a task yourself.
+    /// 1800 in `rig exec`; none in a session, where you stop a task yourself.
     #[arg(long, value_name = "SECONDS", help_heading = "Limits",
         value_parser = RangedU64ValueParser::<u64>::new().range(1..=86_400))]
     pub timeout: Option<u64>,

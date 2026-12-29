@@ -12,7 +12,7 @@ fn a_value_id_is_taken_and_a_boolean_left_out_as_a_type_no_option_takes() {
 }
 
 #[test]
-fn a_value_type_llx_lacks_or_an_option_given_twice_is_refused() {
+fn a_value_type_rig_lacks_or_an_option_given_twice_is_refused() {
     let other = json!({"configOptions":[{"configId":"x","type":"_range","value":3}]});
     assert!(initial_values(&other).is_err());
     let twice = json!({"configOptions":[

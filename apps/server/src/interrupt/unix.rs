@@ -32,7 +32,7 @@ fn reaper() {
         return;
     }
     let [read, write] = ends;
-    let thread = std::thread::Builder::new().name("llx-quit".into());
+    let thread = std::thread::Builder::new().name("rig-quit".into());
     let started = thread.spawn(move || {
         let mut byte = 0_u8;
         // SAFETY: read fills one byte of `byte`, which lives here; the descriptor is this thread's.

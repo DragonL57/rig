@@ -6,7 +6,7 @@ use crate::common::term::{Term, key};
 
 /// What the settings of `term`'s home hold; nothing before they are written.
 fn settings(term: &Term) -> serde_json::Value {
-    let file = term.home().join("config/llx/settings.json");
+    let file = term.home().join("config/rig/settings.json");
     let text = std::fs::read_to_string(file).unwrap_or_default();
     serde_json::from_str(&text).unwrap_or_default()
 }

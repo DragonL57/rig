@@ -7,7 +7,7 @@ use super::{Client, Home, Model, Reply, prompt, root};
 use crate::common::window::{Window, header};
 use crate::suite::aps::kit::{connect, program};
 
-/// The editor's HTTP server, offered as llx says it takes them, listed and called by the model
+/// The editor's HTTP server, offered as rig says it takes them, listed and called by the model
 /// with the editor's headers on every request and the session the server opened after the
 /// handshake; a mode that lets nothing reach the network refuses it, and nothing is sent.
 #[test]

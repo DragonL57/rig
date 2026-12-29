@@ -1,4 +1,4 @@
-//! `llx decide`: one question about stdin, or about each file given, to the decision model; the
+//! `rig decide`: one question about stdin, or about each file given, to the decision model; the
 //! option it picked alone on stdout (a line per file), so a script, a pipeline or an agent can
 //! branch on it without a chat model or a loop.
 

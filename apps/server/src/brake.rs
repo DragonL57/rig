@@ -42,7 +42,7 @@ pub(crate) struct Limits {
 pub(crate) enum Attended {
     /// A session: the person stops a task, which is never cut off at a time of its own.
     Yes,
-    /// `llx exec`: nobody is there, and a task that hangs must end.
+    /// `rig exec`: nobody is there, and a task that hangs must end.
     No,
 }
 

@@ -38,9 +38,9 @@ pub mod window;
 /// folder its credentials are saved in.
 #[derive(Debug, Clone, Copy)]
 pub struct App {
-    /// "llx": attribution and the sign-in page.
+    /// "rig": attribution and the sign-in page.
     pub name: &'static str,
-    /// "llx": the user agent and the config folder.
+    /// "rig": the user agent and the config folder.
     pub slug: &'static str,
     pub version: &'static str,
     /// The app's home page: OpenRouter's attribution names it beside `name`.

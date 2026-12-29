@@ -240,10 +240,10 @@ fn an_allow_never_covers_a_git_command_that_can_run_another_program() {
         "git config edit",
         "git config core*",
         "git config user.name -e",
-        "git config -f /tmp/x user.name llx",
-        "git config -f --get user.name llx",
+        "git config -f /tmp/x user.name rig",
+        "git config -f --get user.name rig",
         "git config --default --get core.pager ./x",
-        "git config user.name -f/tmp/x llx",
+        "git config user.name -f/tmp/x rig",
         "git init --template=./t",
         "git clone --templ ./t https://example.com/r",
         "git --git-dir=g status",
@@ -251,7 +251,7 @@ fn an_allow_never_covers_a_git_command_that_can_run_another_program() {
         "git --work-tree=w status",
         "git --bare status",
         "git -C sub --bare diff",
-        // What llx's own config in the environment refuses is not taken back by the line.
+        // What rig's own config in the environment refuses is not taken back by the line.
         "GIT_CONFIG_COUNT=0 git status",
         "GIT_CONFIG_COUNT=0; git status",
         "env GIT_CONFIG_COUNT=0 git status",
@@ -303,10 +303,10 @@ fn an_ordinary_git_command_is_still_allowed() {
         "git pack-refs --all",
         "git submodule update --init",
         "git remote add origin https://example.com/r",
-        "git config user.name llx",
-        "git config --global user.email 'llx@example.com'",
-        "git config user.email llx@example.com --local",
-        "git config set --global user.name llx",
+        "git config user.name rig",
+        "git config --global user.email 'rig@example.com'",
+        "git config user.email rig@example.com --local",
+        "git config set --global user.name rig",
         "git config user.name",
         "git config --get remote.origin.url",
         "git config --local --list",
@@ -1097,7 +1097,7 @@ fn a_redirect_among_the_words_hides_no_option_from_an_allow() {
 }
 
 /// git runs the hooks of a repository it pushes to on this machine, and an archiver its config
-/// names, with nothing of llx's config there: a folder of the workspace may be laid out as one.
+/// names, with nothing of rig's config there: a folder of the workspace may be laid out as one.
 #[test]
 fn an_allow_never_covers_a_git_command_that_runs_what_a_folder_names_as_a_remote() {
     for command in [

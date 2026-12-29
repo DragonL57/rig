@@ -209,7 +209,7 @@ impl Session {
             deadline,
         };
         let worker = std::thread::Builder::new()
-            .name("llx-mcp-http".into())
+            .name("rig-mcp-http".into())
             .spawn(move || worker::run(&job))
             .map_err(|_private| Failure::Broken("cannot start an MCP exchange"))?;
         Ok(Running {

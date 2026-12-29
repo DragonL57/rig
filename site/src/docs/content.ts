@@ -1,5 +1,5 @@
 import type { Token } from 'marked';
-import { DOCS, GITHUB, SITE, onSite } from '../links';
+import { DOCS, GITHUB, onSite } from '../links';
 import { classify } from './hrefs';
 import { eachLink, parse, render, type Heading } from './markdown';
 import { NAV, UNLISTED } from './nav';
@@ -113,7 +113,7 @@ function absolute(page: Draft, links: Map<string, string>): string {
         : part.replace(/(\]\()([^)\s]+)(\))/g, (all, open: string, href: string, close: string) => {
             const to = links.get(href);
             if (to === undefined) return all;
-            const url = to.startsWith('#') ? `${SITE}${page.route}${to}` : to.startsWith('/') ? `${SITE}${to}` : to;
+            const url = to.startsWith('#') ? `${page.route}${to}` : to.startsWith('/') ? `${to}` : to;
             return `${open}${url}${close}`;
           }),
     )

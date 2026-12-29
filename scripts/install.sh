@@ -1,26 +1,26 @@
 #!/bin/sh
-# Installs the llx binary from a GitHub release:
+# Installs the rig binary from a GitHub release:
 #
-#   curl -fsSL https://llx.sh/install | sh
-# (the same file as main has it: https://raw.githubusercontent.com/localixai/localix-cli/main/scripts/install.sh)
+#   curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh
+# (the same file as main has it: https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh)
 #
 # Environment:
-#   LLX_VERSION      a release such as 0.2.0 (default: the latest)
-#   LLX_INSTALL_DIR  where the binary goes (default: $HOME/.local/bin)
+#   RIG_VERSION      a release such as 0.1.0 (default: the latest)
+#   RIG_INSTALL_DIR  where the binary goes (default: $HOME/.local/bin)
 #
-# It downloads localix-cli-<target>.tar.gz and SHA256SUMS from the release, refuses an archive whose
-# SHA-256 does not match, and replaces the binary in one rename, so a running llx is not torn.
+# It downloads rig-cli-<target>.tar.gz and SHA256SUMS from the release, refuses an archive whose
+# SHA-256 does not match, and replaces the binary in one rename, so a running rig is not torn.
 # Everything runs from `main` on the last line: a download cut short by the network defines
 # functions at most, and runs nothing.
 set -eu
 
-repo="localixai/localix-cli"
-install_dir=${LLX_INSTALL_DIR:-$HOME/.local/bin}
-version=${LLX_VERSION:-}
+repo="DragonL57/rig"
+install_dir=${RIG_INSTALL_DIR:-$HOME/.local/bin}
+version=${RIG_VERSION:-}
 
 say() { printf '%s\n' "$*"; }
 fail() {
-  printf 'llx install: %s\n' "$*" >&2
+  printf 'rig install: %s\n' "$*" >&2
   exit 1
 }
 
@@ -44,11 +44,11 @@ detect_target() {
       case "$arch" in
         x86_64 | amd64) echo x86_64-unknown-linux-gnu ;;
         aarch64 | arm64) echo aarch64-unknown-linux-gnu ;;
-        *) fail "no Linux build for $arch yet; build from source: cargo install --locked --git https://github.com/$repo localix-cli" ;;
+        *) fail "no Linux build for $arch yet; build from source: cargo install --locked --git https://github.com/$repo rig-cli" ;;
       esac
       ;;
     MINGW* | MSYS* | CYGWIN*)
-      fail "llx for Windows is in beta, and not installed by this script: see https://localix.ai/cli/docs/install#windows"
+      fail "rig for Windows is in beta, and not installed by this script: see https://github.com/DragonL57/rig/blob/main/docs/install.md#windows"
       ;;
     *) fail "no build for $os $arch" ;;
   esac
@@ -98,7 +98,7 @@ on_path() {
 
 main() {
   target=$(detect_target)
-  archive="localix-cli-$target.tar.gz"
+  archive="rig-cli-$target.tar.gz"
   if [ -n "$version" ]; then
     base="https://github.com/$repo/releases/download/v${version#v}"
   else
@@ -117,25 +117,18 @@ main() {
   actual=$(sha256_of "$tmp/$archive")
   [ "$actual" = "$expected" ] || fail "checksum mismatch for $archive: expected $expected, got $actual"
 
-  tar -xzf "$tmp/$archive" -C "$tmp" llx
+  tar -xzf "$tmp/$archive" -C "$tmp" rig
   mkdir -p "$install_dir"
-  cp "$tmp/llx" "$install_dir/.llx.new"
-  chmod 755 "$install_dir/.llx.new"
-  mv -f "$install_dir/.llx.new" "$install_dir/llx"
-  # The short name: a link to llx, never over a different program of that name.
-  if [ ! -e "$install_dir/lx" ] || [ "$(readlink "$install_dir/lx" 2>/dev/null)" = llx ]; then
-    ln -sf llx "$install_dir/lx"
-  else
-    say "Left $install_dir/lx alone: it is another program. Run llx instead."
-  fi
-
-  say "Installed $("$install_dir/llx" --version 2>/dev/null || echo llx) to $install_dir/llx"
+  cp "$tmp/rig" "$install_dir/.rig.new"
+  chmod 755 "$install_dir/.rig.new"
+  mv -f "$install_dir/.rig.new" "$install_dir/rig"
+  say "Installed $("$install_dir/rig" --version 2>/dev/null || echo rig) to $install_dir/rig"
 
   # A library the binary links may be missing: it links OpenSSL.
-  if [ "$(uname -s)" = Linux ] && ldd "$install_dir/llx" 2>/dev/null | grep -q 'not found'; then
+  if [ "$(uname -s)" = Linux ] && ldd "$install_dir/rig" 2>/dev/null | grep -q 'not found'; then
     say ""
-    say "llx needs libraries this system lacks:"
-    ldd "$install_dir/llx" | grep 'not found' | sed 's/^[[:space:]]*/  /'
+    say "rig needs libraries this system lacks:"
+    ldd "$install_dir/rig" | grep 'not found' | sed 's/^[[:space:]]*/  /'
   fi
 
   case ":$PATH:" in
@@ -149,8 +142,8 @@ main() {
 
   say ""
   say "Next steps:"
-  say "  llx           # a session: type /login to sign in (ChatGPT, OpenRouter or a key)"
-  say "  llx doctor    # check the sign-ins and the models"
+  say "  rig           # a session: type /login to sign in (ChatGPT, OpenRouter or a key)"
+  say "  rig doctor    # check the sign-ins and the models"
 }
 
 main "$@"

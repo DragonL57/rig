@@ -165,11 +165,11 @@ impl<'a> Tools<'a> {
     }
 }
 
-/// A call of `bash` llx makes for the model with a `command` it named, ended after `limit` ms.
+/// A call of `bash` rig makes for the model with a `command` it named, ended after `limit` ms.
 pub(super) fn own_call(command: &str, limit: u64) -> ToolCall {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     ToolCall {
-        id: format!("llx-{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+        id: format!("rig-{}", NEXT.fetch_add(1, Ordering::Relaxed)),
         name: BASH.into(),
         arguments: json!({"command": command, "timeout_ms": limit}),
     }

@@ -35,11 +35,11 @@ export function plugin(taskDir: string, to: string, far: number): string | null 
   return to;
 }
 
-/** The files in which llx keeps what it learnt of the task's MCP servers, each under the server's
+/** The files in which rig keeps what it learnt of the task's MCP servers, each under the server's
  * name: the person's own folder, as a run is signed in as them. */
 export function learnt(taskDir: string): string[] {
   const config = path.join(taskDir, "plugin/mcp.json");
-  const kept = path.join(process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), ".config"), "llx/mcp");
+  const kept = path.join(process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), ".config"), "rig/mcp");
   if (!fs.existsSync(config) || !fs.existsSync(kept)) return [];
   const servers = Object.keys(JSON.parse(fs.readFileSync(config, "utf8")).mcpServers);
   return fs.readdirSync(kept).filter((name) => servers.some((server) => name.startsWith(`${server}-`)))

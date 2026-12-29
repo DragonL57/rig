@@ -1,6 +1,6 @@
 name: site
 
-# Builds site/ and publishes it to Cloudflare Pages (project llx) on every change to the site on
+# Builds site/ and publishes it to Cloudflare Pages (project rig) on every change to the site on
 # main. Needs two repository secrets: CLOUDFLARE_API_TOKEN (Account > Cloudflare Pages > Edit) and
 # CLOUDFLARE_ACCOUNT_ID.
 
@@ -12,7 +12,7 @@ on:
       # The docs pages are built from these.
       - 'docs/**'
       - 'examples/README.md'
-      # Served at llx.sh/install.
+      # Served at https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh.
       - 'scripts/install.sh'
       - '.github/workflows/site.yml'
   workflow_dispatch:
@@ -51,4 +51,4 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: site
-          command: pages deploy dist --project-name=llx --branch=main
+          command: pages deploy dist --project-name=rig --branch=main

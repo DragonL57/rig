@@ -4,10 +4,10 @@
 #
 #   scripts/npm-smoke <version> <tarball-dir>
 #
-# A project in a temporary folder depends on the `@localix-ai/llx` tarball, and npm `overrides`
+# A project in a temporary folder depends on the `@rig/rig` tarball, and npm `overrides`
 # point the four platform packages at their tarballs, so npm picks this system's by `os` and `cpu`
 # as it does from the registry; the registry is an address that answers nothing, so a package
-# fetched from anywhere else fails the install. Then `npx llx --version` must say the version, the
+# fetched from anywhere else fails the install. Then `npx rig --version` must say the version, the
 # installed executable must be the tarball's byte for byte, and an exit status must come through
 # the launcher unchanged. Its home is a temporary one. Needs node, npm, npx and tar.
 # Exit 0: passed; 1: a step failed.
@@ -25,8 +25,8 @@ for tool in node npm npx tar; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool is needed"
 done
 system=$(node -p 'process.platform + "-" + process.arch')
-launcher="$tarballs/localix-ai-llx-$version.tgz"
-platform="$tarballs/localix-ai-llx-$system-$version.tgz"
+launcher="$tarballs/rig-$version.tgz"
+platform="$tarballs/rig-$system-$version.tgz"
 [ -f "$launcher" ] || fail "no $launcher"
 [ -f "$platform" ] || fail "no package for $system: $platform"
 
@@ -34,10 +34,10 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM
 mkdir -p "$work/project" "$work/home" "$work/cache"
 {
-  printf '{"private":true,"dependencies":{"@localix-ai/llx":"file:%s"},"overrides":{' "$launcher"
+  printf '{"private":true,"dependencies":{"@rig/rig":"file:%s"},"overrides":{' "$launcher"
   sep=
   for each in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
-    printf '%s"@localix-ai/llx-%s":"file:%s/localix-ai-llx-%s-%s.tgz"' \
+    printf '%s"@rig/rig-%s":"file:%s/rig-%s-%s.tgz"' \
       "$sep" "$each" "$tarballs" "$each" "$version"
     sep=,
   done
@@ -47,22 +47,22 @@ mkdir -p "$work/project" "$work/home" "$work/cache"
 cd "$work/project"
 npm install --no-audit --no-fund --registry=http://127.0.0.1:9 --cache "$work/cache" >/dev/null ||
   fail "npm could not install the tarballs"
-installed="node_modules/@localix-ai/llx-$system/bin/llx"
-[ -x "$installed" ] || fail "npm did not install @localix-ai/llx-$system"
-tar -xzf "$platform" -C "$work" package/bin/llx
-cmp -s "$work/package/bin/llx" "$installed" || fail "the installed executable is not the tarball's"
+installed="node_modules/@rig/rig-$system/bin/rig"
+[ -x "$installed" ] || fail "npm did not install @rig/rig-$system"
+tar -xzf "$platform" -C "$work" package/bin/rig
+cmp -s "$work/package/bin/rig" "$installed" || fail "the installed executable is not the tarball's"
 
-export HOME="$work/home" LLX_UPDATE_CHECK=0
-said=$(npx --no -- llx --version) || fail "npx llx --version failed"
-[ "$said" = "llx $version" ] || fail "npx llx --version said '$said', not llx $version"
+export HOME="$work/home" RIG_UPDATE_CHECK=0
+said=$(npx --no -- rig --version) || fail "npx rig --version failed"
+[ "$said" = "rig $version" ] || fail "npx rig --version said '$said', not rig $version"
 
 # A usage error is the executable's own status, passed through the launcher unchanged.
 set +e
 "$installed" --no-such-flag >/dev/null 2>&1
 direct=$?
-npx --no -- llx --no-such-flag >/dev/null 2>&1
+npx --no -- rig --no-such-flag >/dev/null 2>&1
 launched=$?
 set -e
 [ "$direct" != 0 ] && [ "$launched" = "$direct" ] ||
   fail "the launcher ended $launched where the executable ends $direct"
-echo "npm-smoke: llx $version from npm runs on $system"
+echo "npm-smoke: rig $version from npm runs on $system"

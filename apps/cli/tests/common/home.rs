@@ -1,4 +1,4 @@
-//! A home of its own for each test, and `llx` run in it: no key in the environment, stdin closed,
+//! A home of its own for each test, and `rig` run in it: no key in the environment, stdin closed,
 //! nothing of the person's read.
 
 use std::io::Write;
@@ -20,7 +20,7 @@ impl Home {
     pub(crate) fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "llx-e2e-{}-{}",
+            "rig-e2e-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -33,14 +33,14 @@ impl Home {
         &self.0
     }
 
-    /// `llx args…` with this home, no key in the environment and stdin closed.
-    pub(crate) fn llx(&self, args: &[&str]) -> Command {
-        let mut command = self.command(env!("CARGO_BIN_EXE_llx"));
+    /// `rig args…` with this home, no key in the environment and stdin closed.
+    pub(crate) fn rig(&self, args: &[&str]) -> Command {
+        let mut command = self.command(env!("CARGO_BIN_EXE_rig"));
         command.args(args);
         command
     }
 
-    /// `program` as [`Home::llx`] runs the binary: in this home, stdin closed.
+    /// `program` as [`Home::rig`] runs the binary: in this home, stdin closed.
     pub(crate) fn command(&self, program: &str) -> Command {
         let mut command = Command::new(program);
         isolate(&mut command, &self.0);
@@ -48,19 +48,19 @@ impl Home {
         command
     }
 
-    /// `llx args…` run to its end.
+    /// `rig args…` run to its end.
     pub(crate) fn run(&self, args: &[&str]) -> Output {
-        output(&mut self.llx(args))
+        output(&mut self.rig(args))
     }
 
-    /// `llx args…` run to its end with [`FAKE_KEY`] in the environment.
+    /// `rig args…` run to its end with [`FAKE_KEY`] in the environment.
     pub(crate) fn run_with_key(&self, args: &[&str]) -> Output {
-        output(self.llx(args).env("OPENROUTER_API_KEY", FAKE_KEY))
+        output(self.rig(args).env("OPENROUTER_API_KEY", FAKE_KEY))
     }
 
-    /// `llx args…` signed in with [`FAKE_KEY`], thinking with the scripted `model`.
+    /// `rig args…` signed in with [`FAKE_KEY`], thinking with the scripted `model`.
     pub(crate) fn with_model(&self, model: &Model, args: &[&str]) -> Command {
-        let mut command = self.llx(args);
+        let mut command = self.rig(args);
         command
             .env("OPENROUTER_API_KEY", FAKE_KEY)
             .env("OPENROUTER_BASE_URL", &model.base);
@@ -79,12 +79,12 @@ impl Home {
     }
 
     pub(crate) fn with_settings(&self, settings: &Value) {
-        let config = self.0.join("config/llx");
+        let config = self.0.join("config/rig");
         std::fs::create_dir_all(&config).unwrap();
         std::fs::write(config.join("settings.json"), settings.to_string()).unwrap();
     }
 
-    /// `llx args…` thinking with `model`, `stdin` piped in, run to its end as CI runs it: in
+    /// `rig args…` thinking with `model`, `stdin` piped in, run to its end as CI runs it: in
     /// this home, with no terminal at all (a session of its own, so not even `/dev/tty` is there
     /// to ask on).
     pub(crate) fn exec(&self, model: &Model, args: &[&str], stdin: &str) -> Output {
@@ -247,10 +247,10 @@ pub(crate) fn isolate(command: &mut Command, home: &Path) {
     command
         .env("HOME", home)
         .env("XDG_CONFIG_HOME", home.join("config"))
-        .env("LLX_SESSIONS", home.join("sessions"))
-        .env("LLX_MODELS_REFRESH", "0")
-        .env("LLX_UPDATE_CHECK", "0")
-        .env("LLX_LOCAL", "0")
+        .env("RIG_SESSIONS", home.join("sessions"))
+        .env("RIG_MODELS_REFRESH", "0")
+        .env("RIG_UPDATE_CHECK", "0")
+        .env("RIG_LOCAL", "0")
         .env("OPENROUTER_BASE_URL", "http://127.0.0.1:1");
 }
 

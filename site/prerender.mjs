@@ -26,10 +26,10 @@ for (const name of ['property="og:image:alt"', 'name="twitter:image:alt"']) {
 }
 // The landing's few kilobytes of style go into the page itself: one round trip less before its
 // first paint. The docs keep their stylesheets as files, cached from one page to the next.
-const sheet = /<link rel="stylesheet" crossorigin href="((?:\/cli)?\/assets\/[^"]+\.css)">/g;
+const sheet = /<link rel="stylesheet" crossorigin href="(\/assets\/[^"]+\.css)">/g;
 const styles = new Map();
 for (const [, href] of html.matchAll(sheet)) {
-  const rel = href.startsWith('/cli/') ? href.slice(5) : href.slice(1);
+  const rel = href.slice(1);
   styles.set(href, await readFile(`${dist}${rel}`, 'utf8'));
 }
 if (styles.size === 0) throw new Error('dist/index.html links no stylesheet to inline');
@@ -65,31 +65,28 @@ await writeFile(`${dist}sitemap.xml`, ssr.sitemap());
 // Any URL the site does not have: Pages serves 404.html with a 404 status, where it would
 // otherwise answer every unknown path with the landing and a 200.
 await writeFile(`${dist}404.html`, ssr.renderNotFound(template));
-// The installer at llx.sh/install, as main has it: `curl -fsSL https://llx.sh/install | sh`. Its
+// The installer at https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh, as main has it: `curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh`. Its
 // type is text, so a browser shows the script instead of downloading it (Cloudflare's _headers).
 await cp(`${repo}scripts/install.sh`, `${dist}install`);
 // The film's recording is text too: Pages compresses that type (923 KB to about 37), and sends one
 // it does not know as it is.
 // The build's assets are named by their content's hash, so a browser keeps them for good; the
-// fonts and the favicon keep their names, so they are kept a week. Everything else Pages
+// fonts keep their names, so they are kept a week. Everything else Pages
 // revalidates on each visit, its default.
 const headers = [
   '/install',
   '  Content-Type: text/plain; charset=utf-8',
-  '/demo-llx.cast',
+  '/demo-rig.cast',
   '  Content-Type: text/plain; charset=utf-8',
   '/assets/*',
   '  Cache-Control: public, max-age=31536000, immutable',
   '/fonts/*',
   '  Cache-Control: public, max-age=604800',
-  '/favicon.png',
-  '  Cache-Control: public, max-age=604800',
 ];
 await writeFile(`${dist}_headers`, `${headers.join('\n')}\n`);
 await writeFile(`${dist}llms-full.txt`, ssr.llmsFull());
 const llms = await readFile(`${dist}llms.txt`, 'utf8');
-const hub = 'Part of [Localix Lab](https://localix.ai) — full catalog: https://localix.ai/llms.txt';
-await writeFile(`${dist}llms.txt`, `${llms.trimEnd()}\n\n${ssr.llmsDocs().trimEnd()}\n\n${hub}\n`);
+await writeFile(`${dist}llms.txt`, `${llms.trimEnd()}\n\n${ssr.llmsDocs().trimEnd()}\n`);
 
 // Nothing of Google's may reach a page before a visitor's yes: its tag, its queue and its host are
 // named only in src/analytics/google-tag.ts, which adds them after one, and in no page's HTML.

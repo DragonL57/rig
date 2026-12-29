@@ -73,7 +73,7 @@ impl Background for Shells<'_, '_> {
             adopted.name.clone(),
             command.to_string(),
         );
-        let thread = std::thread::Builder::new().name("llx-background".into());
+        let thread = std::thread::Builder::new().name("rig-background".into());
         let waited = thread.spawn_scoped(self.scope, move || {
             let report = running.report(until, &|| stop.asked());
             let of = Of {

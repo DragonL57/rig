@@ -27,7 +27,7 @@ fn a_session_with_a_task_says_how_to_resume_it() {
     let app = lanes(&["s1"], &["s1"]);
     assert_eq!(
         plain(&app.farewell()),
-        ["Resume this session: llx resume s1"]
+        ["Resume this session: rig resume s1"]
     );
 }
 
@@ -64,9 +64,9 @@ fn each_session_says_its_own_total_when_it_is_known() {
         plain(&app.farewell()),
         [
             "Session usage: 900 in · 40 out",
-            "Resume this session: llx resume b",
+            "Resume this session: rig resume b",
             "Session usage: 24.1k in · 87% cached · 1.2k out · $0.042",
-            "Resume this session: llx resume a",
+            "Resume this session: rig resume a",
         ]
     );
 }
@@ -84,8 +84,8 @@ fn every_session_with_tasks_is_said_the_shown_one_first() {
     assert_eq!(
         plain(&app.farewell()),
         [
-            "Resume this session: llx resume c",
-            "Resume this session: llx resume a"
+            "Resume this session: rig resume c",
+            "Resume this session: rig resume a"
         ]
     );
 }

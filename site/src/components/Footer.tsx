@@ -1,32 +1,19 @@
 import { OPEN } from '../analytics/card';
 import { measurementId } from '../analytics';
-import { DOCS, ECOSYSTEM, GITHUB, MAKER, SITE, SUPPORT, onSite } from '../links';
-import { Coffee } from './icons';
+import { DOCS, ECOSYSTEM, GITHUB, onSite } from '../links';
 import './Footer.css';
 
-const clean = (url: string) => url.replace(/\/+$/, '');
-
-/** Under every page: product row and standard Localix Lab ecosystem strip. */
+/** Under every page: product row and related links. */
 export function Footer() {
-  const here = clean(SITE);
   return (
     <footer className="foot wrap">
       <div className="foot-row">
-        <span>
-          <a className="foot-maker" href={MAKER.href}>
-            {MAKER.label}
-          </a>
-          MIT-licensed
-        </span>
+        <span>MIT-licensed</span>
         <nav aria-label="Footer">
           <a href={onSite(DOCS)}>Docs</a>
           <a href={GITHUB}>GitHub</a>
           <a href={`${GITHUB}/blob/main/MODELS.md`}>Models</a>
           <a href={`${GITHUB}/blob/main/CHANGELOG.md`}>Changelog</a>
-          <a className="foot-support" href={SUPPORT.href}>
-            <Coffee />
-            {SUPPORT.label}
-          </a>
           {measurementId() && (
             <button type="button" className="foot-consent" {...{ [OPEN]: '' }}>
               Cookie settings
@@ -35,9 +22,9 @@ export function Footer() {
         </nav>
       </div>
       <div className="foot-eco">
-        <nav aria-label="Localix Lab">
+        <nav aria-label="Related links">
           {ECOSYSTEM.map((link) => (
-            <a key={link.href} href={link.href} aria-current={clean(link.href) === here ? 'page' : undefined}>
+            <a key={link.href} href={link.href}>
               {link.label}
             </a>
           ))}

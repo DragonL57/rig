@@ -2,7 +2,7 @@
 //! the app. Each participant (the main agent, each agent it started) keeps its own conversation
 //! and is fitted to its own model, so one strategy serves them all.
 //!
-//! [`Pipeline`] is the strategy llx uses (C10). Under `HIGH` of its ceiling, the size the person
+//! [`Pipeline`] is the strategy rig uses (C10). Under `HIGH` of its ceiling, the size the person
 //! chose, else the one that pays best (`best`), a conversation is left alone. Once it is there it is
 //! made less, by the [`Way`] the person chose:
 //! - trimmed: named `Stage`s take out what they own, least valuable first and the oldest of it
@@ -53,7 +53,7 @@ use stages::{Arguments, Asked, Outputs, Reasoning, Spoken, Steps, Theirs};
 /// The window assumed when the model's is not known: a server that says nothing of it may cut the
 /// conversation's start off without a word.
 pub const FALLBACK: u64 = 128_000;
-/// Tokens of the latest steps llx leaves alone, at most.
+/// Tokens of the latest steps rig leaves alone, at most.
 const TAIL: u64 = 16_384;
 /// Percent of the ceiling that opens the gate.
 const HIGH: u64 = 90;
@@ -278,14 +278,14 @@ pub struct Pipeline {
 }
 
 impl Default for Pipeline {
-    /// llx's with nothing kept, no reasoning let go and no shelf.
+    /// rig's with nothing kept, no reasoning let go and no shelf.
     fn default() -> Self {
         Self::shedding(Box::new(|_, _| false), Box::new(|_| false))
     }
 }
 
 impl Pipeline {
-    /// llx's: first the reasoning old turns carried back, as `shed` lets it go (the least
+    /// rig's: first the reasoning old turns carried back, as `shed` lets it go (the least
     /// valuable: a provider drops it itself once the person speaks again, and in a long task it
     /// grows with every turn), then old outputs but the newest of each call `keep` names, then
     /// old arguments; then old steps whole and the model's old words; what the person said last of

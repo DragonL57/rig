@@ -1,55 +1,53 @@
-# llx
+# rig
 
-> llx is a lightweight, high-performance coding agent for your terminal, editor and CI, built in
-> Rust with dedicated agent libraries (flowdown, flowschema, flowapi): one binary of 5 to 7 MB, ready to
-> type in 7.1 ms with 14 MB of memory at rest (0.16.0 on an Apple M5, 2026-12-26).
-> It does the independent parts of a job at the same time: three jobs on DeepSeek V4.1 Flash (74 calls to
-> an MCP server, nine bugs, six modules) took it 41 s in all, and seven other agents 92 to 189 s (2026-12-25, Freehand and jcode 2026-12-29).
-> `llx exec` runs one task and ends with the model's answer, and with `--schema` data matching
+> rig is a lightweight, high-performance coding agent for your terminal, editor and CI, built in
+> Rust with dedicated agent libraries (flowdown, flowschema, flowapi): one binary for the
+> terminal, ACP editors and CI. It does the independent parts of a job at the same time.
+> `rig exec` runs one task and ends with the model's answer, and with `--schema` data matching
 > your JSON Schema, with an exit code and `--json` events as a contract. The same binary is a
-> minimal agent at the terminal (`llx`, five tools: `bash`, `apply_patch`, `ask`, `agents`,
-> `jobs`; with MCP servers also `mcp`, programs that call theirs), and for other agents a helper on a compatible model (`llx exec`) and a quick choice
-> about stdin or each of many files (`llx decide`). It works with compatible models from the
+> minimal agent at the terminal (`rig`, five tools: `bash`, `apply_patch`, `ask`, `agents`,
+> `jobs`; with MCP servers also `mcp`, programs that call theirs), and for other agents a helper on a compatible model (`rig exec`) and a quick choice
+> about stdin or each of many files (`rig decide`). It works with compatible models from the
 > models.dev catalog or a local server and runs on macOS, Linux and, in beta, Windows.
 
 ## Install
 
-- `curl -fsSL https://llx.sh/install | sh` (macOS, Linux x86_64 and arm64, checked against `SHA256SUMS`; into `~/.local/bin`, or `LLX_INSTALL_DIR`). With Node 18 or later: `npx @localix-ai/llx` or `npm i -g @localix-ai/llx`, the same release's executable. Or build it: `cargo install --locked --git https://github.com/localixai/localix-cli localix-cli`.
-- Windows (beta, x86_64 and arm64): install Git for Windows, then unpack `llx.exe` from `localix-cli-x86_64-pc-windows-msvc.tar.gz` (or `aarch64`) of the latest release: https://localix.ai/cli/docs/install#windows.
-- Sign in with `/login` in a session (`llx`), or set the provider's key (for example `OPENROUTER_API_KEY`).
+- `curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh` (macOS, Linux x86_64 and arm64, checked against `SHA256SUMS`; into `~/.local/bin`, or `RIG_INSTALL_DIR`). With Node 18 or later: `npx @rig/rig` or `npm i -g @rig/rig`, the same release's executable. Or build it: `cargo install --locked --git https://github.com/DragonL57/rig rig-cli`.
+- Windows (beta, x86_64 and arm64): install Git for Windows, then unpack `rig.exe` from `rig-cli-x86_64-pc-windows-msvc.tar.gz` (or `aarch64`) of the latest release: https://github.com/DragonL57/rig/blob/main/docs/install.md#windows.
+- Sign in with `/login` in a session (`rig`), or set the provider's key (for example `OPENROUTER_API_KEY`).
 
 ## Use
 
-- `llx` opens a session at the terminal; `llx "<task>"` opens one that starts with that task.
-- `llx exec "<task>"` (or `llx -p "<task>"`) runs one task and exits: the answer alone on stdout.
-- A task ends when the model replies with no tool call; with `--schema`, llx asks once more for `data` matching it (two fixes at most).
-- `llx exec --json` prints one JSON event per line, ending with `run.completed` and its `status`.
-- `rg -l -0 -i 'retry|backoff' src | xargs -0 llx decide "Does this file send a failed request again?"` narrows candidate files with rg, then the decision model reads each match and keeps those that do the thing.
-- `llx decide "<question>"` asks `~typesafe/jev-latest` on OpenRouter one question about stdin and prints the option it picked (`--choices`; `--expect` exits 1 when another is picked). It needs an OpenRouter key.
-- What a task may do is its mode. By default its commands run in the system's sandbox with no network (on macOS writing only inside the workspace, never `.git`; on Linux commands only read while file changes go through patches; Windows has none, so each command is asked). What must reach further is asked at the terminal, and refused where there is none (CI, cron). `--mode plan` is read-only, `-y` allows everything, and `--allow 'bash(cargo test *)'` and `--deny 'bash(git push *)'` add rules: https://localix.ai/cli/docs/modes.
+- `rig` opens a session at the terminal; `rig "<task>"` opens one that starts with that task.
+- `rig exec "<task>"` (or `rig -p "<task>"`) runs one task and exits: the answer alone on stdout.
+- A task ends when the model replies with no tool call; with `--schema`, rig asks once more for `data` matching it (two fixes at most).
+- `rig exec --json` prints one JSON event per line, ending with `run.completed` and its `status`.
+- `rg -l -0 -i 'retry|backoff' src | xargs -0 rig decide "Does this file send a failed request again?"` narrows candidate files with rg, then the decision model reads each match and keeps those that do the thing.
+- `rig decide "<question>"` asks `~typesafe/jev-latest` on OpenRouter one question about stdin and prints the option it picked (`--choices`; `--expect` exits 1 when another is picked). It needs an OpenRouter key.
+- What a task may do is its mode. By default its commands run in the system's sandbox with no network (on macOS writing only inside the workspace, never `.git`; on Linux commands only read while file changes go through patches; Windows has none, so each command is asked). What must reach further is asked at the terminal, and refused where there is none (CI, cron). `--mode plan` is read-only, `-y` allows everything, and `--allow 'bash(cargo test *)'` and `--deny 'bash(git push *)'` add rules: https://github.com/DragonL57/rig/blob/main/docs/modes.md.
 - Exit codes: 0 done, 1 no data (`no_data`, `--schema` only) or, for `decide --expect`, another option picked, 2 out of turns, time or money (`exhausted`; `--max-turns`, `--timeout`, `--budget`), 3 environment or usage (`error`), 130 interrupted (Ctrl-C, SIGTERM or SIGHUP).
 
 ## In an editor
 
-- Set the editor's agent command to the absolute path to `llx` and its arguments to `["acp"]`. Sign in from the editor (ChatGPT, OpenRouter, or a terminal sign-in that runs `llx acp --login`) or with `llx` and `/login` beforehand.
-- `llx acp` speaks ACP v1 or v2 over stdio, including client-provided local stdio MCP tools under the session's usual command gate.
-- Each session reports `mode`, `model` and `thought_level` as config options the editor can change; the prompt box offers `/init`, `/diff`, `/status`, `/usage` and `/mode`; agents llx starts appear as child sessions.
-- Zed (custom external agent) and Localix Code for VS Code: https://localix.ai/cli/docs/editors.
+- Set the editor's agent command to the absolute path to `rig` and its arguments to `["acp"]`. Sign in from the editor (ChatGPT, OpenRouter, or a terminal sign-in that runs `rig acp --login`) or with `rig` and `/login` beforehand.
+- `rig acp` speaks ACP v1 or v2 over stdio, including client-provided local stdio MCP tools under the session's usual command gate.
+- Each session reports `mode`, `model` and `thought_level` as config options the editor can change; the prompt box offers `/init`, `/diff`, `/status`, `/usage` and `/mode`; agents rig starts appear as child sessions.
+- Zed and other ACP editors: https://github.com/DragonL57/rig/blob/main/docs/editors.md.
 
 ## In CI
 
-- `uses: localixai/localix-cli@v0` is a GitHub Action: it installs llx, runs `llx exec` once, and returns the answer, the exit code and the cost.
+- `uses: DragonL57/rig@v0` is a GitHub Action: it installs rig, runs `rig exec` once, and returns the answer, the exit code and the cost.
 - The agent works through the shell (`gh`, `git`, `jq` and the project's own tools), with no built-in prompt. The workflow owns the prompt and the posting.
 - The job that runs the model holds a read-only token; a second job, with write access and no model key, posts what it answered.
-- Guide: https://localix.ai/cli/docs/ci. Recipes: https://localix.ai/cli/docs/recipes. Ready-made workflows: https://localix.ai/cli/docs/examples.
+- Guide: https://github.com/DragonL57/rig/blob/main/docs/ci.md. Recipes: https://github.com/DragonL57/rig/blob/main/docs/recipes.md. Ready-made workflows: https://github.com/DragonL57/rig/tree/main/examples.
 
 ## From another agent
 
-- `llx exec` hands a task to a helper on a compatible `models.dev` or local model; `llx decide` answers a quick choice about stdin or files using `~typesafe/jev-latest` on OpenRouter.
-- In Claude Code, install the plugin after installing `llx`: `/plugin install llx --marketplace localixai/localix-cli` (or for other agents: `npx skills add localixai/localix-cli`). Only local diagnostic checks (`--help`, `doctor`, `decide --check`) run without asking; calls that send code to a model go through the agent's normal permission prompt.
-- Guide: https://localix.ai/cli/docs/agents.
+- `rig exec` hands a task to a helper on a compatible `models.dev` or local model; `rig decide` answers a quick choice about stdin or files using `~typesafe/jev-latest` on OpenRouter.
+- In Claude Code, install the plugin after installing `rig`: `/plugin install rig --marketplace DragonL57/rig` (or for other agents: `npx skills add DragonL57/rig`). Only local diagnostic checks (`--help`, `doctor`, `decide --check`) run without asking; calls that send code to a model go through the agent's normal permission prompt.
+- Guide: https://github.com/DragonL57/rig/tree/main/docs/agents.
 
 ## Links
 
-- Docs: https://localix.ai/cli/docs (each page is listed below; all of them in one file: https://localix.ai/cli/llms-full.txt)
-- Source: https://github.com/localixai/localix-cli
+- Docs: https://github.com/DragonL57/rig/tree/main/docs (each page is listed below; all of them in one file: /llms-full.txt)
+- Source: https://github.com/DragonL57/rig

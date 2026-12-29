@@ -1,4 +1,4 @@
-# llx: a lightweight, high-performance coding agent for your terminal, editor and CI: five tools (bash, apply_patch, ask, agents, jobs)
+# rig: a lightweight, high-performance coding agent for your terminal, editor and CI: five tools (bash, apply_patch, ask, agents, jobs)
 # on any model.
 #
 # Packages and apps, dependencies pointing inward only (ARCHITECTURE.md, rules L1-L10):
@@ -19,11 +19,11 @@
 #   packages/plugins        Agent Plugins: a plugin read and checked, its skills, MCP servers and
 #                           hooks, and what a hook's answer comes to
 #   packages/session        a history store: sessions as JSON Lines files
-#   apps/server             the composition root (its library is `llx`): sessions, lanes,
+#   apps/server             the composition root (its library is `rig`): sessions, lanes,
 #                           agents, jobs, modes, the command line, served through the
 #                           protocol
 #   apps/tui                the terminal interface: keys and drawing, and its client to the server
-#   apps/cli                the `llx` binary: the process, the terminal's wiring, and the
+#   apps/cli                the `rig` binary: the process, the terminal's wiring, and the
 #                           integration tests
 [workspace]
 resolver = "3"
@@ -41,7 +41,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.18.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"

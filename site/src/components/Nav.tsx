@@ -1,9 +1,8 @@
 import { GitHubIcon } from './GitHubIcon';
-import { DOCS, GITHUB, MAKER, onSite } from '../links';
+import { DOCS, GITHUB, onSite } from '../links';
 import './Nav.css';
 
-/** The bar over every page: `Localix / CLI` on the left so visitors can jump back to the lab hub
- *  from any page, and Docs + GitHub on the right. */
+/** The bar over every page: `Rig / CLI` on the left, and Docs + GitHub on the right. */
 export function Nav({ at = 'home' }: { at?: 'home' | 'docs' | 'elsewhere' }) {
   return (
     <>
@@ -12,13 +11,13 @@ export function Nav({ at = 'home' }: { at?: 'home' | 'docs' | 'elsewhere' }) {
       </a>
       <header className="nav wrap">
         <div className="nav-brand">
-          <a className="nav-parent" href={MAKER.href}>
-            Localix
+          <a className="nav-parent" href={GITHUB}>
+            Rig
           </a>
           <span className="nav-sep" aria-hidden="true">
             /
           </span>
-          <a className="wordmark" href={at === 'home' ? '#top' : onSite('/')} aria-label="Localix CLI home" aria-current={at === 'home' ? 'page' : undefined}>
+          <a className="wordmark" href={at === 'home' ? '#top' : onSite('/')} aria-label="Rig CLI home" aria-current={at === 'home' ? 'page' : undefined}>
             CLI
           </a>
         </div>
@@ -26,7 +25,7 @@ export function Nav({ at = 'home' }: { at?: 'home' | 'docs' | 'elsewhere' }) {
           <a className="nav-link" href={onSite(DOCS)} aria-current={at === 'docs' ? 'true' : undefined}>
             Docs
           </a>
-          <a className="gh" href={GITHUB} aria-label="llx on GitHub" title="GitHub">
+          <a className="gh" href={GITHUB} aria-label="rig on GitHub" title="GitHub">
             <GitHubIcon size={20} />
           </a>
         </nav>

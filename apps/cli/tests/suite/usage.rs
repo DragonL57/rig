@@ -47,10 +47,10 @@ fn an_unknown_flag_is_a_usage_error() {
 fn a_session_without_a_terminal_points_to_exec() {
     let home = Home::new();
     let cases: &[(&[&str], &str)] = &[
-        (&["fix the tests"], "llx exec"),
-        (&[], "llx exec"),
-        (&["--json", "x"], "llx exec"),
-        // `llx login` is a session whose first message is "login": it needs a terminal too.
+        (&["fix the tests"], "rig exec"),
+        (&[], "rig exec"),
+        (&["--json", "x"], "rig exec"),
+        // `rig login` is a session whose first message is "login": it needs a terminal too.
         (&["login", "status"], "needs a terminal"),
     ];
     for (args, said) in cases {
@@ -69,7 +69,7 @@ fn a_session_whose_interface_cannot_start_points_to_exec() {
     use std::process::Stdio;
     let home = Home::new();
     let (master, slave) = pty();
-    let mut command = home.llx(&["fix the tests"]);
+    let mut command = home.rig(&["fix the tests"]);
     command.current_dir(home.path());
     detach(&mut command);
     let child = command
@@ -84,7 +84,7 @@ fn a_session_whose_interface_cannot_start_points_to_exec() {
     let out = child.wait_with_output().unwrap();
     let stderr = text(&out.stderr);
     assert_eq!(out.status.code(), Some(3), "{stderr}");
-    assert!(stderr.contains("llx exec"), "{stderr}");
+    assert!(stderr.contains("rig exec"), "{stderr}");
 }
 
 /// A key or setting exported in the shell that runs the tests reaches no test: the binary sees
@@ -117,7 +117,7 @@ fn the_binary_sees_nothing_of_the_shell_that_runs_the_tests() {
     assert_eq!(passed, profile.as_deref(), "{seen}");
 }
 
-/// The terminal is llx's own, but the interface cannot draw (stdout's reader is gone): the
+/// The terminal is rig's own, but the interface cannot draw (stdout's reader is gone): the
 /// usage error leaves the terminal as it found it, not in raw mode.
 #[test]
 fn an_interface_that_cannot_draw_gives_the_terminal_back() {
@@ -127,7 +127,7 @@ fn an_interface_that_cannot_draw_gives_the_terminal_back() {
     let (master, slave) = pty();
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
-    let mut command = home.llx(&["fix the tests"]);
+    let mut command = home.rig(&["fix the tests"]);
     command.current_dir(home.path());
     own_terminal(&mut command);
     let out = output(
@@ -150,16 +150,16 @@ fn what_is_refused_points_to_the_command_that_would_do_it() {
     home.save_session("1700000000-ab12", &here, 1700000000);
     let cases: &[(&[&str], &str)] = &[
         // Only `exec` reads a prompt from stdin: it is the command to give one to.
-        (&["exec"], "no prompt: llx exec \"<task>\""),
+        (&["exec"], "no prompt: rig exec \"<task>\""),
         (
             &["exec", "resume", "--last"],
-            "no prompt: llx exec \"<task>\"",
+            "no prompt: rig exec \"<task>\"",
         ),
         // A resumed session goes on in one task with `exec resume`.
-        (&["resume", "--last", "go"], "llx exec resume"),
+        (&["resume", "--last", "go"], "rig exec resume"),
     ];
     for (args, said) in cases {
-        let mut command = home.llx(args);
+        let mut command = home.rig(args);
         let out = output(
             command
                 .current_dir(home.path())
@@ -183,7 +183,7 @@ fn an_option_that_answers_one_task_is_refused_by_the_editors_server() {
         &["--schema", "{}"],
     ];
     for options in cases {
-        let out = output(&mut home.llx(&[&["acp"], options].concat()));
+        let out = output(&mut home.rig(&[&["acp"], options].concat()));
         let stderr = text(&out.stderr);
         assert_eq!(out.status.code(), Some(3), "{options:?}: {stderr}");
         assert!(stderr.contains(options[0]), "{options:?}: {stderr}");
@@ -192,21 +192,21 @@ fn an_option_that_answers_one_task_is_refused_by_the_editors_server() {
 
 #[test]
 fn a_command_after_its_options_is_refused_with_the_right_order() {
-    // The bug: the command was read as the prompt's first word, so `llx -y exec "fix it"` opened
+    // The bug: the command was read as the prompt's first word, so `rig -y exec "fix it"` opened
     // a session in bypass mode that was told `exec fix it`.
     let home = Home::new();
     let cases: &[(&[&str], &str)] = &[
-        (&["-m", "x/y", "exec", "fix it"], "`llx exec …`"),
-        (&["-y", "e", "fix it"], "`llx e …`"),
-        (&["-y", "acp"], "`llx acp …`"),
-        (&["-C", "/tmp", "sessions"], "`llx sessions …`"),
-        (&["exec", "-y", "resume"], "`llx exec resume …`"),
+        (&["-m", "x/y", "exec", "fix it"], "`rig exec …`"),
+        (&["-y", "e", "fix it"], "`rig e …`"),
+        (&["-y", "acp"], "`rig acp …`"),
+        (&["-C", "/tmp", "sessions"], "`rig sessions …`"),
+        (&["exec", "-y", "resume"], "`rig exec resume …`"),
         (
             &["exec", "-y", "resume", "1700000000-ab12", "go on"],
-            "`llx exec resume …`",
+            "`rig exec resume …`",
         ),
-        (&["-y", "resume", "1700000000-ab12"], "`llx resume …`"),
-        (&["-C", "/tmp", "spend", "1700000000-ab12"], "`llx spend …`"),
+        (&["-y", "resume", "1700000000-ab12"], "`rig resume …`"),
+        (&["-C", "/tmp", "spend", "1700000000-ab12"], "`rig spend …`"),
     ];
     for (args, said) in cases {
         let out = home.run_with_key(args);

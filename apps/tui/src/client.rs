@@ -39,7 +39,7 @@ impl Client {
         let pending = Arc::new(Mutex::default());
         let theirs = Arc::clone(&pending);
         std::thread::Builder::new()
-            .name("llx-client".into())
+            .name("rig-client".into())
             .spawn(move || {
                 for frame in from_server {
                     match frame {
@@ -47,7 +47,7 @@ impl Client {
                             if let Done::Failed { why } = &done {
                                 deliver(ToClient::Event {
                                     session: None,
-                                    event: Event::Error(format!("llx: {why}")),
+                                    event: Event::Error(format!("rig: {why}")),
                                 });
                             }
                             let reply = lock(&theirs).waiting.remove(&id);

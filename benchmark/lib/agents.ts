@@ -8,8 +8,8 @@ import * as path from "node:path";
 import type { Request } from "./price";
 import { sh } from "./task";
 
-export type Kind = "llx" | "codex" | "claude";
-export const KINDS: Kind[] = ["llx", "codex", "claude"];
+export type Kind = "rig" | "codex" | "claude";
+export const KINDS: Kind[] = ["rig", "codex", "claude"];
 
 /** What a run asks of every agent. */
 export type Options = { provider: string; model: string; reasoning: string; timeout: number; plugin?: string | null };
@@ -28,7 +28,7 @@ export type Did = {
 };
 
 const REPO = path.join(import.meta.dir, "../..");
-const BUILT = path.join(REPO, "target/release/llx");
+const BUILT = path.join(REPO, "target/release/rig");
 
 /** The JSON lines of a log; a line cut off as its agent was killed is left out, not the run. */
 function lines(file: string) {
@@ -42,7 +42,7 @@ function lines(file: string) {
   });
 }
 
-/** The agent `spec` names: `[label=]kind[:path]` (`llx`, `codex`, `claude`, `base=llx:/tmp/old/llx`). */
+/** The agent `spec` names: `[label=]kind[:path]` (`rig`, `codex`, `claude`, `base=rig:/tmp/old/rig`). */
 export function agent(spec: string): Agent {
   const eq = spec.indexOf("="), rest = eq < 0 ? spec : spec.slice(eq + 1);
   const colon = rest.indexOf(":");
@@ -50,14 +50,14 @@ export function agent(spec: string): Agent {
   if (!KINDS.includes(kind)) throw new Error(`--agent ${spec}: the agent is one of ${KINDS.join(", ")}`);
   const label = eq < 0 ? kind : spec.slice(0, eq);
   const given = colon < 0 ? null : path.resolve(rest.slice(colon + 1));
-  const binary = given ?? (kind === "llx" ? BUILT : Bun.which(kind));
+  const binary = given ?? (kind === "rig" ? BUILT : Bun.which(kind));
   if (!binary) throw new Error(`${kind}: none on the PATH`);
   if (!fs.existsSync(binary)) throw new Error(`${kind}: no binary at ${binary}${given ? "" : " (cargo build --release?)"}`);
   const version = sh([binary, "--version"]).stdout.trim();
-  // An llx is known by its bytes, and one built from this repository by its commit too; Codex
+  // A rig is known by its bytes, and one built from this repository by its commit too; Codex
   // by its version alone.
   let commit: string | null = null, bytes: number | null = null, sha256: string | null = null;
-  if (kind === "llx") {
+  if (kind === "rig") {
     const data = fs.readFileSync(binary);
     [bytes, sha256] = [data.length, createHash("sha256").update(data).digest("hex").slice(0, 12)];
     if (fs.existsSync(BUILT) && fs.realpathSync(binary) === fs.realpathSync(BUILT)) {
@@ -78,23 +78,23 @@ function servers(plugin: string): string[] {
 
 /** How `a` is started on the task at `work`. */
 export function command(a: Agent, work: string, o: Options, prompt: string): string[] {
-  if (o.plugin && a.kind === "claude") throw new Error("claude: the task brings a plugin, which llx and Codex alone are given");
+  if (o.plugin && a.kind === "claude") throw new Error("claude: the task brings a plugin, which rig and Codex alone are given");
   switch (a.kind) {
-    case "llx":
+    case "rig":
       // Every effect allowed (-y), but a patch of the fixed files.
       return [a.path, "exec", "--provider", o.provider, "--model", o.model, "--reasoning", o.reasoning,
         "--json", "-y", "--deny", "apply_patch(test/**)", "--deny", "apply_patch(package.json)",
         "--deny", "apply_patch(tsconfig.json)", "--timeout", String(o.timeout), "-C", work,
         ...(o.plugin ? ["--plugin-dir", o.plugin] : []), prompt];
     case "codex":
-      // As llx's -y: no sandbox, no approvals; the person's config.toml left out (its model,
+      // As rig's -y: no sandbox, no approvals; the person's config.toml left out (its model,
       // plugins, notifications), the sign-in kept. Codex has no deny rule: the fixed files are
       // restored after it, and a change to them is noted as tampered.
       return [a.path, "exec", "--json", "--ignore-user-config", "-m", o.model,
         "-c", `model_reasoning_effort=${o.reasoning}`, ...(o.plugin ? servers(o.plugin) : []),
         "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "-C", work, prompt];
     case "claude":
-      // Claude Code as llx's -y: no permission asked; --bare leaves out the person's hooks,
+      // Claude Code as rig's -y: no permission asked; --bare leaves out the person's hooks,
       // plugins, memory and CLAUDE.md files, as Codex's --ignore-user-config does. It runs in the
       // task's directory (the spawn's cwd); like Codex, no deny rule, the fixed files restored.
       return [a.path, "-p", "--bare", "--output-format", "stream-json", "--verbose", "--model", o.model,
@@ -103,12 +103,12 @@ export function command(a: Agent, work: string, o: Options, prompt: string): str
 }
 
 /** What `a`'s process needs in its environment beside the runner's: Claude Code under --bare
- * reads its key from `ANTHROPIC_API_KEY` alone, so it is given llx's own Anthropic key, and both
+ * reads its key from `ANTHROPIC_API_KEY` alone, so it is given rig's own Anthropic key, and both
  * agents are billed alike. */
 export function environment(a: Agent): Record<string, string> {
   if (a.kind !== "claude" || process.env.ANTHROPIC_API_KEY) return {};
   const config = process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), ".config");
-  const file = path.join(config, "llx", "key-anthropic");
+  const file = path.join(config, "rig", "key-anthropic");
   return fs.existsSync(file) ? { ANTHROPIC_API_KEY: fs.readFileSync(file, "utf8").trim() } : {};
 }
 
@@ -116,7 +116,7 @@ export function environment(a: Agent): Record<string, string> {
  * model request's tokens; what to call it among the run's logs. */
 export function extraLogs(a: Agent, events: string): { name: string; from: string }[] {
   switch (a.kind) {
-    case "llx":
+    case "rig":
     case "claude":
       return [];
     case "codex": {
@@ -135,7 +135,7 @@ export function extraLogs(a: Agent, events: string): { name: string; from: strin
 export function did(kind: Kind, events: string, extra: Record<string, string>): Did {
   const ev = lines(events);
   switch (kind) {
-    case "llx": {
+    case "rig": {
       const turns = ev.filter((e) => e.type === "turn");
       const calls = ev.filter((e) => e.type === "tool.call");
       const results = ev.filter((e) => e.type === "tool.result");

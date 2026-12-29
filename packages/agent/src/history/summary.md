@@ -1,4 +1,4 @@
-A note from llx, not from the user. This conversation has come to the size it may hold, so all of it but the last steps is about to be taken out. Put the work aside, even where a question above waits for its answer or a step is half done: you come back to it right after this. Do not answer it now, and call no tool.
+A note from rig, not from the user. This conversation has come to the size it may hold, so all of it but the last steps is about to be taken out. Put the work aside, even where a question above waits for its answer or a step is half done: you come back to it right after this. Do not answer it now, and call no tool.
 
 Write the note that will stand in place of what goes. It is for yourself: you go on from it, with what the user said and the last steps beside it word for word. Reply with the note alone, in the language of the conversation, in at most {words} words.
 

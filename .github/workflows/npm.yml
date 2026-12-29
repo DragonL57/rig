@@ -1,5 +1,5 @@
-# The npm packages of a release (RELEASING.md, "npm"): `@localix-ai/llx`, a Node launcher, and
-# the four platform packages `@localix-ai/llx-<os>-<arch>` it takes as optional dependencies, each
+# The npm packages of a release (RELEASING.md, "npm"): `@rig/rig`, a Node launcher, and
+# the four platform packages `@rig/rig-<os>-<arch>` it takes as optional dependencies, each
 # holding the executable of the release's own archive. The archives come from the GitHub release
 # vX.Y.Z: `gh attestation verify` checks this repository's release workflow built each one,
 # scripts/npm-pack checks them against SHA256SUMS and packs, scripts/npm-smoke installs the
@@ -8,7 +8,7 @@
 # Called by release.yml after the GitHub release. Run by hand for a version released before this
 # workflow existed:
 #
-#   gh workflow run npm.yml --ref main -f version=0.9.0 -f publish=true
+#   gh workflow run npm.yml --ref main -f version=0.1.0 -f publish=true
 #
 # With `publish` false the packing and the smoke test run, the tarballs stay in the run's `npm`
 # artifact, nothing is published. Publishing is from main or the version's tag; a package npm has
@@ -79,11 +79,11 @@ jobs:
           set -- aarch64-apple-darwin x86_64-apple-darwin \
             aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu
           patterns="-p SHA256SUMS"
-          for target; do patterns="$patterns -p localix-cli-$target.tar.gz"; done
+          for target; do patterns="$patterns -p rig-cli-$target.tar.gz"; done
           # shellcheck disable=SC2086 # one -p per file
           gh release download "v$VERSION" -D release $patterns
           for target; do
-            gh attestation verify "release/localix-cli-$target.tar.gz" \
+            gh attestation verify "release/rig-cli-$target.tar.gz" \
               --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml"
           done
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -123,7 +123,7 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: scripts/npm-smoke "$VERSION" npm
 
-  # Platform packages first and the launcher last, so `@localix-ai/llx` never names a version of
+  # Platform packages first and the launcher last, so `@rig/rig` never names a version of
   # one that is not there yet. Provenance links each package to the run that published it, which
   # npm takes only from GitHub's own runners.
   publish:
@@ -163,6 +163,6 @@ jobs:
             fi
           }
           for system in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
-            publish "npm/localix-ai-llx-$system-$VERSION.tgz" "@localix-ai/llx-$system"
+            publish "npm/rig-$system-$VERSION.tgz" "@rig/rig-$system"
           done
-          publish "npm/localix-ai-llx-$VERSION.tgz" @localix-ai/llx
+          publish "npm/rig-$VERSION.tgz" @rig/rig

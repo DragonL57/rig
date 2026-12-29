@@ -1,7 +1,7 @@
-//! Where the model's programs run: a JavaScript engine in a process of its own, `llx` started as
-//! [`ENGINE`], with two pipes to the llx that started it and nothing else. The language it runs has no
+//! Where the model's programs run: a JavaScript engine in a process of its own, `rig` started as
+//! [`ENGINE`], with two pipes to the rig that started it and nothing else. The language it runs has no
 //! file, network or process in it, and the process is confined as a command that only reads is (B3):
-//! what a program does, it asks llx for, a line at a time (`prelude.js`), and llx does it, each call
+//! what a program does, it asks rig for, a line at a time (`prelude.js`), and rig does it, each call
 //! with its hooks and its gate (`program`). One engine runs a session's programs, each a function of its
 //! own that finds the variables the ones before it left.
 
@@ -15,7 +15,7 @@ use rquickjs::{
     qjs,
 };
 
-/// The argument that makes `llx` the engine.
+/// The argument that makes `rig` the engine.
 pub const ENGINE: &str = "--mcp-engine";
 
 const PRELUDE: &str = include_str!("engine/prelude.js");
@@ -53,7 +53,7 @@ fn serve<I: BufRead, O: Write>(
     computing: Duration,
 ) -> bool {
     std::thread::scope(|scope| {
-        let thread = std::thread::Builder::new().name("llx-mcp-engine".into());
+        let thread = std::thread::Builder::new().name("rig-mcp-engine".into());
         let thread = thread.stack_size(THREAD);
         let running = thread.spawn_scoped(scope, || run(input(), output(), computing).is_ok());
         running.is_ok_and(|running| running.join().unwrap_or(false))

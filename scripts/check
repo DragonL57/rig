@@ -100,7 +100,7 @@ fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-logs="$root/target/llx-check/logs"
+logs="$root/target/rig-check/logs"
 
 # The paths, then the plan. (All and only need no paths.)
 case "$mode/$from" in

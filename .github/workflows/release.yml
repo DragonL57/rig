@@ -83,22 +83,22 @@ jobs:
           - name: macos
             os: macos-15
             targets: aarch64-apple-darwin x86_64-apple-darwin
-            smoke: target/aarch64-apple-darwin/release/llx
+            smoke: target/aarch64-apple-darwin/release/rig
           # The oldest supported Ubuntu, for the oldest glibc the binary links against.
           - name: linux
             os: ubuntu-22.04
             targets: x86_64-unknown-linux-gnu
-            smoke: target/x86_64-unknown-linux-gnu/release/llx
+            smoke: target/x86_64-unknown-linux-gnu/release/rig
           # The same on arm64 (Graviton, Ampere, the ubuntu-*-arm runners), built natively.
           - name: linux-arm
             os: ubuntu-22.04-arm
             targets: aarch64-unknown-linux-gnu
-            smoke: target/aarch64-unknown-linux-gnu/release/llx
+            smoke: target/aarch64-unknown-linux-gnu/release/rig
           # x86_64 runner; aarch64 is cross-built with the same Visual Studio, and not run here.
           - name: windows
             os: windows-latest
             targets: x86_64-pc-windows-msvc aarch64-pc-windows-msvc
-            smoke: target/x86_64-pc-windows-msvc/release/llx.exe
+            smoke: target/x86_64-pc-windows-msvc/release/rig.exe
     runs-on: ${{ (matrix.name == 'macos') && vars.MAC_RUNNER || matrix.os }}
     timeout-minutes: 30
     steps:
@@ -120,21 +120,21 @@ jobs:
             # The archive, as a user unpacks it, runs in a plain distribution.
             unpacked="$RUNNER_TEMP/unpacked"
             mkdir "$unpacked"
-            tar -xzf "dist/localix-cli-${{ matrix.targets }}.tar.gz" -C "$unpacked" llx
-            docker run --rm --network none -v "$unpacked:/unpacked:ro" ubuntu:22.04 /unpacked/llx --version
+            tar -xzf "dist/rig-cli-${{ matrix.targets }}.tar.gz" -C "$unpacked" rig
+            docker run --rm --network none -v "$unpacked:/unpacked:ro" ubuntu:22.04 /unpacked/rig --version
           fi
           if [ "$RUNNER_OS" = Windows ]; then
             # The archive, as a user unpacks it, answers an editor.
             mkdir unpacked
-            tar -xzf dist/localix-cli-x86_64-pc-windows-msvc.tar.gz -C unpacked llx.exe
+            tar -xzf dist/rig-cli-x86_64-pc-windows-msvc.tar.gz -C unpacked rig.exe
             echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}' |
-              unpacked/llx.exe acp | grep '"agentInfo"'
+              unpacked/rig.exe acp | grep '"agentInfo"'
           fi
           if [ "$RUNNER_OS" = macOS ]; then
             # The universal download runs as it was packaged and holds both architectures.
-            tar -xzf dist/localix-cli-universal-apple-darwin.tar.gz -C "$RUNNER_TEMP" llx
-            "$RUNNER_TEMP/llx" --version
-            archs=$(lipo -archs "$RUNNER_TEMP/llx")
+            tar -xzf dist/rig-cli-universal-apple-darwin.tar.gz -C "$RUNNER_TEMP" rig
+            "$RUNNER_TEMP/rig" --version
+            archs=$(lipo -archs "$RUNNER_TEMP/rig")
             case "$archs" in *x86_64*arm64* | *arm64*x86_64*) ;; *)
               echo "::error::universal binary holds only: $archs"; exit 1 ;;
             esac
@@ -154,7 +154,7 @@ jobs:
     permissions:
       contents: write
       # A signed statement of which workflow and commit built each archive:
-      # `gh attestation verify localix-cli-<target>.tar.gz --repo localixai/localix-cli`.
+      # `gh attestation verify rig-cli-<target>.tar.gz --repo DragonL57/rig`.
       id-token: write
       attestations: write
     steps:
@@ -170,17 +170,17 @@ jobs:
         shell: bash
         run: |
           mkdir dist
-          cp artifacts/dist-*/localix-cli-* dist/
+          cp artifacts/dist-*/rig-cli-* dist/
           cat artifacts/dist-*/SHA256SUMS | sort -k 2 > dist/SHA256SUMS
           (cd dist && sha256sum --check --strict SHA256SUMS)
-          test "$(wc -l < dist/SHA256SUMS)" -eq "$(find dist -name 'localix-cli-*' | wc -l)"
+          test "$(wc -l < dist/SHA256SUMS)" -eq "$(find dist -name 'rig-cli-*' | wc -l)"
           # The installers of this version, for `releases/download/vX.Y.Z/install.sh`.
           cp scripts/install.sh dist/
           ls -l dist
       - name: Attest where the archives were built
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/localix-cli-*
+          subject-path: dist/rig-cli-*
       - name: Release notes
         run: sh scripts/release-notes.sh "${{ needs.check.outputs.version }}" > notes.md
       - name: Create the release
@@ -194,9 +194,9 @@ jobs:
           case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
           # shellcheck disable=SC2086 # prerelease is one flag or nothing
           gh release create "$GITHUB_REF_NAME" dist/* \
-            --verify-tag --title "llx $VERSION" --notes-file notes.md $prerelease
+            --verify-tag --title "rig $VERSION" --notes-file notes.md $prerelease
 
-  # The npm packages of the release, `npx @localix-ai/llx` (npm.yml), from the archives just
+  # The npm packages of the release, `npx @rig/rig` (npm.yml), from the archives just
   # published; a prerelease is not published to npm.
   npm:
     name: npm
@@ -253,9 +253,9 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION-$ARCH"
-          tar -xzf "artifacts/localix-cli-$TARGET.tar.gz" -C scripts/image llx
+          tar -xzf "artifacts/rig-cli-$TARGET.tar.gz" -C scripts/image rig
           docker build --platform "linux/$ARCH" -t "$image" scripts/image
-          docker run --rm --network none "$image" llx --version
+          docker run --rm --network none "$image" rig --version
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$image"
 
@@ -281,7 +281,7 @@ jobs:
           docker buildx imagetools create "${tags[@]}" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
           docker buildx imagetools inspect "$image:$VERSION"
 
-  # `uses: localixai/localix-cli@v0` follows the releases: once the release exists, the major tag (v0 for
+  # `uses: DragonL57/rig@v0` follows the releases: once the release exists, the major tag (v0 for
   # 0.x.y, v1 for 1.x.y) moves to the released commit. A prerelease leaves it where it is. Moving
   # a tag pushes nothing the `v*.*.*` trigger above matches (`v0` has no dots), so it releases
   # nothing again. The workflow's own token cannot point a tag at a commit whose .github/workflows

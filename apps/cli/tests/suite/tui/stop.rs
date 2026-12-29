@@ -23,7 +23,7 @@ fn esc_stops_the_task_running() {
 #[test]
 fn esc_stops_a_reply_the_model_is_writing_and_the_model_knows_what_it_had_said() {
     // The rest of the reply is never written: only the stop ends the task.
-    let never = std::env::temp_dir().join(format!("llx-never-{}", std::process::id()));
+    let never = std::env::temp_dir().join(format!("rig-never-{}", std::process::id()));
     let model = Model::start(vec![
         Reply::Held(
             "I will change a.rs first.\n\n".into(),

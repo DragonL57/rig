@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// A model one provider serves, resolved: the lab's facts with the host's own over them. Only
-/// what llx reads is kept.
+/// what rig reads is kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Model {
     pub name: String,
@@ -140,12 +140,12 @@ impl Model {
         input.into_iter().any(|taken| taken.starts_with(kind))
     }
 
-    /// A decision model (typed answers, no text), as `llx decide` uses.
+    /// A decision model (typed answers, no text), as `rig decide` uses.
     pub(crate) fn decides(&self) -> bool {
         self.kind.as_deref() == Some("decision") && self.status.as_deref() != Some("deprecated")
     }
 
-    /// What llx can work with: a chat model that calls tools, writes text, is not deprecated.
+    /// What rig can work with: a chat model that calls tools, writes text, is not deprecated.
     pub(crate) fn usable(&self) -> bool {
         self.kind.as_deref().unwrap_or("chat") == "chat"
             && self

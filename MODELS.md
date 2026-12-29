@@ -1,6 +1,6 @@
 # MODELS.md
 
-How llx knows models: a Rust port of [models.dev](https://github.com/anomalyco/models.dev)
+How rig knows models: a Rust port of [models.dev](https://github.com/anomalyco/models.dev)
 (branch `dev`), studied from a clone of the repository (commit `b2ac700`, 2026-10). This is the
 reference for `packages/providers/models`; ARCHITECTURE.md A4 makes it the one source of
 model facts.
@@ -25,7 +25,7 @@ definition is only for a lab serving its own model or a model unique to the host
 3. Drop each dotted path in `base_model_omit` (e.g. `limit.input`).
 4. `modalities` are the provider file's when it has them, else the lab's.
 5. `id` is the provider file's path, `type` defaults to `chat`. (models.dev also sets `canonical_id`
-   to the `base_model`; llx keeps no such field, nor a provider's `doc`.)
+   to the `base_model`; rig keeps no such field, nor a provider's `doc`.)
 
 **`provider.toml`**: `name`, `npm` (the AI SDK package: it decides the protocol), `env` (the key
 variables), `api` (the base address; required for `@ai-sdk/openai-compatible`), `doc`,
@@ -61,7 +61,7 @@ as `true`/`false` (an unset flag is `false`).
 
 **Cost**: USD per million tokens. `[cost.text.input]` `price`, `cache = { read, write }`;
 `[cost.text.output]` `price`; `[[...overrides]]` by `when = { context = { gt = 272_000 } }` (the
-long-context price band; the reason llx's default request ceiling is 272k);
+long-context price band; the reason rig's default request ceiling is 272k);
 `[[cost.multipliers]]` by service tier.
 
 **Status**: `alpha`, `beta`, `deprecated`. **Type**: `chat` (default), `image`, `video`,
@@ -76,14 +76,14 @@ long-context price band; the reason llx's default request ceiling is 272k);
   `cache`, `system_updates`, `effort_updates`, `tools.updates`), `limit`, the structured `cost`, and
   `api` with every protocol's `base_url` (9.8 MB, ETag). Marked experimental.
 
-## llx's port: `packages/providers/models`
+## rig's port: `packages/providers/models`
 
 - **Data:** `data/` holds models.dev's own files, verbatim and with their source comments, for the
-  providers llx lists first (`popular.txt`) and the lab files they name: `data/providers/<id>/provider.toml`,
+  providers rig lists first (`popular.txt`) and the lab files they name: `data/providers/<id>/provider.toml`,
   `data/providers/<id>/models/...`, `data/models/<lab>/...`. `scripts/models_sync.py <clone>`
   copies them from a models.dev clone (`git clone -b dev`), keeping per provider the newest models
-  llx can work with, the app's default where still usable, and every decision model it serves
-  (`llx decide` takes one); nothing in
+  rig can work with, the app's default where still usable, and every decision model it serves
+  (`rig decide` takes one); nothing in
   `data/` is edited by hand.
 - **Build:** `build.rs` resolves the files as models.dev does (the rules above, in Rust) into one
   document in the shape of the v2 API, cut by the catalog's types (`types.rs`) as a fetched
@@ -94,9 +94,9 @@ long-context price band; the reason llx's default request ceiling is 272k);
   hour with its ETag, keeps it cut down in `<config>/catalog.json` (the ETag in `catalog.etag`), a
   provider at a time (one that does not read is left out, never the rest), and lays it over the
   built-in data: a running process reads it again within a
-  minute of a refresh writing a newer one. Nothing waits on the network; `LLX_MODELS_REFRESH=0`
+  minute of a refresh writing a newer one. Nothing waits on the network; `RIG_MODELS_REFRESH=0`
   turns the refresh off.
-- **What llx reads:** a model is usable when its `type` is `chat`, `tools.supported`, `text` is
+- **What rig reads:** a model is usable when its `type` is `chat`, `tools.supported`, `text` is
   among its outputs and it is not `deprecated`. It is called over a protocol only at a fixed
   address (an `http(s)://` `base_url` with no `${…}`). A provider's models are listed newest first
   by `release_date`. Its window is `limit.input`, else `limit.context`; its output limit is
@@ -109,7 +109,7 @@ long-context price band; the reason llx's default request ceiling is 272k);
   `responses`, the ChatGPT backend with a sign-in and the API with a key (its chat completions
   refuse function tools with a level for the newest models, and keep no reasoning between
   turns), which also offers the models served over it alone. A `decision` model that is not `deprecated` is kept for
-  `llx decide`: the app's default one (`DECISION_DEFAULT`) must be among them.
+  `rig decide`: the app's default one (`DECISION_DEFAULT`) must be among them.
 - **Free-text tools:** whether a model takes a tool of free text held to a Lark grammar (how
   `apply_patch` is offered over the Responses API) is the API's `capabilities.tools.freeform`,
   else the model's own `capabilities.tools.freeform`. models.dev's v2 API does not publish it, so
@@ -134,4 +134,4 @@ long-context price band; the reason llx's default request ceiling is 272k);
 
 `cargo test -p models` checks the resolution on small fixtures. With a fetched v2 API,
 `MODELS_DEV_V2=api.json cargo test -p models -- --ignored` compares every built-in model with
-models.dev's own resolution of it, field by field, and fails on any difference in what llx reads.
+models.dev's own resolution of it, field by field, and fails on any difference in what rig reads.

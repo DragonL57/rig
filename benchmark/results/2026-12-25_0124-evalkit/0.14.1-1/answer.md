@@ -1,1 +1,0 @@
-Implemented all four modules in `src/`, but `bun test` does **not** pass yet. The latest run still reports failures in `expr.ts` and `diff.ts`; the query suite also had failures in the earlier full run. I can’t claim the requested acceptance condition is met.

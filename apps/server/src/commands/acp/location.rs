@@ -42,7 +42,7 @@ impl Location {
             .filter_map(|path| dunce::canonicalize(path).ok())
             .any(|path| workspace.root().starts_with(path))
         {
-            return Err(Error::params("cwd is in llx's private storage"));
+            return Err(Error::params("cwd is in rig's private storage"));
         }
         let servers =
             tools::mcp::parse(self.mcp_servers, version == Version::V2).map_err(Error::params)?;

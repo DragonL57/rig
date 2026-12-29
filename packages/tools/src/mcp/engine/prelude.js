@@ -1,7 +1,7 @@
 // The engine's own side: what a program finds around it (its servers, `print`, `sh`, `types`, the
-// variables the programs before it left) and what becomes of it. All it asks for goes to llx as a line
+// variables the programs before it left) and what becomes of it. All it asks for goes to rig as a line
 // and comes back as one; nothing here reaches anything else. It is in a world of its own, so nothing a
-// program does to the `JSON` or the `Promise` of the programs' `world` changes how llx is spoken to.
+// program does to the `JSON` or the `Promise` of the programs' `world` changes how rig is spoken to.
 (world) => {
   const said = [], waiting = new Map(), unheard = new Map();
   // The words of a program that are never a variable of its own.

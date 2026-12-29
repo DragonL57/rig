@@ -133,7 +133,7 @@ enum Ran {
 
 /// Read `stream` line by line on a thread of its own into `sent`, what is not UTF-8 replaced.
 fn pump(stream: impl Read + Send + 'static, sent: mpsc::SyncSender<String>) {
-    let reader = std::thread::Builder::new().name("llx-monitor".into());
+    let reader = std::thread::Builder::new().name("rig-monitor".into());
     let started = reader.spawn(move || {
         for line in BufReader::new(stream).split(b'\n').map_while(Result::ok) {
             let line = line.strip_suffix(b"\r").unwrap_or(&line);

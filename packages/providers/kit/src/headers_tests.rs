@@ -6,7 +6,7 @@ fn opencode_go_requests_carry_a_stable_session_header_and_other_hosts_do_not() {
     let first = with(ureq::post(go), go, &[("Authorization", "Bearer k")]);
     let headers = first.headers_ref().unwrap();
     let session = headers.get("x-opencode-session").unwrap();
-    assert!(session.to_str().unwrap().starts_with("llx-"));
+    assert!(session.to_str().unwrap().starts_with("rig-"));
     assert_eq!(headers["Authorization"], "Bearer k");
     assert_eq!(headers.get_all("x-opencode-session").iter().count(), 1);
 

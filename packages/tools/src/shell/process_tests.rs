@@ -279,7 +279,7 @@ fn commands_started_at_once_never_hold_each_other_s_pipes() {
                 0 => LEAVES,
                 _ => ":",
             };
-            let named = thread::Builder::new().name("llx-test-start".into());
+            let named = thread::Builder::new().name("rig-test-start".into());
             named.spawn_scoped(scope, move || begin(command)).unwrap();
         }
     });
@@ -348,11 +348,11 @@ fn the_config_the_persons_environment_gives_git_is_kept() {
         let vars = [
             ("PATH", std::env::var("PATH").unwrap()),
             ("GIT_CONFIG_COUNT", count.to_string()),
-            ("GIT_CONFIG_KEY_0", "llx.test".to_string()),
+            ("GIT_CONFIG_KEY_0", "rig.test".to_string()),
             ("GIT_CONFIG_VALUE_0", "kept".to_string()),
         ];
         let vars = vars.map(|(name, value)| (name.to_string(), value));
-        let command = "git config llx.test; git config safe.bareRepository";
+        let command = "git config rig.test; git config safe.bareRepository";
         let finished = run(&Job {
             workspace: &Workspace::new(dir.path()).unwrap().with_env(vars.to_vec()),
             ..job(command, dir.path(), LONG)

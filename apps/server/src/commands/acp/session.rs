@@ -1,4 +1,4 @@
-//! An ACP session owns one llx lane, its retained transcript and the prompts waiting for idle.
+//! An ACP session owns one rig lane, its retained transcript and the prompts waiting for idle.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;

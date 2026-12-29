@@ -866,7 +866,7 @@ fn core_7_2_1_a_streamable_http_server_is_reached_with_its_fixed_headers() {
             Some("${PLUGIN_ROOT}"),
             "{request:?}"
         );
-        // llx's own Accept, never the plugin's: a message's names both answers MCP allows.
+        // rig's own Accept, never the plugin's: a message's names both answers MCP allows.
         let accept = header(request, "accept").unwrap_or_default();
         assert_ne!(accept, "text/plain", "{request:?}");
         if request.0 == "POST" {
@@ -908,7 +908,7 @@ fn core_7_2_1_a_remote_address_or_header_out_of_bounds_makes_the_entry_invalid()
     assert!(control.started());
     let told = stderr(&out);
     for (key, _) in &invalid {
-        // Skipped as invalid, for what is wrong with it: not as a transport llx does not speak.
+        // Skipped as invalid, for what is wrong with it: not as a transport rig does not speak.
         let line = (told.lines())
             .find(|line| line.contains(&format!("the server {key} is skipped")))
             .unwrap_or_else(|| panic!("{key} not reported: {told}"));

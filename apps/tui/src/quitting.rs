@@ -1,6 +1,6 @@
 //! Quitting while work runs: Ctrl-C twice, Ctrl-D and `/exit` ask first when something runs (a
 //! session's task, a monitor, a schedule), naming each as the server says it. "Exit and
-//! stop tasks" stops every session and ends llx; "Stay" (or Esc) closes the question.
+//! stop tasks" stops every session and ends rig; "Stay" (or Esc) closes the question.
 //!
 //! ```text
 //! Background work is running

@@ -4,7 +4,7 @@ use super::*;
 
 /// A settings file of its own for a test, holding `text`.
 fn file(name: &str, text: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("llx-settings-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rig-settings-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("settings.json");
     std::fs::write(&path, text).unwrap();

@@ -47,7 +47,7 @@ pub(crate) fn root(options: &RunOptions) -> Result<Workspace, Failure> {
     workspace(root).map_err(|why| Failure::Usage(format!("-C {}: {why}", root.display())))
 }
 
-/// The workspace at `dir`, with what is llx's own ([`private`]) off limits to the tools.
+/// The workspace at `dir`, with what is rig's own ([`private`]) off limits to the tools.
 pub(crate) fn workspace(dir: &Path) -> Result<Workspace, String> {
     let workspace = Workspace::new(dir).map_err(|error| error.to_string())?;
     if !workspace.root().is_dir() {
@@ -56,7 +56,7 @@ pub(crate) fn workspace(dir: &Path) -> Result<Workspace, String> {
     Ok(workspace.denying(private()))
 }
 
-/// Where llx keeps its config (keys, tokens) and its sessions: a prompt injection must not reach
+/// Where rig keeps its config (keys, tokens) and its sessions: a prompt injection must not reach
 /// them, through a tool or through a repository's instructions.
 pub(crate) fn private() -> Vec<PathBuf> {
     let config = provider_kit::store::dir(crate::app::APP).into_iter();
@@ -114,11 +114,11 @@ enum Work {
 
 /// What a session needs that `exec` does not, as a usage error.
 const SESSION_TERMINAL: &str = "a session needs a terminal on stdin: run one task with \
-`llx exec \"<task>\"` (or -p), or one more in a saved session with `llx exec resume`";
+`rig exec \"<task>\"` (or -p), or one more in a saved session with `rig exec resume`";
 const NO_INTERFACE: &str = "a session's interface cannot start at this terminal";
-const RUN_EXEC: &str = "run one task with `llx exec \"<task>\"` (or -p)";
+const RUN_EXEC: &str = "run one task with `rig exec \"<task>\"` (or -p)";
 const ONE_TASK: &str =
-    "--json, --schema, -o and --atif answer one task: run it with `llx exec` (or -p)";
+    "--json, --schema, -o and --atif answer one task: run it with `rig exec` (or -p)";
 
 /// The work `kind` asks of `prompt`; stdin is read only for one task (a session's is the
 /// terminal its interface reads).
@@ -129,7 +129,7 @@ fn work(prompt: Option<&str>, kind: Kind) -> Result<Work, Failure> {
     }
 }
 
-const LOGIN_TERMINAL: &str = "llx acp --login signs in at a terminal: run it in one, or let the \
+const LOGIN_TERMINAL: &str = "rig acp --login signs in at a terminal: run it in one, or let the \
 editor run it (its terminal sign-in), or set the provider's key in the environment";
 
 /// Whether a session can run: at a terminal, with no option that answers one task.
@@ -204,7 +204,7 @@ pub(crate) fn run(
     if session.workspace.is_empty() {
         session.workspace = workspace.root().display().to_string();
     }
-    // Before the terminal is taken: a session another llx has open is not opened here (K8).
+    // Before the terminal is taken: a session another rig has open is not opened here (K8).
     let record = history
         .hold(&session)
         .map_err(|why| Failure::Environment(why.to_string()))?;
@@ -301,7 +301,7 @@ impl Ready {
     }
 }
 
-/// How `llx acp --login` ends: 0 when the choice it leaves (the one saved, else the options')
+/// How `rig acp --login` ends: 0 when the choice it leaves (the one saved, else the options')
 /// is signed in to, so the client can retry; 3 when it is not (cancelled, or failed).
 fn signed_in(shared: &Shared) -> i32 {
     let env = shared.workspace.env();

@@ -1,6 +1,6 @@
 //! A terminal's screen as a picture: the `vt100` screen of a flow (`term`) written as an SVG on
 //! the lab's dark terminal, its colours, bold, dim and marked cells as a terminal draws them, and
-//! the folder's pictures listed on one page. The gallery (`suite::gallery`) draws llx's screens
+//! the folder's pictures listed on one page. The gallery (`suite::gallery`) draws rig's screens
 //! with it; nothing is captured from a person's terminal.
 
 use std::fmt::Write as _;
@@ -183,13 +183,13 @@ pub(crate) fn svg(screen: &vt100::Screen) -> String {
     out
 }
 
-/// Where the gallery's pictures go: `target/llx-gallery`, or `LLX_GALLERY`.
+/// Where the gallery's pictures go: `target/rig-gallery`, or `RIG_GALLERY`.
 pub(crate) fn folder() -> PathBuf {
-    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/llx-gallery");
-    std::env::var_os("LLX_GALLERY").map_or(own, PathBuf::from)
+    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/rig-gallery");
+    std::env::var_os("RIG_GALLERY").map_or(own, PathBuf::from)
 }
 
-const PAGE: &str = "<!doctype html><meta charset=\"utf-8\"><title>llx screens</title>\
+const PAGE: &str = "<!doctype html><meta charset=\"utf-8\"><title>rig screens</title>\
     <style>body{background:#000;color:#c9c9c5;font:13px Menlo,monospace;margin:24px}\
     h2{margin:32px 0 8px;font-size:15px;color:#f4f4f2}a{color:inherit}\
     .row{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}\

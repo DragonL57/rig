@@ -2,7 +2,7 @@
 //! `scripts/checks/mcp.sh`): the session's servers as the calls of a program reach them, with the
 //! one the suite starts. The suite passes that server's URL as the last argument and names
 //! its scenario in `MCP_CONFORMANCE_SCENARIO`. What this client does comes from the scenario, as
-//! the suite's own reference client does; nothing in llx's MCP client knows of the suite.
+//! the suite's own reference client does; nothing in rig's MCP client knows of the suite.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -41,7 +41,7 @@ fn run() -> Result<(), String> {
     let hidden = Vec::new;
     let stopped = || false;
     // The network as the app reaches it: the provider kit's client, through the web port.
-    let web: Arc<dyn Web> = Arc::new(llx::web::Mcp::new());
+    let web: Arc<dyn Web> = Arc::new(rig::web::Mcp::new());
     let servers = Servers {
         pool: &pool,
         workspace: &workspace,
@@ -51,7 +51,7 @@ fn run() -> Result<(), String> {
         stopped: &stopped,
     };
     match scenario.as_str() {
-        // The handshake alone: the server offers no tools, so llx asks it for none, and says so.
+        // The handshake alone: the server offers no tools, so rig asks it for none, and says so.
         "initialize" => match listed(&servers) {
             Err(why) if why.contains("does not expose tools") => Ok(()),
             Err(why) => Err(format!("not connected: {why}")),

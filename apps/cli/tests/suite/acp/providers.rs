@@ -1,5 +1,5 @@
-//! What a client learns of and sets about how llx reaches its models, on ACP v2's draft methods:
-//! `auth/status` (whether a session can start, and the accounts llx holds, no secret in them),
+//! What a client learns of and sets about how rig reaches its models, on ACP v2's draft methods:
+//! `auth/status` (whether a session can start, and the accounts rig holds, no secret in them),
 //! `auth/status_update` when that changes, and `providers/list`, `providers/set` and
 //! `providers/disable` (where a provider's requests go, with what headers, for this process).
 
@@ -13,7 +13,7 @@ use crate::common::model::{Model, Reply};
 const ROUTED_KEY: &str = "sk-routed-by-the-client";
 
 fn v2(home: &Home, key: Option<&str>) -> Client {
-    let mut command = home.llx(&["acp"]);
+    let mut command = home.rig(&["acp"]);
     if let Some(key) = key {
         command.env("OPENROUTER_API_KEY", key);
     }
@@ -82,7 +82,7 @@ fn auth_status_says_whether_a_session_can_start_and_names_each_account_without_i
 fn providers_list_says_each_providers_protocol_and_where_its_requests_go() {
     let home = Home::new();
     // OpenRouter's own address: no stand-in for it in the environment (nothing is called).
-    let mut command = home.llx(&["acp"]);
+    let mut command = home.rig(&["acp"]);
     command.env_remove("OPENROUTER_BASE_URL");
     let mut agent = Client::spawn(command);
     agent.initialize(2);
@@ -162,7 +162,7 @@ fn a_provider_set_by_the_client_takes_the_sessions_requests_with_its_headers_unt
 }
 
 #[test]
-fn a_provider_set_that_llx_cannot_route_is_refused() {
+fn a_provider_set_that_rig_cannot_route_is_refused() {
     let home = Home::new();
     let mut agent = v2(&home, None);
     let cases = [

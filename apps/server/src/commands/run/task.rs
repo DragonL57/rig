@@ -184,7 +184,7 @@ impl Rig<'_> {
         for path in std::mem::take(&mut self.attached) {
             match attach::read(&path) {
                 Ok(picture) => out.push((picture.name, picture.image)),
-                Err(why) => self.output.note(&format!("llx: not attached: {why}\n")),
+                Err(why) => self.output.note(&format!("rig: not attached: {why}\n")),
             }
         }
         out
@@ -227,7 +227,7 @@ impl Rig<'_> {
         };
         if let Err(error) = self.meta.turn(&mut self.session, turn) {
             self.output
-                .note(&format!("llx: the session was not saved: {error}\n"));
+                .note(&format!("rig: the session was not saved: {error}\n"));
         }
     }
 }

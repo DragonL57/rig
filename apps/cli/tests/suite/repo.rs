@@ -1,7 +1,7 @@
 //! The repository itself, as ARCHITECTURE.md binds it: its layers (`architecture`), what a
 //! crate looks like inside (`structure`), the core that names no effect (`core`), the code rules
 //! (`code`) and the size budget (`budget`); its own
-//! scripts, run as a contributor runs them (`scripts`); and the skill's reference, the help llx
+//! scripts, run as a contributor runs them (`scripts`); and the skill's reference, the help rig
 //! prints (`skill`).
 
 use std::path::{Path, PathBuf};

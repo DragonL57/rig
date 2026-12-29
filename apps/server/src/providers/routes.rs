@@ -65,7 +65,7 @@ impl Provider {
         lock(&ROUTES).insert(self.0.clone(), routing);
     }
 
-    /// The wires llx calls this provider over: Messages for the hosts it is built for, OpenAI's
+    /// The wires rig calls this provider over: Messages for the hosts it is built for, OpenAI's
     /// for every other.
     pub(crate) fn supported(&self) -> Api {
         match MESSAGES_HOSTS.contains(&self.0.as_str()) {
@@ -75,7 +75,7 @@ impl Provider {
     }
 
     /// Where its requests go now, and over what: a client's route, else the provider's own
-    /// address; `None` when a client turned it off, or it has no address llx knows.
+    /// address; `None` when a client turned it off, or it has no address rig knows.
     pub(crate) fn current(&self) -> Option<(Api, String)> {
         match self.routing() {
             Some(Routing::Off) => return None,
@@ -97,7 +97,7 @@ impl Provider {
         Some((self.supported(), address))
     }
 
-    /// The chat model for `selection` over `route`: the key llx holds for the provider, if any,
+    /// The chat model for `selection` over `route`: the key rig holds for the provider, if any,
     /// under the route's headers, which replace it where they name it.
     pub(super) fn routed(&self, route: &Route, selection: Selection, vars: Vars) -> Box<dyn Chat> {
         let key = self.key_in(vars).map(|(key, _)| key).unwrap_or_default();

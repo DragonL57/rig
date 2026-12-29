@@ -1,8 +1,7 @@
 [package]
-name = "localix-cli"
+name = "rig-cli"
 description = "A lightweight, high-performance coding agent for your terminal, editor and CI"
-homepage = "https://cli.localix.ai"
-repository = "https://github.com/localixai/localix-cli"
+repository = "https://github.com/DragonL57/rig"
 keywords = ["agent", "agent-runtime", "coding-agent", "cli", "llm"]
 categories = ["command-line-utilities", "development-tools"]
 version.workspace = true
@@ -11,16 +10,16 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
-# `cargo binstall --git https://github.com/localixai/localix-cli localix-cli` takes the release's archive for its
-# target (scripts/dist.sh: localix-cli-<target>.tar.gz, llx at its top).
+# `cargo binstall --git https://github.com/DragonL57/rig rig-cli` takes the release's archive for its
+# target (scripts/dist.sh: rig-cli-<target>.tar.gz, rig at its top).
 [package.metadata.binstall]
-pkg-url = "{ repo }/releases/download/v{ version }/localix-cli-{ target }.tar.gz"
+pkg-url = "{ repo }/releases/download/v{ version }/rig-cli-{ target }.tar.gz"
 pkg-fmt = "tgz"
 bin-dir = "{ bin }{ binary-ext }"
 
-# Documented as the server's library, `llx`, whose name it shares (cargo#6313).
+# Documented as the server's library, `rig`, whose name it shares (cargo#6313).
 [[bin]]
-name = "llx"
+name = "rig"
 path = "src/main.rs"
 doc = false
 
@@ -36,7 +35,7 @@ protocol.workspace = true
 libc.workspace = true
 
 # The server and the interface again, with what the binary's tests drive them with
-# (`llx::test_support`, `tui::testing`), and what the integration tests read the binary with.
+# (`rig::test_support`, `tui::testing`), and what the integration tests read the binary with.
 [dev-dependencies]
 server = { workspace = true, features = ["testing"] }
 tui = { workspace = true, features = ["testing"] }

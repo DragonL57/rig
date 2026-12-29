@@ -1,4 +1,4 @@
-//! A session's prompt, in the interface: `llx` at a terminal, its first message (when one was
+//! A session's prompt, in the interface: `rig` at a terminal, its first message (when one was
 //! given) read as any entry is. Each entry is the next task, in the same conversation, workspace
 //! and session, or one of the slash commands (`entry.rs`); `/exit` ends the session. The time
 //! limit is per task, so waiting for the person to type never times out.
@@ -34,7 +34,7 @@ pub(crate) fn run(rig: &mut Rig, ui: &Ui, first: Option<&str>) -> i32 {
     {
         return exit::OK;
     }
-    // `llx acp --login`: the sign-in alone, then back to the client that asked for it.
+    // `rig acp --login`: the sign-in alone, then back to the client that asked for it.
     if rig.shared.options.once {
         return exit::OK;
     }

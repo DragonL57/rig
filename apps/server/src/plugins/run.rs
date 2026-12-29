@@ -50,7 +50,7 @@ pub(super) fn all(
         // Every handler starts before any is waited for.
         let mut started = Vec::with_capacity(handlers.len());
         for (plugin, handler) in &handlers {
-            let thread = std::thread::Builder::new().name("llx-hook".into());
+            let thread = std::thread::Builder::new().name("rig-hook".into());
             let bytes = &bytes;
             started.push(thread.spawn_scoped(scope, move || {
                 one((plugin, handler), event, bytes, with, stop)

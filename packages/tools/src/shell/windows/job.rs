@@ -1,5 +1,5 @@
 //! A job object: every process started in it, however deep, belongs to it, and it ends them all at
-//! once, or when its last handle closes, so nothing a command started outlives an llx that was
+//! once, or when its last handle closes, so nothing a command started outlives a rig that was
 //! itself killed. A process is put in its job while suspended, then let run ([`resume`]).
 
 use std::io;

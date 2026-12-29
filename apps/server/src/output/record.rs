@@ -1,4 +1,4 @@
-//! `LLX_RECORD`: a session's run kept whole, for reading it again later (how the history was
+//! `RIG_RECORD`: a session's run kept whole, for reading it again later (how the history was
 //! fitted, what an elision cost). Off unless the variable names a directory; then each event is a
 //! JSON line of `<dir>/<session>.jsonl` as it happens: a task's goal, each call and its whole
 //! output as the model read it (before any elision changed it), the model's words, each model
@@ -13,9 +13,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-/// Where records go: `LLX_RECORD`, when it names a directory.
+/// Where records go: `RIG_RECORD`, when it names a directory.
 pub(super) fn dir() -> Option<PathBuf> {
-    std::env::var_os("LLX_RECORD")
+    std::env::var_os("RIG_RECORD")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
 }

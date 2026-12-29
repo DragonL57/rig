@@ -67,7 +67,7 @@ fn switch_away_while_a_task_runs() {
     reason = "a pause before the yes: keys typed as the question comes up must answer nothing"
 )]
 fn approval_from_background_session_is_labelled() {
-    let gate = std::env::temp_dir().join(format!("llx-gate-{}", std::process::id()));
+    let gate = std::env::temp_dir().join(format!("rig-gate-{}", std::process::id()));
     let _ = std::fs::remove_file(&gate);
     let model = Model::start(vec![
         Reply::After(

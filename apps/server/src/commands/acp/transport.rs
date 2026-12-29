@@ -57,7 +57,7 @@ impl Pipe {
         let input = send.clone();
         let (stdin, stop) = Stdin::open()?;
         let reader = thread::Builder::new()
-            .name("llx-acp-stdin".into())
+            .name("rig-acp-stdin".into())
             .spawn(move || {
                 let result = read(stdin, &input, &receipt);
                 let _ = input.send(Input::Eof(result));

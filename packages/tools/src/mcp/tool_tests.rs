@@ -52,6 +52,6 @@ fn an_engine_that_does_not_start_says_why() {
     Shop::new(None).with(&Watching::default(), |mcp| {
         let failed = mcp.call(&json!("print(1)")).unwrap_err().to_string();
         assert!(failed.contains("its engine did not run: "), "{failed}");
-        assert!(failed.contains("/nowhere/llx"), "{failed}");
+        assert!(failed.contains("/nowhere/rig"), "{failed}");
     });
 }

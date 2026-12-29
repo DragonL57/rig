@@ -172,7 +172,7 @@ fn image(data: &str) -> Result<Image> {
         .decode(data)
         .map_err(|why| Error::params(format!("Invalid image data: {why}")))?;
     if u64::try_from(raw.len()).unwrap_or(u64::MAX) > seen::MAX_BYTES {
-        return Err(Error::params("image exceeds llx's image limit"));
+        return Err(Error::params("image exceeds rig's image limit"));
     }
     // Known by its bytes, whatever the client calls it (B13).
     seen::picture(&raw).ok_or_else(|| Error::params("image must be a PNG, JPEG, GIF or WebP"))

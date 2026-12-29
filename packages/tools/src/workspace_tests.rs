@@ -93,7 +93,7 @@ fn reports_show_paths_relative_to_the_root() {
 fn a_denied_path_is_refused_however_it_is_reached() {
     let dir = Scratch::new();
     let secret = Scratch::new();
-    let key = secret.file("llx/credentials", "sk-or-secret");
+    let key = secret.file("rig/credentials", "sk-or-secret");
     let sessions = secret.path().join("sessions");
     std::fs::create_dir_all(&sessions).unwrap();
     let workspace = Workspace::new(dir.path())
@@ -211,7 +211,7 @@ fn a_project_or_a_home_on_a_share_keeps_that_share_alone() {
     for path in [
         r"\\corp\work\app\src\a.rs",
         "//corp/work/other",
-        r"\\files\ann\.llx\x",
+        r"\\files\ann\.rig\x",
     ] {
         assert!(!strays(path, &own), "{path}");
     }
@@ -231,7 +231,7 @@ fn a_project_or_a_home_on_a_share_keeps_that_share_alone() {
 fn a_path_on_another_computer_is_refused_before_it_is_looked_for() {
     let dir = Scratch::new();
     let workspace = Workspace::new(dir.path()).unwrap();
-    for path in ["//llx.invalid/share/x", "//./pipe/x"] {
+    for path in ["//rig.invalid/share/x", "//./pipe/x"] {
         let message = failed(workspace.readable(path));
         assert!(message.contains("on another computer"), "{message}");
         assert_eq!(failed(workspace.writable(path)), message);

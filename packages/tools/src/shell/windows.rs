@@ -1,8 +1,8 @@
 //! A command and all it starts on Windows: Git for Windows' bash (`git_bash`), in a job object of
 //! its own (`job`), which ends everything in it. `unix.rs` offers the same for macOS and Linux.
 //!
-//! A command has no window and none of llx's console: a console of its own that nobody sees, so
-//! Ctrl-C at the terminal reaches llx alone, and an editor that runs llx shows no window for each
+//! A command has no window and none of rig's console: a console of its own that nobody sees, so
+//! Ctrl-C at the terminal reaches rig alone, and an editor that runs rig shows no window for each
 //! command. What a command inherits is its standard streams alone, as std starts it.
 
 mod job;
@@ -38,7 +38,7 @@ pub fn shell(command: &str) -> io::Result<Command> {
 /// Git for Windows' bash, looked for at each command: one installed meanwhile is used at once.
 fn found() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    // One that is not absolute (`.`, `bin`) is a folder of the project llx was started in.
+    // One that is not absolute (`.`, `bin`) is a folder of the project rig was started in.
     let dirs: Vec<PathBuf> = (std::env::split_paths(&path))
         .filter(|dir| dir.is_absolute())
         .collect();
@@ -90,7 +90,7 @@ impl Tree {
     }
 
     /// The command ended by itself: what it left running goes on, as it does elsewhere, also after
-    /// llx ends.
+    /// rig ends.
     pub(super) fn let_go(tree: &Self) {
         tree.0.let_go();
     }

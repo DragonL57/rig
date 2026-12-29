@@ -52,7 +52,7 @@ pub(crate) fn together(
         let mut unstarted = vec![];
         for (at, call) in calls.iter().enumerate() {
             let done = done.clone();
-            let thread = std::thread::Builder::new().name("llx-call".into());
+            let thread = std::thread::Builder::new().name("rig-call".into());
             let started = thread.spawn_scoped(scope, move || {
                 let run = || invoke(tools, specs, call);
                 let _ = done.send((at, hooked(hooks, specs, call, &run)));

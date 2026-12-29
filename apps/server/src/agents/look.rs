@@ -74,7 +74,7 @@ impl AgentsTool<'_, '_> {
                     let (tools, first) = (&tools, &mut part.first);
                     let ask = move || *first = Some(tools.own(self.hooks, &check, PATIENCE_MS));
                     // One no thread is left for is asked by its part, as it begins.
-                    let named = thread::Builder::new().name("llx-check".into());
+                    let named = thread::Builder::new().name("rig-check".into());
                     let _ = named.spawn_scoped(scope, ask);
                 }
             });
@@ -94,7 +94,7 @@ impl AgentsTool<'_, '_> {
         let (kit, registry, asked) = (self.kit, self.registry, right.clone());
         let over = Arc::new(AtomicBool::new(false));
         let let_go = Arc::clone(&over);
-        let named = thread::Builder::new().name("llx-question".into());
+        let named = thread::Builder::new().name("rig-question".into());
         let asking = named.spawn_scoped(self.scope, move || {
             let stop = || (kit.stopped)() || let_go.load(Ordering::SeqCst);
             let said = more(kit, &asked, &stop, |spent| {

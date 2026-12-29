@@ -18,7 +18,7 @@ struct SetOption {
     session_id: String,
     config_id: String,
     /// The value's type: v2's `"id"` for a select (required), v1's none for one; `"boolean"` for
-    /// a boolean option, which llx has none of. Read as it is written, whatever it is.
+    /// a boolean option, which rig has none of. Read as it is written, whatever it is.
     #[serde(rename = "type")]
     kind: Option<Value>,
     value: Value,
@@ -62,7 +62,7 @@ impl Connection {
             .and_then(|session| self.lanes.get(session))
             .map(|lane| lane.settings.options(version));
         let result = rpc::params::<SetOption>(params).and_then(|set| {
-            // Every option llx offers is a select (v2 session-config-options: another `type`,
+            // Every option rig offers is a select (v2 session-config-options: another `type`,
             // or one that does not match, is refused and changes nothing). v1's schema reads a
             // missing `type`, or one it does not know with a string, as a value's id.
             let kind = set.kind.as_ref().and_then(Value::as_str);

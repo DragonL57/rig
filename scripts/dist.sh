@@ -9,7 +9,7 @@
 # Host targets: macOS builds aarch64 and x86_64, and joins them into universal-apple-darwin;
 # Linux builds its own architecture (glibc); Windows (from Git's bash) builds x86_64 and aarch64.
 #
-# Archives: localix-cli-<target>.tar.gz holding llx (llx.exe for Windows), README.md and LICENSE at
+# Archives: rig-cli-<target>.tar.gz holding rig (rig.exe for Windows), README.md and LICENSE at
 # the top level. Windows has had a tar of its own since Windows 10.
 set -eu
 
@@ -43,16 +43,16 @@ sha256() {
 }
 
 # package NAME BINARY: stages the binary with the docs and archives them into dist/ as
-# llx-NAME.tar.gz. NAME is a target (or universal-apple-darwin). The loop's own `target` is
+# rig-NAME.tar.gz. NAME is a target (or universal-apple-darwin). The loop's own `target` is
 # not touched: the variables are global in sh.
 package() {
   name=$1
   binary=$2
   stage=$(mktemp -d)
-  # The binary's own name: llx, or llx.exe.
+  # The binary's own name: rig, or rig.exe.
   program=$(basename "$binary")
   cp "$binary" "$stage/$program"
-  archive="localix-cli-$name.tar.gz"
+  archive="rig-cli-$name.tar.gz"
   cp README.md LICENSE "$stage/"
   rm -f "$dist/$archive"
   tar -C "$stage" -czf "$dist/$archive" "$program" README.md LICENSE
@@ -71,8 +71,8 @@ for target in $targets; do
   fi
   cargo build --release --locked --target "$target"
   case "$target" in
-    *-windows-*) package "$target" "$target_dir/$target/release/llx.exe" ;;
-    *) package "$target" "$target_dir/$target/release/llx" ;;
+    *-windows-*) package "$target" "$target_dir/$target/release/rig.exe" ;;
+    *) package "$target" "$target_dir/$target/release/rig" ;;
   esac
 done
 
@@ -82,16 +82,16 @@ built() {
   return 1
 }
 if built aarch64-apple-darwin && built x86_64-apple-darwin; then
-  universal="$(mktemp -d)/llx"
+  universal="$(mktemp -d)/rig"
   lipo -create -output "$universal" \
-    "$target_dir/aarch64-apple-darwin/release/llx" "$target_dir/x86_64-apple-darwin/release/llx"
+    "$target_dir/aarch64-apple-darwin/release/rig" "$target_dir/x86_64-apple-darwin/release/rig"
   package universal-apple-darwin "$universal"
   rm -rf "$(dirname "$universal")"
 fi
 
 (
   cd "$dist"
-  for archive in localix-cli-*; do sha256 "$archive"; done >SHA256SUMS
+  for archive in rig-cli-*; do sha256 "$archive"; done >SHA256SUMS
 )
-echo "llx $version -> dist/"
+echo "rig $version -> dist/"
 ls -l "$dist"

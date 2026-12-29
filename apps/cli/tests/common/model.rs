@@ -2,7 +2,7 @@
 //! OpenRouter (`OPENROUTER_BASE_URL`), it answers each chat completion from a script, and it keeps
 //! every request for the test to read. No network. A session's title is asked for beside its
 //! tasks: those requests are answered apart (with the title set, else the task itself), never from
-//! the script, and kept apart. What `llx decide` asks of the decision model (`/systemone`) is a
+//! the script, and kept apart. What `rig decide` asks of the decision model (`/systemone`) is a
 //! request as any other: a task that asked for one would be seen to.
 
 use std::collections::VecDeque;

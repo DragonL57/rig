@@ -290,7 +290,7 @@ fn a_command_runs_with_the_workspaces_environment_and_never_its_hidden_variables
     let path = std::env::var("PATH").unwrap_or_default();
     let env = vec![
         ("PATH".to_string(), path),
-        ("LLX_ONLY_GIVEN".to_string(), "given".to_string()),
+        ("RIG_ONLY_GIVEN".to_string(), "given".to_string()),
         ("SECRET_KEY".to_string(), "sk-1".to_string()),
     ];
     let workspace = Workspace::new(dir.path()).unwrap().with_env(env);
@@ -302,7 +302,7 @@ fn a_command_runs_with_the_workspaces_environment_and_never_its_hidden_variables
         sight: &crate::testing::sharp,
         background: None,
     };
-    let command = r#"echo "$LLX_ONLY_GIVEN|${SECRET_KEY-none}|${CARGO-none}""#;
+    let command = r#"echo "$RIG_ONLY_GIVEN|${SECRET_KEY-none}|${CARGO-none}""#;
     let report = tool.call(&json!({"command": command})).unwrap().report;
     // The process's own CARGO is not in what was given: only what was given reaches it.
     assert!(report.ends_with("Output:\ngiven|none|none"), "{report}");

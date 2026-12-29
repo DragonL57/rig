@@ -17,6 +17,6 @@ safe    structural  Order schema (GET /orders/{orderId}, POST /orders response, 
 
 (exit 1: something breaks)
 
-llx on stderr, at the end:
+rig on stderr, at the end:
 Worked for 38s · 6 turns · $0.0062
 agent    anthropic/claude-haiku-5.5 · 68,486 in (53,167 cached) · 7,423 out · $0.0062 · 38.7s

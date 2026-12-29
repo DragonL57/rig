@@ -1,6 +1,6 @@
 //! MCP servers (§7.2): `mcp.json` at the root alone, of the plugin's version, closed at its top
-//! level; each server checked alone, an invalid one or one of a transport llx does not speak
-//! skipped while the rest load. llx speaks stdio and Streamable HTTP (§7.2.1, both as the
+//! level; each server checked alone, an invalid one or one of a transport rig does not speak
+//! skipped while the rest load. rig speaks stdio and Streamable HTTP (§7.2.1, both as the
 //! specification asks a client to), not the legacy HTTP+SSE. A stdio server: the command one
 //! token, its arguments, environment and working directory with the two placeholders expanded,
 //! the working directory inside the plugin (or its data folder, for one rooted there). A remote
@@ -29,7 +29,7 @@ pub struct Server {
 /// How a plugin's server is reached (§7.2.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Transport {
-    /// A program llx starts, spoken to on its standard input and output.
+    /// A program rig starts, spoken to on its standard input and output.
     Stdio {
         program: Program,
         args: Vec<String>,
@@ -66,7 +66,7 @@ pub(crate) fn read(
         match server(root, data, check, &key, &entry) {
             Ok(Some(server)) => out.push(server),
             Ok(None) => say(format!(
-                "mcp.json: the server {key} is skipped: llx does not speak the legacy HTTP+SSE transport"
+                "mcp.json: the server {key} is skipped: rig does not speak the legacy HTTP+SSE transport"
             )),
             Err(why) => say(format!("mcp.json: the server {key} is skipped: {why}")),
         }
@@ -74,7 +74,7 @@ pub(crate) fn read(
     out
 }
 
-/// The server `key` configures as `entry`: `None` for a valid one of a transport llx does not
+/// The server `key` configures as `entry`: `None` for a valid one of a transport rig does not
 /// speak (the legacy HTTP+SSE).
 fn server(
     root: &Path,
@@ -172,7 +172,7 @@ fn address(url: &str) -> Result<(), String> {
     if host.is_empty() {
         return Err("its url names no host".into());
     }
-    // What llx sends as written: visible ASCII, a host of a name's characters or an IPv6
+    // What rig sends as written: visible ASCII, a host of a name's characters or an IPv6
     // literal, a port of 1 to 65535 (an address in another form is not taken).
     let named = host
         .chars()
@@ -185,7 +185,7 @@ fn address(url: &str) -> Result<(), String> {
     let literal = authority.starts_with('[') && host.parse::<Ipv6Addr>().is_ok();
     let sendable = url.len() <= 2048 && url.bytes().all(|b| b.is_ascii_graphic());
     if !(sendable && port && (named || literal)) {
-        return Err("its url is not one llx can send as it is written".into());
+        return Err("its url is not one rig can send as it is written".into());
     }
     if !secure && !loopback(host) {
         return Err("its url is plain HTTP to a host other than this machine's loopback".into());
@@ -208,7 +208,7 @@ fn token(c: char) -> bool {
 }
 
 /// Whether `value` is an HTTP field value (RFC 9110 §5.5): visible characters, with spaces and
-/// tabs only between them. llx sends header values as ASCII, so it takes no other text.
+/// tabs only between them. rig sends header values as ASCII, so it takes no other text.
 fn field_value(value: &str) -> bool {
     let visible = |c: char| c.is_ascii_graphic();
     value.chars().all(|c| visible(c) || c == ' ' || c == '\t')

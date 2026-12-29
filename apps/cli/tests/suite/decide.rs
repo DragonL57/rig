@@ -1,4 +1,4 @@
-//! `llx decide` as a script runs it: one question about stdin to the decision model, the option
+//! `rig decide` as a script runs it: one question about stdin to the decision model, the option
 //! it picked alone on stdout, and an exit code a pipeline can branch on.
 
 use serde_json::Value;
@@ -169,7 +169,7 @@ fn check_says_whether_decide_can_run_without_asking_the_model() {
     assert_eq!(text(&out.stdout), "");
     assert!(model.requests().is_empty(), "nothing is asked of the model");
     let home = Home::new();
-    let config = home.path().join("config/llx");
+    let config = home.path().join("config/rig");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(config.join("credentials"), FAKE_KEY).unwrap();
     let out = home.run(&["decide", "--check"]);
@@ -276,7 +276,7 @@ fn a_file_that_cannot_be_read_is_named_and_the_others_are_still_answered() {
     let line = said.lines().find(|line| line.contains("missing.txt"));
     // One line, the command named once at its start: then the file, then why.
     assert!(
-        line.is_some_and(|line| line.starts_with("llx decide: ")
+        line.is_some_and(|line| line.starts_with("rig decide: ")
             && line.contains("missing.txt: could not read the file: ")),
         "{said}"
     );

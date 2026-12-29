@@ -24,8 +24,8 @@ RUN case "$(uname -m)" in \
 # Ubuntu's image has a user at uid 1000 (`ubuntu`): it goes, so `runner` is 1000, as on GitHub.
 RUN userdel -r ubuntu 2>/dev/null; useradd -m -u 1000 -s /bin/bash runner \
   && echo 'runner ALL=(ALL) NOPASSWD:ALL' >/etc/sudoers.d/runner && chmod 0440 /etc/sudoers.d/runner \
-  && mkdir -p /llx/target /home/runner/.cargo/registry /home/runner/.cache/llx/tools /home/runner/.npm \
-  && chown -R runner:runner /llx /home/runner
+  && mkdir -p /rig/target /home/runner/.cargo/registry /home/runner/.cache/rig/tools /home/runner/.npm \
+  && chown -R runner:runner /rig /home/runner
 USER runner
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
   | sh -s -- -y --profile minimal --default-toolchain stable --component clippy,rustfmt
@@ -34,4 +34,4 @@ ENV PATH=/home/runner/.cargo/bin:$PATH \
   CARGO_PROFILE_DEV_DEBUG=0 \
   CARGO_INCREMENTAL=0
 RUN git config --global --add safe.directory '*'
-WORKDIR /llx
+WORKDIR /rig

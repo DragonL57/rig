@@ -1,5 +1,5 @@
 name: Feature request
-description: Something llx should do, or do differently.
+description: Something rig should do, or do differently.
 labels: [enhancement]
 body:
   - type: textarea
@@ -13,4 +13,4 @@ body:
     id: today
     attributes:
       label: What you do today
-      description: The command or workaround, and what is wrong with it. llx has five tools on purpose; a new capability is usually an action of one of them, or a shell command.
+      description: The command or workaround, and what is wrong with it. rig has five tools on purpose; a new capability is usually an action of one of them, or a shell command.

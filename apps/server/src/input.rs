@@ -86,11 +86,11 @@ fn ends() -> bool {
 fn waiting(arg: Option<&str>, stdin: Stdin) -> Option<&'static str> {
     match (arg, stdin) {
         (Some("-"), Stdin::Terminal) => {
-            Some("llx: reading the prompt from stdin; end it with Ctrl-D\n")
+            Some("rig: reading the prompt from stdin; end it with Ctrl-D\n")
         }
         (Some("-"), _) | (None, _) => None,
         (Some(_), Stdin::Stream) => {
-            Some("llx: reading additional input from stdin (</dev/null to skip it)\n")
+            Some("rig: reading additional input from stdin (</dev/null to skip it)\n")
         }
         (Some(_), Stdin::Terminal | Stdin::File) => None,
     }
@@ -106,7 +106,7 @@ fn assemble(arg: Option<&str>, stdin: Option<&str>) -> Result<String, Failure> {
         (Some("-") | None, Some(text)) => text.to_string(),
         (Some("-") | None, None) => {
             return Err(Failure::Usage(
-                "no prompt: llx exec \"<task>\", or pipe one in (stdin was empty)".into(),
+                "no prompt: rig exec \"<task>\", or pipe one in (stdin was empty)".into(),
             ));
         }
         (Some(prompt), Some(text)) => format!("{}\n\n<stdin>\n{text}\n</stdin>", prompt.trim()),

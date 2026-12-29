@@ -1,7 +1,7 @@
 #!/bin/sh
 # The example on a throwaway repository: a command's output masked, then a commit that adds a
 # token and a password refused by the hook, and let through once they are gone. Needs `git`, and
-# llx with an OpenRouter key for the second level (about $0.0001 in all). The secrets are made
+# rig with an OpenRouter key for the second level (about $0.0001 in all). The secrets are made
 # here, at random: none is written in this file.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)

@@ -40,7 +40,7 @@ impl Programs {
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         // The system may check a new program as it is first run, for seconds beside other tests'
-        // (macOS): not inside the 3 s llx gives git.
+        // (macOS): not inside the 3 s rig gives git.
         let ran = output(Command::new(dir.path().join("git")).arg("--version"));
         assert!(ran.status.success());
         Self { dir, answers }

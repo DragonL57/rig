@@ -169,7 +169,7 @@ fn a_program_has_nothing_but_its_servers() {
          .filter((name) => name in globalThis))",
     );
     assert_eq!(said, ["[]"]);
-    // What it does to its own world changes nothing of how llx is spoken to.
+    // What it does to its own world changes nothing of how rig is spoken to.
     let (said, why) = printed("JSON.stringify = () => 'x'; Promise.prototype.then = 1; print([1])");
     assert_eq!((said, why), (vec!["[1]".to_owned()], None));
 }

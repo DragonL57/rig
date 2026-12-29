@@ -1,5 +1,5 @@
-name: llx agent
-description: Run the llx agent once (llx exec) and hand back its answer, its exit code and what it spent.
+name: rig agent
+description: Run the rig agent once (rig exec) and hand back its answer, its exit code and what it spent.
 author: rsaryev
 branding:
   icon: terminal
@@ -39,17 +39,17 @@ inputs:
     required: false
     default: ''
   provider:
-    description: The model catalog's provider id. Sets LLX_PROVIDER.
+    description: The model catalog's provider id. Sets RIG_PROVIDER.
     required: false
     default: ''
   model:
-    description: The agent's model id. Sets LLX_MODEL.
+    description: The agent's model id. Sets RIG_MODEL.
     required: false
     default: ''
   reasoning:
     description: >-
       How much the model reasons: off to ultra, as far as the model takes it; unset, the model's own
-      level. Sets LLX_REASONING.
+      level. Sets RIG_REASONING.
     required: false
     default: ''
   max-turns:
@@ -72,19 +72,19 @@ inputs:
     default: ''
   version:
     description: >-
-      The llx release to install. Default: the one this action's tag is (the version in its Cargo.toml).
-      system uses the llx already on PATH.
+      The rig release to install. Default: the one this action's tag is (the version in its Cargo.toml).
+      system uses the rig already on PATH.
     required: false
     default: ''
   args:
     description: >-
-      More llx exec arguments (--verbose), split on blanks and lines; quotes are not read, so a rule
+      More rig exec arguments (--verbose), split on blanks and lines; quotes are not read, so a rule
       goes in allow or deny. They come from the workflow, so they are trusted.
     required: false
     default: ''
   privileges:
     description: >-
-      drop: llx and every command it runs lose sudo and the runner's groups (docker's among them), and
+      drop: rig and every command it runs lose sudo and the runner's groups (docker's among them), and
       cannot change what this action's last step runs, so none can read the provider's key, unless a
       service of the machine runs things as root for them; Linux only, needs passwordless sudo, setpriv
       and a mount namespace root can make (a hosted runner has these). A container that denies root the
@@ -103,7 +103,7 @@ inputs:
     default: ''
   install-only:
     description: >-
-      true installs llx, puts it on PATH and runs nothing, for steps that run llx themselves (llx decide).
+      true installs rig, puts it on PATH and runs nothing, for steps that run rig themselves (rig decide).
       No prompt is needed and the outputs stay empty.
     required: false
     default: ''
@@ -118,7 +118,7 @@ outputs:
     description: The path of a file holding the same answer, under RUNNER_TEMP.
     value: ${{ steps.finish.outputs.result-file }}
   exit-code:
-    description: llx's exit code, 0, 1, 2, 3 or 130.
+    description: rig's exit code, 0, 1, 2, 3 or 130.
     value: ${{ steps.finish.outputs.exit-code }}
   status:
     description: done, no-data, out-of-budget, not-ready or interrupted (failed for any other code).
@@ -160,14 +160,14 @@ runs:
         INPUT_PRIVILEGES: ${{ inputs.privileges }}
         INPUT_INSTRUCTIONS_FROM: ${{ inputs.instructions-from }}
       run: bash "$GITHUB_ACTION_PATH/action/run.sh" prepare
-    # llx takes this shell's place: while the agent runs, no other process of the step holds the
+    # rig takes this shell's place: while the agent runs, no other process of the step holds the
     # step's variables, the provider's key among them (with privileges dropped, but sudo's, root's).
     - id: run
       if: steps.prepare.outputs.ready == 'true'
       shell: bash
-      continue-on-error: true # finish ends with llx's code
+      continue-on-error: true # finish ends with rig's code
       env:
-        LLX_RUN: ${{ steps.prepare.outputs.dir }}
+        RIG_RUN: ${{ steps.prepare.outputs.dir }}
       run: . "$GITHUB_ACTION_PATH/action/run.sh" exec
     # This step holds the step's variables again, so its shell is named by its path: bash alone is
     # looked for on PATH, whose first folders a command the agent ran may have written in.
@@ -176,7 +176,7 @@ runs:
       shell: /bin/bash --noprofile --norc -eo pipefail {0}
       env:
         BASH_ENV: ''
-        LLX_RUN: ${{ steps.prepare.outputs.dir }}
+        RIG_RUN: ${{ steps.prepare.outputs.dir }}
         PREPARED: ${{ steps.prepare.outcome }}
         RAN: ${{ steps.run.outcome }}
         INPUT_SCHEMA: ${{ inputs.schema }}

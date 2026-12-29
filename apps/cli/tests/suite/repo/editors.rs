@@ -1,6 +1,6 @@
-//! The editor setups people copy are what this llx runs: every example file and every JSON
+//! The editor setups people copy are what this rig runs: every example file and every JSON
 //! block of `docs/editors.md` parses, the docs show the example files as they are, and every
-//! launch command they give is one `llx` accepts.
+//! launch command they give is one `rig` accepts.
 
 use serde_json::Value;
 
@@ -42,7 +42,7 @@ fn json_blocks(markdown: &str) -> Vec<Value> {
     blocks
 }
 
-/// The words after `llx` of every agent entry of an editor's settings.
+/// The words after `rig` of every agent entry of an editor's settings.
 fn launches(settings: &Value) -> Vec<Vec<String>> {
     ["agent_servers", "acp.agents"]
         .iter()
@@ -50,7 +50,7 @@ fn launches(settings: &Value) -> Vec<Vec<String>> {
         .flat_map(|agents| agents.values())
         .map(|agent| {
             let command = agent["command"].as_str().unwrap();
-            assert!(command.ends_with("/llx"), "an agent runs llx: {command}");
+            assert!(command.ends_with("/rig"), "an agent runs rig: {command}");
             let args = agent["args"].as_array().unwrap();
             args.iter()
                 .map(|arg| arg.as_str().unwrap().to_string())
@@ -59,17 +59,17 @@ fn launches(settings: &Value) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// `llx` with these words parses: clap refuses an unknown command or flag before `--help`.
+/// `rig` with these words parses: clap refuses an unknown command or flag before `--help`.
 fn accepted(home: &Home, words: &[String]) {
     let mut argv: Vec<&str> = words.iter().map(String::as_str).collect();
     argv.push("--help");
     let out = home.run(&argv);
     let said = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "llx {}: {said}", words.join(" "));
+    assert!(out.status.success(), "rig {}: {said}", words.join(" "));
 }
 
 #[test]
-fn every_editor_example_is_in_the_docs_and_launches_a_command_llx_accepts() {
+fn every_editor_example_is_in_the_docs_and_launches_a_command_rig_accepts() {
     let docs = json_blocks(&read("docs/editors.md"));
     let home = Home::new();
     let mut seen = 0;
@@ -94,7 +94,7 @@ fn every_editor_example_is_in_the_docs_and_launches_a_command_llx_accepts() {
 }
 
 #[test]
-fn every_terminal_launch_the_docs_give_is_one_llx_accepts() {
+fn every_terminal_launch_the_docs_give_is_one_rig_accepts() {
     let home = Home::new();
     let mut seen = 0;
     for path in [
@@ -104,7 +104,7 @@ fn every_terminal_launch_the_docs_give_is_one_llx_accepts() {
         "README.md",
     ] {
         for quoted in read(path).split('\'').skip(1).step_by(2) {
-            let Some(rest) = quoted.strip_prefix("llx acp") else {
+            let Some(rest) = quoted.strip_prefix("rig acp") else {
                 continue;
             };
             let mut words = vec!["acp".to_string()];
@@ -113,7 +113,7 @@ fn every_terminal_launch_the_docs_give_is_one_llx_accepts() {
             seen += 1;
         }
         for code in read(path).split('`').skip(1).step_by(2) {
-            let Some(rest) = code.strip_prefix("llx acp") else {
+            let Some(rest) = code.strip_prefix("rig acp") else {
                 continue;
             };
             if rest.is_empty() || rest.starts_with(' ') {
@@ -124,5 +124,5 @@ fn every_terminal_launch_the_docs_give_is_one_llx_accepts() {
             }
         }
     }
-    assert!(seen >= 4, "the docs give `llx acp` launches: found {seen}");
+    assert!(seen >= 4, "the docs give `rig acp` launches: found {seen}");
 }

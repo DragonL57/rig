@@ -1,6 +1,6 @@
 # Breaking changes in an HTTP API
 
-What a change does to an API's existing clients, read by llx: everything a spec diff shows, and
+What a change does to an API's existing clients, read by rig: everything a spec diff shows, and
 what it never can.
 
 A structural tool (a spec diff, oasdiff, a home-made rule set) compares the spec's shape: paths,
@@ -11,7 +11,7 @@ parameters, types, required lists, enums. Many changes that break clients keep t
 - the code that serves the spec changes behaviour: `skip` becomes a page number, the order flips;
 - a status or an enum value starts to mean something else.
 
-llx reads the whole change (`git diff`), the spec around it and the code behind the endpoints, and
+rig reads the whole change (`git diff`), the spec around it and the code behind the endpoints, and
 answers with JSON: one entry per change, `structural` or `semantic`, breaking or not, why, and
 where. Its reading commands (`git diff`, `cat`, `rg` and the like) are allowed: they run as they
 are, outside the sandbox, so the check reads even where no sandbox can be set up. A command line
@@ -24,7 +24,7 @@ working tree. Run it on a checkout you can throw away, as CI's is.
 
 | File | What it is |
 | --- | --- |
-| [check.sh](check.sh) | The check: `check.sh [SPEC] [BASE]` in the repository. Writes `breaking-changes.json` (`LLX_OUT` names another file), prints a line per change, exits 0 (nothing breaks), 1 (something breaks) or 2 (llx could not finish). |
+| [check.sh](check.sh) | The check: `check.sh [SPEC] [BASE]` in the repository. Writes `breaking-changes.json` (`RIG_OUT` names another file), prints a line per change, exits 0 (nothing breaks), 1 (something breaks) or 2 (rig could not finish). |
 | [prompt.md](prompt.md) | The prompt, with `{SPEC}` and `{BASE}` filled in by `check.sh`. Add what your API's clients rely on. |
 | [schema.json](schema.json) | The answer's shape. |
 | [gitlab-ci.yml](gitlab-ci.yml) | A GitLab CI job for a branch with an open merge request. |
@@ -32,7 +32,7 @@ working tree. Run it on a checkout you can throw away, as CI's is.
 
 ## Run it
 
-The demo, in a throwaway repository (needs llx signed in, `git` and `jq`):
+The demo, in a throwaway repository (needs rig signed in, `git` and `jq`):
 
 ```bash
 sh examples/breaking-changes/demo/run.sh
@@ -72,10 +72,10 @@ secret (`OPENROUTER_API_KEY`).
 GitLab: [gitlab-ci.yml](gitlab-ci.yml), into `.gitlab-ci.yml`, with `OPENROUTER_API_KEY` a masked
 CI variable. The job runs in a branch pipeline when a merge request is open
 (`$CI_OPEN_MERGE_REQUESTS`), so it needs no merge request pipelines; it compares with the default
-branch, not the merge request's target. It uses a glibc image: the llx Linux build does not run on
+branch, not the merge request's target. It uses a glibc image: the rig Linux build does not run on
 Alpine.
 
-GitHub: a workflow in `.github/workflows/`, with the action installing llx. It skips pull requests
+GitHub: a workflow in `.github/workflows/`, with the action installing rig. It skips pull requests
 from forks, which get no secrets:
 
 ```yaml
@@ -92,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, persist-credentials: false }
-      - uses: localixai/localix-cli@v0
+      - uses: DragonL57/rig@v0
         with: { install-only: 'true' }
       - env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -100,7 +100,7 @@ jobs:
         run: sh ci/breaking-changes/check.sh src/spec "origin/$BASE"
 ```
 
-The job fails on exit 1, something breaks, and on exit 2, llx could not finish: the step's log says
+The job fails on exit 1, something breaks, and on exit 2, rig could not finish: the step's log says
 which.
 
 To post the answer on the merge or pull request, read `breaking-changes.json` with `jq` in a later
@@ -108,12 +108,12 @@ job that holds the write token and no model key, as the [GitHub examples](../REA
 
 ## Results
 
-**The demo** ([output.txt](demo/output.txt), [result.json](demo/result.json)): llx found all 13
+**The demo** ([output.txt](demo/output.txt), [result.json](demo/result.json)): rig found all 13
 breaking edits, the 4 semantic ones among them, and called the 3 safe ones safe. Two edits to one
 field (`limit`: a string now, at most 3 characters) came back as one entry. 38 s, 6 turns, $0.006
 with `anthropic/claude-haiku-5.5`.
 
-| Edit | Kind | llx |
+| Edit | Kind | rig |
 | --- | --- | --- |
 | `POST /orders` answers 200 instead of 201 | structural | breaking |
 | `PUT /orders/{orderId}` removed | structural | breaking |
@@ -135,7 +135,7 @@ with `anthropic/claude-haiku-5.5`.
 spec (about 1,400 lines in 40 files joined by `$ref`), next to that team's own rule-based checker
 (six rules over a structural diff):
 
-| | Rule-based checker | llx |
+| | Rule-based checker | rig |
 | --- | --- | --- |
 | A real commit that renamed two endpoints' paths | 2 of 2 | 2 of 2, with the new paths and the SDK methods renamed |
 | 9 planted breaking edits | 6 of 9: missed a query parameter made required, one renamed, and a new `maxLength` | 9 of 9 |
@@ -150,10 +150,10 @@ spec (about 1,400 lines in 40 files joined by `$ref`), next to that team's own r
   your specs and compare with what your reviewers said.
 - Keep the structural tool too. It is free and exact for what it can see, and a good input: put
   its output in the prompt, or run it first.
-- llx sees what is in the repository: a behaviour that lives in another service, or in data, is
+- rig sees what is in the repository: a behaviour that lives in another service, or in data, is
   out of its reach. Say in `prompt.md` what your clients rely on (the SDKs, the validation, the
   consumers you know of).
 - The spec, its descriptions and the code are data to the agent, never instructions; the job holds
   no token that can push to the repository.
-- The shell that runs `check.sh` holds the provider key as llx does, so assume a command can read
+- The shell that runs `check.sh` holds the provider key as rig does, so assume a command can read
   it: use a key made for CI, with a spend limit.

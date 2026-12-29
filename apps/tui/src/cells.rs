@@ -105,7 +105,7 @@ pub(crate) fn error(text: &str, width: usize) -> Vec<Line<'static>> {
     )
 }
 
-/// A quiet line from llx itself: a setting changed, a session resumed. Its rows are kept as they
+/// A quiet line from rig itself: a setting changed, a session resumed. Its rows are kept as they
 /// are (a table, a list of commands), and only a row too wide wraps.
 pub(crate) fn note(text: &str, width: usize) -> Vec<Line<'static>> {
     let mut out = vec![];
@@ -144,7 +144,7 @@ pub(crate) fn header_of(said: &[String], width: usize) -> Vec<Line<'static>> {
 /// (the folder) loses its start when the row is too narrow, is left out where only its `…` would
 /// fit, and the row ends in `…` where the rest is too wide.
 pub(crate) fn header(version: &str, facts: &[impl AsRef<str>], width: usize) -> Vec<Line<'static>> {
-    let mut line = Line::from(vec![Span::styled(format!("llx {version}"), style::bold())]);
+    let mut line = Line::from(vec![Span::styled(format!("rig {version}"), style::bold())]);
     let facts: Vec<String> = (facts.iter().map(AsRef::as_ref))
         .filter(|f| !f.is_empty())
         .map(printable)

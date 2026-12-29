@@ -579,7 +579,7 @@ fn window() -> Arc<Scripted> {
     }))
 }
 
-/// llx is on the network for an HTTP server, and what its tool does there no sandbox keeps: each
+/// rig is on the network for an HTTP server, and what its tool does there no sandbox keeps: each
 /// use is the gate's, as an effect beyond the sandbox, saying the address and what it does, the
 /// server's own headers' values never shown back.
 #[test]
@@ -608,7 +608,7 @@ fn each_use_of_an_http_server_asks_the_gate_as_an_effect_beyond_the_sandbox() {
     assert_eq!(handshakes, 1);
 }
 
-/// Only an allow lets llx on the network: a mode that keeps commands in the workspace or reading,
+/// Only an allow lets rig on the network: a mode that keeps commands in the workspace or reading,
 /// or that refuses, refuses the server, and nothing is sent.
 #[test]
 fn a_mode_that_does_not_allow_the_network_refuses_an_http_server() {

@@ -52,7 +52,7 @@ impl Client {
                 "Invalid ACP implementation information or capabilities",
             ));
         }
-        let agent = json!({"name":"llx","title":"Localix CLI","version":env!("CARGO_PKG_VERSION")});
+        let agent = json!({"name":"rig","title":"Rig CLI","version":env!("CARGO_PKG_VERSION")});
         let methods = super::auth::methods(version, super::auth::terminal(version, capabilities));
         let response = match version {
             Version::V1 => json!({

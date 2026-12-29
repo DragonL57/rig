@@ -51,7 +51,7 @@ fn mode(request: &Value) -> String {
     line.unwrap().to_string()
 }
 
-/// The requests of `llx exec` with `args`, its settings naming the model as a server on this
+/// The requests of `rig exec` with `args`, its settings naming the model as a server on this
 /// machine (`box`), and `more` in them.
 fn exec(args: &[&str], more: &Value) -> Vec<Value> {
     let model = Model::start(vec![

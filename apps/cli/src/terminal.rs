@@ -12,9 +12,9 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use protocol::{Offer, ToClient, ToServer};
 
-use llx::commands::run::{Front, Unready};
-use llx::interrupt;
-use llx::output::{Answer, Drawing, Drawn};
+use rig::commands::run::{Front, Unready};
+use rig::interrupt;
+use rig::output::{Answer, Drawing, Drawn};
 
 /// This process at its terminal.
 pub(crate) struct Here;

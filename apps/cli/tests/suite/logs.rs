@@ -1,4 +1,4 @@
-//! The log: what a run did, in `~/.config/llx/logs/llx.log`, as Rust's `log` facade says it, and
+//! The log: what a run did, in `~/.config/rig/logs/rig.log`, as Rust's `log` facade says it, and
 //! `RUST_LOG` choosing what is kept.
 
 use serde_json::json;
@@ -18,7 +18,7 @@ fn a_failing_call() -> Model {
 }
 
 fn log(home: &Home) -> Option<String> {
-    std::fs::read_to_string(home.path().join("config/llx/logs/llx.log")).ok()
+    std::fs::read_to_string(home.path().join("config/rig/logs/rig.log")).ok()
 }
 
 #[test]
@@ -43,7 +43,7 @@ fn a_task_leaves_each_call_with_its_arguments_its_failure_and_how_it_ended_in_th
     }
     {
         use std::os::unix::fs::PermissionsExt;
-        let file = home.path().join("config/llx/logs/llx.log");
+        let file = home.path().join("config/rig/logs/rig.log");
         let mode = std::fs::metadata(file).unwrap().permissions().mode();
         assert_eq!(
             mode & 0o777,
@@ -66,7 +66,7 @@ fn rust_log_chooses_what_is_kept() {
 
     let (home, model) = (Home::new(), a_failing_call());
     let mut command = home.with_model(&model, &["exec", "-y", "run nothing"]);
-    command.env("RUST_LOG", "llx=debug");
+    command.env("RUST_LOG", "rig=debug");
     let _ = home.exec_command(command, "");
     let log = log(&home).expect("the log is written");
     // Debug adds the model's turns and what it said.

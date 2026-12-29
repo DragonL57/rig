@@ -1,7 +1,7 @@
 //! A host added from the session (`/login`'s "Another host"): checked that it answers, then
 //! written into `settings.json` beside the hosts the person named there by hand, under `local`
 //! when its address is this machine's and under `hosts` when it is any other. Its key is kept in
-//! a file of llx's own (`saved_key` says so), never among what the person wrote, so `llx logout`
+//! a file of rig's own (`saved_key` says so), never among what the person wrote, so `rig logout`
 //! can remove it and leave theirs.
 
 use std::path::PathBuf;

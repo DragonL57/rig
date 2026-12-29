@@ -48,7 +48,7 @@ impl Files {
         let (Some(root), Some(arrive)) = (self.root.clone(), self.arrive.take()) else {
             return;
         };
-        let reader = thread::Builder::new().name("llx-files".into());
+        let reader = thread::Builder::new().name("rig-files".into());
         // No thread to read it: no files are offered.
         let _ = reader.spawn(move || arrive(list(&root)));
     }

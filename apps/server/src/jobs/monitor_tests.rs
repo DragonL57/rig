@@ -108,7 +108,7 @@ fn a_check_that_fails_is_told_with_its_exit_and_its_errors() {
 #[test]
 fn a_check_that_cannot_run_ends_the_wait_at_once() {
     let begun = Instant::now();
-    let (waited, seen) = quick("no-such-program-llx", 30, &|| false);
+    let (waited, seen) = quick("no-such-program-rig", 30, &|| false);
     assert_eq!(waited.ended, Ended::Unrunnable);
     assert_eq!(seen.len(), 1);
     assert!(
@@ -206,10 +206,10 @@ fn a_monitor_runs_with_the_environment_it_is_given() {
             "PATH".to_string(),
             std::env::var("PATH").unwrap_or_default(),
         ),
-        ("LLX_GIVEN".to_string(), "given".to_string()),
+        ("RIG_GIVEN".to_string(), "given".to_string()),
     ];
     let given = here().with_env(vars.to_vec());
-    let command = r#"echo "$LLX_GIVEN ${CARGO-none}""#;
+    let command = r#"echo "$RIG_GIVEN ${CARGO-none}""#;
     let every = (UNHURRIED, 30);
     let (waited, _) = wait_for((command, Scope::Open), (&given, &[]), every, &|| false);
     assert_eq!(printed(&waited), "given none");

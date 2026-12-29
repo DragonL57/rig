@@ -20,7 +20,7 @@ impl Scratch {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos());
         let name = format!(
-            "llx-tools-{}-{nanos}-{}",
+            "rig-tools-{}-{nanos}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );

@@ -1,4 +1,4 @@
 # The Windows binary carries Microsoft's C runtime in it: linked to the system's, it would not start
-# where no one installed that (the Visual C++ Redistributable), as llx is one file to unpack and run.
+# where no one installed that (the Visual C++ Redistributable), as rig is one file to unpack and run.
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]

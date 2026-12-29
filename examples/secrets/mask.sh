@@ -5,10 +5,10 @@
 #
 #   some-command | sh mask.sh
 #
-# LLX_SECRETS_PATTERNS names another patterns file.
+# RIG_SECRETS_PATTERNS names another patterns file.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-patterns=${LLX_SECRETS_PATTERNS:-$here/patterns.txt}
+patterns=${RIG_SECRETS_PATTERNS:-$here/patterns.txt}
 script=$(mktemp)
 trap 'rm -f "$script"' EXIT
 

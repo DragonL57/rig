@@ -1,5 +1,5 @@
 //! What the agent thinks with: a provider, one of its models, and a reasoning level that model
-//! takes. `/login` saves it as the default for later sessions (`~/.config/llx/settings.json`);
+//! takes. `/login` saves it as the default for later sessions (`~/.config/rig/settings.json`);
 //! `--provider`, `--model` and `--reasoning` override it for one run.
 
 use std::path::PathBuf;
@@ -67,8 +67,7 @@ impl Choice {
             .collect()
     }
 
-    /// The choice the `settings` keep; a level its model does not take (`auto`, which llx saved up to
-    /// 0.16.0, among them), or none, is the model's own.
+    /// The choice the `settings` keep; a level its model does not take (`auto`, among them), or none, is the model's own.
     fn kept(settings: &Settings) -> Option<Self> {
         let provider = Provider::named(settings.get("provider")?.as_str()?)?;
         let choice = Self::new(provider, settings.get("model")?.as_str()?);
@@ -104,7 +103,7 @@ pub(crate) fn resolve(
     let provider = match &options.provider {
         Some(id) => Provider::named(id).ok_or_else(|| {
             Failure::Usage(format!(
-                "--provider {id}: not a provider llx knows (/login lists them)"
+                "--provider {id}: not a provider rig knows (/login lists them)"
             ))
         })?,
         None => match &saved {

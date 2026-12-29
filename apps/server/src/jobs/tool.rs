@@ -100,7 +100,7 @@ impl<'scope, 'env> JobsTool<'scope, 'env> {
             checks,
             last,
         };
-        let thread = std::thread::Builder::new().name("llx-monitor-job".into());
+        let thread = std::thread::Builder::new().name("rig-monitor-job".into());
         // The OS refused a thread: the monitor is not listed, and the model is told.
         if let Err(why) = thread.spawn_scoped(self.scope, move || job.run(jobs)) {
             self.jobs.lock().jobs.retain(|job| job.id != id);

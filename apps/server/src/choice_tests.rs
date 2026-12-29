@@ -98,7 +98,7 @@ fn a_level_neither_given_nor_saved_is_the_models_own_and_one_saved_by_name_stays
     assert_eq!(new.selection.effort(), own);
     assert!(new.label().ends_with(own.name()), "{}", new.label());
     assert_eq!(Choice::kept(&new.fields()), Some(new.clone()));
-    // What llx saved up to 0.16.0 for a level nobody had chosen, and settings that name none.
+    // What rig saved for a level nobody had chosen, and settings that name none.
     for reasoning in [r#", "reasoning": "auto""#, ""] {
         let saved = format!(r#"{{"provider": "openai", "model": "gpt-6-sol"{reasoning}}}"#);
         assert_eq!(kept(&saved), Some(new.clone()), "{saved}");

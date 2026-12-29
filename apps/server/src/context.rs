@@ -39,7 +39,7 @@ const GOAL_LIMIT: usize = 500;
 pub(crate) struct Environment<'a> {
     /// The workspace root (canonical).
     pub root: &'a Path,
-    /// llx's own files (its keys, its sessions), which no instruction file of the project's may
+    /// rig's own files (its keys, its sessions), which no instruction file of the project's may
     /// bring in.
     pub private: &'a [PathBuf],
     /// The mode: what runs without asking, what is refused, whether questions are answered.

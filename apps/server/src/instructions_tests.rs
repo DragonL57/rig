@@ -41,7 +41,7 @@ fn a_line_that_is_only_an_at_path_brings_that_file_in_once() {
 #[test]
 fn a_file_that_leads_to_what_is_private_is_none_of_the_projects() {
     let repo = Scratch::new();
-    let private = repo.path().join("home/llx");
+    let private = repo.path().join("home/rig");
     write(&private.join("key"), "sk-1");
     std::os::unix::fs::symlink(private.join("key"), repo.path().join("AGENTS.md")).unwrap();
     let read = project(repo.path(), &[private]);
@@ -51,16 +51,16 @@ fn a_file_that_leads_to_what_is_private_is_none_of_the_projects() {
         [tools::workspace::written(&repo.path().join("AGENTS.md"))]
     );
     // The person's own instructions may bring in what they like.
-    write(&repo.path().join(".llx/AGENTS.md"), "@../home/llx/key");
+    write(&repo.path().join(".rig/AGENTS.md"), "@../home/rig/key");
     let own = personal(Some(repo.path())).unwrap();
     assert_eq!(own.text, "sk-1");
 }
 
 #[test]
-fn the_persons_own_file_lives_in_the_llx_home() {
+fn the_persons_own_file_lives_in_the_rig_home() {
     let home = Scratch::new();
     assert_eq!(personal(Some(home.path())), None);
-    write(&home.path().join(".llx/AGENTS.md"), "Answer briefly.");
+    write(&home.path().join(".rig/AGENTS.md"), "Answer briefly.");
     assert_eq!(personal(Some(home.path())).unwrap().text, "Answer briefly.");
 }
 

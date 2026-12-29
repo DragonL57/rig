@@ -134,7 +134,7 @@ fn a_deny_rule_refuses_even_with_yes_and_names_itself() {
 fn an_apply_patch_rule_allows_the_paths_it_names_and_no_others() {
     let home = Home::new();
     // A mode that reaches anything, so nothing but the rule allows a change.
-    let dir = home.path().join("config/llx");
+    let dir = home.path().join("config/rig");
     std::fs::create_dir_all(&dir).unwrap();
     let modes = json!({"modes": {"careful": {"reach": "anything"}}});
     std::fs::write(dir.join("settings.json"), modes.to_string()).unwrap();

@@ -1,4 +1,4 @@
-//! ACP's replay journal: retained, wire-shaped entities beside llx's usual task summary.
+//! ACP's replay journal: retained, wire-shaped entities beside rig's usual task summary.
 //! Both the ACP journal and the native task store have one writer (K8).
 
 use std::collections::BTreeSet;

@@ -1,4 +1,4 @@
-//! Modes as the person writes them: named sets of rules in `~/.config/llx/settings.json`, chosen
+//! Modes as the person writes them: named sets of rules in `~/.config/rig/settings.json`, chosen
 //! with `--mode`, replacing a built-in one of the same name, and refused when they cannot be read.
 
 use serde_json::json;
@@ -13,7 +13,7 @@ use crate::common::model::{running, said};
 )]
 fn with_modes(modes: serde_json::Value) -> Home {
     let home = Home::new();
-    let dir = home.path().join("config/llx");
+    let dir = home.path().join("config/rig");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("settings.json"),
@@ -89,7 +89,7 @@ fn a_mode_that_cannot_be_read_is_not_ready_and_says_where() {
 fn settings_that_are_no_json_stop_the_run_and_say_where() {
     // One comma too many: taken as no settings, what the file denies would silently not hold.
     let home = Home::new();
-    let dir = home.path().join("config/llx");
+    let dir = home.path().join("config/rig");
     std::fs::create_dir_all(&dir).unwrap();
     let broken = "{\"modes\": {\"default\": {\"deny\": [\"bash\"]}},\n}";
     std::fs::write(dir.join("settings.json"), broken).unwrap();
@@ -105,14 +105,14 @@ fn settings_that_are_no_json_stop_the_run_and_say_where() {
 }
 
 #[test]
-fn a_repositorys_instructions_cannot_bring_in_llxs_own_keys() {
+fn a_repositorys_instructions_cannot_bring_in_rigs_own_keys() {
     // The tools may not read them; a line of someone else's AGENTS.md must not either.
     let home = Home::new();
-    let keys = home.path().join("config/llx");
+    let keys = home.path().join("config/rig");
     std::fs::create_dir_all(&keys).unwrap();
     std::fs::write(keys.join("key-deepseek"), "sk-of-the-person").unwrap();
     std::os::unix::fs::symlink(keys.join("key-deepseek"), home.path().join("style.md")).unwrap();
-    let asked = "Rules:\n@config/llx/key-deepseek\n@style.md\n@/dev/zero\nBe brief.";
+    let asked = "Rules:\n@config/rig/key-deepseek\n@style.md\n@/dev/zero\nBe brief.";
     std::fs::write(home.path().join("AGENTS.md"), asked).unwrap();
     let model = running("echo hi");
     let out = home.exec(&model, &["exec", "x"], "");
@@ -152,7 +152,7 @@ fn a_repositorys_instructions_bring_in_nothing_of_the_persons() {
         &format!("@docs/rules.md\n{}\nBe brief.", ways.join("\n")),
     );
     // The person's own file still brings in what it names.
-    write(".llx/AGENTS.md", "@../notes/mine");
+    write(".rig/AGENTS.md", "@../notes/mine");
     write("notes/mine", "Answer in Greek.");
     let model = running("echo hi");
     let repo = home.path().join("repo");
@@ -162,7 +162,7 @@ fn a_repositorys_instructions_bring_in_nothing_of_the_persons() {
     let context = said(&model, 0);
     assert!(!context.contains("sk-of-the-person"), "{context}");
     assert!(context.contains("Use tabs.") && context.contains("Answer in Greek."));
-    let told = "llx: left out of the project's instructions, which bring in only the project's own \
+    let told = "rig: left out of the project's instructions, which bring in only the project's own \
                 files: @../../notes/secret, @~/notes/secret, @../notes/secret, ";
     assert_eq!(stderr.matches(told).count(), 1, "{stderr}");
 }

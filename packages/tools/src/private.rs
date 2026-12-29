@@ -1,4 +1,4 @@
-//! A folder that is the person's alone: what llx keeps there (an output that may hold a secret, its
+//! A folder that is the person's alone: what rig keeps there (an output that may hold a secret, its
 //! log, its keys) no other user of the machine reads. On macOS and Linux its mode says so (0700);
 //! on Windows its access list, which what is made in it inherits (`private/windows.rs`).
 

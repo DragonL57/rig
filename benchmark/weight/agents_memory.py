@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""What each more agent costs llx in memory, with no model and no key.
+"""What each more agent costs rig in memory, with no model and no key.
 
-A stand-in model on 127.0.0.1 speaks OpenAI's chat completions. It tells `llx exec` to start N
+A stand-in model on 127.0.0.1 speaks OpenAI's chat completions. It tells `rig exec` to start N
 agents (`agents` `spawn`), each of which runs `sleep`; while all N are sleeping, the resident
-memory of the llx process is read every 100 ms, and its peak kept. N = 0 is the same task with
+memory of the rig process is read every 100 ms, and its peak kept. N = 0 is the same task with
 no agent. What an agent adds is the difference, divided by N. The `sleep` commands themselves
 (and the sandbox around each) are not counted: they are the work, not the agent.
 
-    python3 benchmark/weight/agents_memory.py --llx target/release/llx --agents 0 1 3 6
+    python3 benchmark/weight/agents_memory.py --rig target/release/rig --agents 0 1 3 6
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ class Model:
                                    for i in range(self.agents)]}
         previous = next((m for m in reversed(messages) if m["role"] == "assistant"), {})
         names = [c["function"]["name"] for c in previous.get("tool_calls") or []]
-        # What the calls gave comes last, or after it llx's question how many pieces the work is.
+        # What the calls gave comes last, or after it rig's question how many pieces the work is.
         if names and all(n == "agents" for n in names):
             return self.sleep()
         return {"content": "done"}
@@ -115,20 +115,20 @@ def rss_mb(pid: int) -> float | None:
     return int(out) / 1024 if out else None
 
 
-def run(llx: str, agents: int) -> dict:
+def run(rig: str, agents: int) -> dict:
     model = Model(agents)
     server = serve(model)
     with tempfile.TemporaryDirectory() as home:
         config = os.path.join(home, "config")
-        os.makedirs(os.path.join(config, "llx"))
+        os.makedirs(os.path.join(config, "rig"))
         url = f"http://127.0.0.1:{server.server_port}/v1"
-        with open(os.path.join(config, "llx", "settings.json"), "w") as out:
+        with open(os.path.join(config, "rig", "settings.json"), "w") as out:
             json.dump({"hosts": [{"name": "stand-in", "url": url, "models": ["stand-in"], "context": 200000}]}, out)
         work = os.path.join(home, "work")
         os.makedirs(work)
-        env = dict(os.environ, XDG_CONFIG_HOME=config, LLX_SESSIONS=os.path.join(home, "sessions"),
-                   LLX_MODELS_REFRESH="0", LLX_LOCAL="0")
-        proc = subprocess.Popen([llx, "exec", "-y", "--provider", "stand-in", "-m", "stand-in",
+        env = dict(os.environ, XDG_CONFIG_HOME=config, RIG_SESSIONS=os.path.join(home, "sessions"),
+                   RIG_MODELS_REFRESH="0", RIG_LOCAL="0")
+        proc = subprocess.Popen([rig, "exec", "-y", "--provider", "stand-in", "-m", "stand-in",
                                  "-C", work, f"{MAIN}: start the agents."],
                                 env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         peak, start = 0.0, time.time()
@@ -139,7 +139,7 @@ def run(llx: str, agents: int) -> dict:
         proc.kill()
         error = proc.stderr.read().strip().splitlines()[-3:] if proc.stderr else []
     server.shutdown()
-    # A run where not every agent started (llx keeps 6 open at most) measures nothing.
+    # A run where not every agent started (rig keeps 6 open at most) measures nothing.
     started = model.sleeping >= agents + 1
     return {"agents": agents, "peak_mb": round(peak, 1) if started else None, "sleeping": model.sleeping,
             "stderr": error}
@@ -147,16 +147,16 @@ def run(llx: str, agents: int) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--llx", default="llx")
+    parser.add_argument("--rig", default="rig")
     parser.add_argument("--agents", type=int, nargs="+", default=[0, 1, 3, 6])
     args = parser.parse_args()
-    rows = [run(args.llx, n) for n in args.agents]
+    rows = [run(args.rig, n) for n in args.agents]
     base = next((r["peak_mb"] for r in rows if r["agents"] == 0), None)
     for r in rows:
         each = (r["peak_mb"] - base) / r["agents"] if base and r["peak_mb"] and r["agents"] else None
         r["per_agent_mb"] = round(each, 2) if each is not None else None
         print(json.dumps(r), file=sys.stderr)
-    print("| Agents working | llx's memory | Each agent |")
+    print("| Agents working | rig's memory | Each agent |")
     print("| --: | --: | --: |")
     for r in rows:
         memory = f"{r['peak_mb']} MB" if r["peak_mb"] is not None else "not all started"

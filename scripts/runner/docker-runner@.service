@@ -1,10 +1,10 @@
 # A runner of the Docker set (compose.docker.yml) as systemd instance N: one job per fresh
 # container, its work folder emptied before each, again after each job.
 [Unit]
-Description=localixai CI runner with Docker %i: one job per fresh container
+Description=DragonL57 CI runner with Docker %i: one job per fresh container
 After=docker.service network-online.target
 Requires=docker.service
-ConditionPathExists=/opt/localixai-runner/.env
+ConditionPathExists=/opt/DragonL57-runner/.env
 
 [Service]
 WorkingDirectory=/opt/docker-runner

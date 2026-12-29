@@ -1,4 +1,4 @@
-//! Local ACP v1 and v2 agent over stdio. The adapter drives llx's ordinary session lanes without a
+//! Local ACP v1 and v2 agent over stdio. The adapter drives rig's ordinary session lanes without a
 //! terminal; the in-process protocol and `exec --json` are not part of the ACP wire.
 
 mod auth;
@@ -49,7 +49,7 @@ pub(super) fn run(options: RunOptions) -> Result<i32, Failure> {
         || options.atif.is_some()
         || !options.images.is_empty()
     {
-        return Err(Failure::Usage("llx acp receives its working directory and attachments from the client; -C, --image, --json, --schema, -o and --atif do not apply".into()));
+        return Err(Failure::Usage("rig acp receives its working directory and attachments from the client; -C, --image, --json, --schema, -o and --atif do not apply".into()));
     }
     let rules = crate::rules::Rules::new(&options.allow, &options.deny).map_err(Failure::Usage)?;
     let modes = Modes::load()?.with(&rules);

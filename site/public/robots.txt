@@ -1,4 +1,3 @@
 User-agent: *
 Allow: /
-Disallow: /cli/og-card.html
-Sitemap: https://localix.ai/cli/sitemap.xml
+Sitemap: /sitemap.xml

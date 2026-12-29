@@ -1,6 +1,6 @@
 //! A remote that is a folder of this machine: git starts there what that folder's own config and
 //! hooks name (`pre-receive` for a `push`, an archiver for `archive --remote`), and gives that git
-//! nothing of llx's config. A folder of the workspace, with no `.git` in it, may be laid out so.
+//! nothing of rig's config. A folder of the workspace, with no `.git` in it, may be laid out so.
 
 /// The options of `push` and `remote add` that take the next word as their value.
 const PUSH: Valued = Valued {

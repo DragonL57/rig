@@ -1,16 +1,16 @@
-# llx triages each new issue. `llx decide` is one model call that picks one option of a list, with
+# rig triages each new issue. `rig decide` is one model call that picks one option of a list, with
 # the odds of each: it chooses a kind and a priority among the labels your repository already
 # has (their descriptions tell it what each means), and a second job adds them. No agent loop.
 #
 # Needs: the secret OPENROUTER_API_KEY, and labels: at least two kinds and two priorities. The
 # two patterns below say which labels those are (GitHub's default labels give the kinds; create
 # P1, P2 and P3 for the priorities); with fewer, the run says so and labels nothing.
-# Adapt: the two patterns, the questions, LLX_DECISION_MODEL.
+# Adapt: the two patterns, the questions, RIG_DECISION_MODEL.
 #
 # Security: the first job reads issues and holds the key; the second writes labels and holds no
-# key. The issue's text reaches the model on stdin, as data (`llx decide` is told never to follow
+# key. The issue's text reaches the model on stdin, as data (`rig decide` is told never to follow
 # it), never in the question.
-name: llx triage
+name: rig triage
 
 on:
   issues:
@@ -28,13 +28,13 @@ jobs:
     outputs:
       labels: ${{ steps.pick.outputs.labels }}
     steps:
-      - uses: localixai/localix-cli@v0
+      - uses: DragonL57/rig@v0
         with:
-          install-only: 'true' # puts llx on PATH and runs nothing
+          install-only: 'true' # puts rig on PATH and runs nothing
       - id: pick
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          LLX_DECISION_MODEL: '~typesafe/jev-latest' # the decision model
+          RIG_DECISION_MODEL: '~typesafe/jev-latest' # the decision model
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TITLE: ${{ github.event.issue.title }}
@@ -51,7 +51,7 @@ jobs:
           }
           for pattern in "$KINDS" "$PRIORITIES"; do
             if [ "$(options "$pattern" | grep -c .)" -lt 2 ]; then
-              echo "::notice::llx triage needs at least two labels matching $pattern; create them (Issues > Labels)."
+              echo "::notice::rig triage needs at least two labels matching $pattern; create them (Issues > Labels)."
               exit 0
             fi
           done
@@ -61,7 +61,7 @@ jobs:
             question=${ask%%|*}
             choices=()
             while IFS= read -r option; do choices+=(--choices "$option"); done < <(options "${ask#*|}")
-            answer=$(printf '# %s\n\n%s\n' "$TITLE" "$BODY" | llx decide "$question" "${choices[@]}" --json)
+            answer=$(printf '# %s\n\n%s\n' "$TITLE" "$BODY" | rig decide "$question" "${choices[@]}" --json)
             picked+=("$(jq -r .choice <<< "$answer")")
             echo "- $question \`${picked[-1]}\`, odds $(jq -c .probabilities <<< "$answer")" >> "$GITHUB_STEP_SUMMARY"
           done

@@ -184,7 +184,7 @@ pub(crate) fn opened(sent: &Sent) -> Vec<Says> {
 }
 
 /// A server that opens a session `s-1` at the handshake, takes every notification and answer of
-/// llx's, and answers any other message with `rest`.
+/// rig's, and answers any other message with `rest`.
 pub(crate) fn serving(rest: impl Fn(&Sent) -> Vec<Says> + Send + Sync + 'static) -> Arc<Scripted> {
     Arc::new(Scripted::new(move |sent| match sent.rpc() {
         "initialize" => opened(sent),
@@ -301,8 +301,8 @@ impl Shop {
             hidden: &Vec::new,
             stopped: &never,
         };
-        let llx = Path::new("/nowhere/llx");
-        work(&Mcp::new(servers, &shell, hooks, llx, &never))
+        let rig = Path::new("/nowhere/rig");
+        work(&Mcp::new(servers, &shell, hooks, rig, &never))
     }
 
     /// The JSON-RPC methods it was asked, in order.

@@ -300,7 +300,7 @@ fn core_7_3_7_an_mcp_error_result_is_a_completed_result() {
 fn core_7_3_7_an_mcp_result_is_the_one_returned_to_the_agent() {
     // §7.3.7, MCP result: "`result` MUST be the completed MCP `CallToolResult` object returned to
     // the agent ... When the client limits, removes, or replaces parts of the server's result
-    // before returning it to the agent, `result` reflects those changes". llx takes a server's
+    // before returning it to the agent, `result` reflects those changes". rig takes a server's
     // header values out of what it returns, so the hook reads the result without them.
     let tenant = "tenant-key-7Qx2";
     let input = remote_call("echo", tenant);

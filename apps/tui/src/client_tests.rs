@@ -76,11 +76,11 @@ fn what_the_server_could_not_do_is_shown_to_the_person_waited_for_or_only_sent()
     answering(at_server, from_server, failed);
     let target = protocol::Target::New;
     assert_eq!(client.call(Command::Open { target }, WAIT), None);
-    assert_eq!(shown_error(&seen), "llx: no session s1 is open");
+    assert_eq!(shown_error(&seen), "rig: no session s1 is open");
     // Sent, not waited for: what the person typed for a lane that ended.
     let session = "s1".to_string();
     client.send(Command::Close { session });
-    assert_eq!(shown_error(&seen), "llx: no session s1 is open");
+    assert_eq!(shown_error(&seen), "rig: no session s1 is open");
 }
 
 #[test]

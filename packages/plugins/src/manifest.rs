@@ -1,5 +1,5 @@
 //! `plugin.json` (§5): read before anything of the plugin, JSON holding one object of the
-//! version llx implements; its unknown top-level fields reported and dropped, the rest held to the
+//! version rig implements; its unknown top-level fields reported and dropped, the rest held to the
 //! schema, whose every other violation rejects the plugin. Nothing is ever fetched.
 
 use std::path::Path;
@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use crate::check::{Check, Definition, MANIFEST, held};
 use crate::place::{self, Kind};
 
-/// The Agent Plugins version llx implements.
+/// The Agent Plugins version rig implements.
 pub(crate) const VERSION: &str = "1.1.0";
 /// Where every schema of every version is identified.
 const SCHEMAS: &str = "https://agent-plugins.org/schemas/";
@@ -29,7 +29,7 @@ pub(crate) fn version_of<'a>(schema: &'a str, kind: &str) -> Option<&'a str> {
 fn other_version(schema: &Value, kind: &str) -> Option<String> {
     let version = version_of(schema.as_str()?, kind)?;
     (version != VERSION)
-        .then(|| format!("{kind}.json targets Agent Plugins {version}; llx supports {VERSION}"))
+        .then(|| format!("{kind}.json targets Agent Plugins {version}; rig supports {VERSION}"))
 }
 
 /// The fields of the document `file` at the plugin's root, which must be one JSON object; `None`

@@ -1,16 +1,16 @@
 # One runner (README.md here): `docker compose run` starts it for one job, under
-# llx-ci-runner@N.service. What its jobs keep between them: sccache's cache, the cargo registry,
+# rig-ci-runner@N.service. What its jobs keep between them: sccache's cache, the cargo registry,
 # rustup's toolchains, the tool cache setup-node fills.
 services:
   runner:
     build: .
-    image: llx-ci-runner
+    image: rig-ci-runner
     # ACCESS_TOKEN=..., mode 0600, never in git; one file for every runner set on the machine.
-    env_file: /opt/localixai-runner/.env
+    env_file: /opt/DragonL57-runner/.env
     environment:
-      ORG: localixai
-      RUNNER_NAME: llx-ci
-      LABELS: self-hosted,linux,x64,llx
+      ORG: DragonL57
+      RUNNER_NAME: rig-ci
+      LABELS: self-hosted,linux,x64,rig
     volumes:
       - cache:/cache
       # What cargo downloads is kept: the index and the .crate files. The unpacked sources

@@ -9,7 +9,7 @@ SHA-256: `268a5f82ba70fd7e4b6dc4aa1e64f116f74b4d0edcb69dc046829c79dd4e97e7`
 
 The build makes the MCP types from it (`packages/tools/build.rs`, with flowapi); a test holds the
 file to the hash above, so it is never changed in place. To update: copy the file from a newer
-commit, put the commit and the new hash here, and build: what llx sends is typed by it, and the
+commit, put the commit and the new hash here, and build: what rig sends is typed by it, and the
 tests read its answers against it.
 
     git clone --depth 1 https://github.com/modelcontextprotocol/modelcontextprotocol

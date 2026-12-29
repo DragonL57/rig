@@ -14,7 +14,7 @@ fn answer(status: u16, tag: Option<&str>, body: &str) -> Reply {
 
 /// A config directory with a cached catalog of `text` last fetched two days ago, and its ETag.
 fn kept(name: &str, text: &str) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("llx-source-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rig-source-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let (cache, etag) = (dir.join(KEPT.0), dir.join(KEPT.1));
     store::save(&cache, text).unwrap();
@@ -89,7 +89,7 @@ fn a_cache_cut_short_is_asked_for_whole() {
 }
 
 #[test]
-fn a_catalog_an_earlier_llx_kept_is_asked_for_whole() {
+fn a_catalog_an_earlier_rig_kept_is_asked_for_whole() {
     // One document on one line is read whole at every start: unchanged at models.dev, it would
     // be answered 304 and never kept as lines.
     let (cache, etag) = kept("earlier", "{\"acme\":{\"name\":\"Acme\",\"models\":{}}}");
@@ -167,8 +167,8 @@ fn a_failed_refresh_changes_nothing() {
 }
 
 #[test]
-fn the_copy_an_older_llx_kept_goes_once_there_is_a_new_one() {
-    // It does not say what a model takes: read, it would have llx blind to pictures.
+fn the_copy_an_older_rig_kept_goes_once_there_is_a_new_one() {
+    // It does not say what a model takes: read, it would have rig blind to pictures.
     let (cache, etag) = kept("older", "{\n}");
     let older = [
         cache.with_file_name("models.json"),

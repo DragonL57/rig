@@ -201,7 +201,7 @@ impl Atif {
             let mut end = json!({"status": summary.status, "exit_code": summary.code});
             if let Some(error) = summary.error {
                 end["status"] = json!("error");
-                end["error_type"] = json!(format!("llx.{}", summary.status));
+                end["error_type"] = json!(format!("rig.{}", summary.status));
                 end["message"] = json!(error);
             }
             state.end = Some(end);

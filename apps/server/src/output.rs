@@ -104,7 +104,7 @@ pub(crate) struct Output {
     total: Mutex<contracts::history::Spent>,
     /// Each model stream's last request, to tell a prompt cache's miss (`crate::spend`).
     streams: Mutex<crate::spend::Streams>,
-    /// `LLX_RECORD`'s directory: each event of the run kept whole (`record.rs`).
+    /// `RIG_RECORD`'s directory: each event of the run kept whole (`record.rs`).
     record: Option<std::path::PathBuf>,
     /// `--atif FILE`: ATIF-v1.6 trajectory updated after every step (`atif.rs`).
     atif: Option<atif::Atif>,

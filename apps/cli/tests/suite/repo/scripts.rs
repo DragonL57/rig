@@ -64,7 +64,7 @@ fn models_sync_without_a_clone_says_how_it_is_run_and_keeps_the_data() {
     }
 }
 
-/// A release in `home` for every machine, whose `llx` is a script, and the `PATH` that has its
+/// A release in `home` for every machine, whose `rig` is a script, and the `PATH` that has its
 /// `curl`: it copies the file a URL names.
 fn release_beside(home: &Home) -> String {
     let (release, tools) = (home.path().join("release"), home.path().join("tools"));
@@ -78,14 +78,14 @@ fn release_beside(home: &Home) -> String {
     );
     for (path, script) in [
         (tools.join("curl"), curl.as_str()),
-        (release.join("llx"), "#!/bin/sh\necho llx 9.9.9\n"),
+        (release.join("rig"), "#!/bin/sh\necho rig 9.9.9\n"),
     ] {
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     let packed = "for target in aarch64-apple-darwin x86_64-apple-darwin \
                   x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do \
-                  tar -czf localix-cli-$target.tar.gz llx; done; \
+                  tar -czf rig-cli-$target.tar.gz rig; done; \
                   { sha256sum *.gz || shasum -a 256 *.gz; } 2>/dev/null > SHA256SUMS";
     let packed = output(
         home.command("sh")
@@ -99,7 +99,7 @@ fn release_beside(home: &Home) -> String {
 #[test]
 fn the_installer_names_the_file_the_persons_own_shell_reads() {
     // The bug: every shell was told `~/.profile`, which a Mac's zsh never reads, so the next
-    // terminal still had no `llx`.
+    // terminal still had no `rig`.
     let bash = match cfg!(target_os = "macos") {
         // Its terminal opens login shells.
         true => "~/.bash_profile",
@@ -121,26 +121,26 @@ fn the_installer_names_the_file_the_persons_own_shell_reads() {
         );
         let (stdout, stderr) = (text(&run.stdout), text(&run.stderr));
         assert!(run.status.success(), "{shell}: {stdout}{stderr}");
-        assert!(stdout.contains("Installed llx 9.9.9 to"), "{stdout}");
+        assert!(stdout.contains("Installed rig 9.9.9 to"), "{stdout}");
         assert!(stdout.contains(says), "{shell}: {stdout}");
-        assert!(home.path().join(".local/bin/llx").is_file(), "{stdout}");
+        assert!(home.path().join(".local/bin/rig").is_file(), "{stdout}");
     }
 }
 
 #[test]
-fn the_installer_sends_a_system_with_no_archive_for_it_where_llx_is_had() {
+fn the_installer_sends_a_system_with_no_archive_for_it_where_rig_is_had() {
     for (system, machine, says) in [
-        // Git Bash, which llx for Windows needs; it is in beta, and was said not to be there.
+        // Git Bash, which rig for Windows needs; it is in beta, and was said not to be there.
         (
             "MINGW64_NT-10.0-26200",
             "x86_64",
-            "https://localix.ai/cli/docs/install#windows",
+            "https://github.com/DragonL57/rig/blob/main/docs/install.md#windows",
         ),
-        // The package's name: cargo finds none called `llx`.
+        // The package's name: cargo finds none called `rig`.
         (
             "Linux",
             "riscv64",
-            "cargo install --locked --git https://github.com/localixai/localix-cli localix-cli",
+            "cargo install --locked --git https://github.com/DragonL57/rig rig-cli",
         ),
     ] {
         let home = Home::new();
@@ -157,6 +157,6 @@ fn the_installer_sends_a_system_with_no_archive_for_it_where_llx_is_had() {
         let stderr = text(&run.stderr);
         assert_eq!(run.status.code(), Some(1), "{system}: {stderr}");
         assert!(stderr.contains(says), "{system}: {stderr}");
-        assert!(!home.path().join(".local/bin/llx").exists(), "{system}");
+        assert!(!home.path().join(".local/bin/rig").exists(), "{system}");
     }
 }

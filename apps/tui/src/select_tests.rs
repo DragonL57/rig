@@ -17,7 +17,7 @@ fn approval() -> Select {
         vec![
             Choice::new("Yes"),
             Choice::new("Yes, and don't ask again for bash"),
-            Choice::new("No, and tell llx what to do differently").types(),
+            Choice::new("No, and tell rig what to do differently").types(),
         ],
         "esc no",
     )
@@ -41,7 +41,7 @@ fn an_approval_reads_as_a_short_list() {
 
     ❯ 1. Yes
       2. Yes, and don't ask again for bash
-      3. No, and tell llx what to do differently
+      3. No, and tell rig what to do differently
 
       enter select · esc no
     ");

@@ -48,7 +48,7 @@ pub(crate) fn serving(
     let (desk, requests) = channel();
     let peer = Peer::new(out);
     let served = Arc::clone(&peer);
-    let server = std::thread::Builder::new().name("llx-serve".into());
+    let server = std::thread::Builder::new().name("rig-serve".into());
     server.spawn(move || serve::serve(&incoming, &served, &desk))?;
     Ok((peer, requests))
 }

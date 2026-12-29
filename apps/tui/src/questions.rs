@@ -1,5 +1,5 @@
 //! The questions the session puts to the person, as choices: an approval, one of the model's
-//! questions, a choice of llx's own; and the answer each pick sends back.
+//! questions, a choice of rig's own; and the answer each pick sends back.
 
 use protocol::{Answer, Question, Reply};
 use ratatui::text::{Line, Span};
@@ -34,7 +34,7 @@ pub(crate) fn approval(tool: &str, summary: &str, again: &str, label: Option<&st
                 "Yes, and don't ask again for {}",
                 printable(again)
             )),
-            Choice::new("No, and tell llx what to do differently").types(),
+            Choice::new("No, and tell rig what to do differently").types(),
         ],
         "esc no · ctrl-c stop",
     )
@@ -80,7 +80,7 @@ pub(crate) fn question(
     if own == 0 { select.typing(0) } else { select }
 }
 
-/// A choice of llx's own (`/login`'s, `/model`'s and `/rewind`'s steps): each option with its
+/// A choice of rig's own (`/login`'s, `/model`'s and `/rewind`'s steps): each option with its
 /// detail, the marker on `marked`.
 pub(crate) fn choice(title: &str, options: &[(String, String)], marked: Option<usize>) -> Select {
     let title = vec![heading(&printable(title), "")];
@@ -91,7 +91,7 @@ pub(crate) fn choice(title: &str, options: &[(String, String)], marked: Option<u
     Select::new(title, choices, "esc cancel").at(marked.unwrap_or(0))
 }
 
-/// A choice of llx's own along a scale and of a way beside it (`/autocompact`), `notes` under its
+/// A choice of rig's own along a scale and of a way beside it (`/autocompact`), `notes` under its
 /// title, the markers on those given.
 pub(crate) fn scale(
     title: &str,

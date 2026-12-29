@@ -11,10 +11,10 @@ use serde_json::json;
 use super::*;
 
 const APP: App = App {
-    name: "llx",
-    slug: "llx",
+    name: "rig",
+    slug: "rig",
     version: "0",
-    site: "https://llx.sh",
+    site: "https://github.com/DragonL57/rig",
 };
 
 /// An `Http` that gives each request the next of its answers (a reply, or why none came), and
@@ -118,8 +118,8 @@ fn openrouter_is_told_which_app_calls_it_and_another_host_is_not() {
     };
     let openrouter = heard(OpenRouter::standing_in("http://lab.test", "k".into(), APP));
     for header in [
-        ("HTTP-Referer", "https://llx.sh"),
-        ("X-OpenRouter-Title", "llx"),
+        ("HTTP-Referer", "https://github.com/DragonL57/rig"),
+        ("X-OpenRouter-Title", "rig"),
     ] {
         let header = (header.0.to_string(), header.1.to_string());
         assert!(openrouter.contains(&header), "{openrouter:?}");
@@ -188,7 +188,7 @@ fn openrouter_at_another_address_is_still_sent_openrouters_fields() {
 fn cut_short() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let server = std::thread::Builder::new().name("llx-test-cut".into());
+    let server = std::thread::Builder::new().name("rig-test-cut".into());
     server
         .spawn(move || {
             let (stream, _) = listener.accept().unwrap();
@@ -297,7 +297,7 @@ fn a_local_host_takes_its_own_fields_and_a_key_only_when_it_has_one() {
         local.headers(),
         [("Content-Type", "application/json".to_string())]
     );
-    let keyed = OpenRouter::local("http://127.0.0.1:1/v1", "abc".into(), APP, "Localix");
+    let keyed = OpenRouter::local("http://127.0.0.1:1/v1", "abc".into(), APP, "Rig");
     assert_eq!(
         keyed.headers()[0],
         ("Authorization", "Bearer abc".to_string())

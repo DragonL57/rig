@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react';
  *  at build time, and the page reloaded when a doc's markdown changes. */
 function docs(): Plugin {
   return {
-    name: 'llx-docs',
+    name: 'rig-docs',
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
@@ -30,11 +30,11 @@ function docs(): Plugin {
   };
 }
 
-// The site is served from the domain root (https://cli.localix.ai/); public/ keeps every static URL as it was.
+// The site is served from its host root; public/ keeps every static URL as it was.
 // Two pages are built: the landing, and docs.html, the shell every docs page is prerendered into.
 export default defineConfig({
   plugins: [react(), docs()],
-  base: '/cli/',
+  base: '/',
   build: {
     outDir: 'dist',
     target: 'es2022',

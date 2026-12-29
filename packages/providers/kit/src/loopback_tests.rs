@@ -19,7 +19,7 @@ fn spec(state: Option<&str>) -> Listen<'_> {
         path: "/auth/callback",
         state,
         provider: "Test",
-        app: "llx",
+        app: "rig",
     }
 }
 
@@ -72,7 +72,7 @@ fn a_connection_that_says_nothing_does_not_hold_up_the_redirect() {
     let port: u16 = port.split('/').next().unwrap().parse().unwrap();
     let _idle = TcpStream::connect(("127.0.0.1", port)).unwrap();
     std::thread::Builder::new()
-        .name("llx-test-browser".into())
+        .name("rig-test-browser".into())
         .spawn(move || {
             let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
             write!(

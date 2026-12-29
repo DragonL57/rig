@@ -1,5 +1,5 @@
-//! The real `llx` binary in a pseudo-terminal, its screen read as a person sees it (`vt100`): a
-//! test types, presses keys and waits for what the screen shows, as one uses llx. Everything it
+//! The real `rig` binary in a pseudo-terminal, its screen read as a person sees it (`vt100`): a
+//! test types, presses keys and waits for what the screen shows, as one uses rig. Everything it
 //! touches is its own: a home, a config, sessions, a workspace, and the scripted model in place of
 //! the network.
 
@@ -37,7 +37,7 @@ pub(crate) mod key {
     pub(crate) const CTRL_Z: &str = "\x1a";
 }
 
-/// A session of `llx` at a terminal.
+/// A session of `rig` at a terminal.
 pub(crate) struct Term {
     child: Child,
     input: File,
@@ -48,14 +48,14 @@ pub(crate) struct Term {
 }
 
 impl Term {
-    /// `llx` with `args`, in a fresh home and workspace, thinking with `model`.
+    /// `rig` with `args`, in a fresh home and workspace, thinking with `model`.
     pub(crate) fn start(model: &Model, args: &[&str]) -> Self {
         let term = Self::spawn(model, args, &[]);
         term.wait_for("❯", Duration::from_secs(10));
         term
     }
 
-    /// `llx resume ID`, where session `id` was saved in the workspace with the tasks `turns`
+    /// `rig resume ID`, where session `id` was saved in the workspace with the tasks `turns`
     /// (their JSON array).
     pub(crate) fn resuming(model: &Model, id: &str, turns: &str) -> Self {
         Self::resuming_from(model, id, turns, None)
@@ -113,19 +113,19 @@ impl Term {
         self.home.path()
     }
 
-    /// `llx` with `args` and the variables `env`, not waited on.
+    /// `rig` with `args` and the variables `env`, not waited on.
     pub(crate) fn spawn(model: &Model, args: &[&str], env: &[(&str, &str)]) -> Self {
         Self::spawn_at(place(), model, args, env)
     }
 
     /// An interactive shell with job control, at its `$ ` prompt: what suspends and continues
-    /// `llx`. (The child of `Term::start` leads a session of its own, an orphaned process group,
-    /// where a stop signal is discarded.) `llx` is in `$LLX`.
+    /// `rig`. (The child of `Term::start` leads a session of its own, an orphaned process group,
+    /// where a stop signal is discarded.) `rig` is in `$RIG`.
     pub(crate) fn in_shell(model: &Model) -> Self {
         let env = [
             ("PS1", "$ "),
             ("HISTFILE", "/dev/null"),
-            ("LLX", env!("CARGO_BIN_EXE_llx")),
+            ("RIG", env!("CARGO_BIN_EXE_rig")),
         ];
         let term = Self::spawn_program("sh", place(), model, &["-i"], &env);
         term.wait_for("$ ", Duration::from_secs(10));
@@ -133,14 +133,14 @@ impl Term {
     }
 
     fn spawn_at(home: Arc<Home>, model: &Model, args: &[&str], env: &[(&str, &str)]) -> Self {
-        Self::spawn_program(env!("CARGO_BIN_EXE_llx"), home, model, args, env)
+        Self::spawn_program(env!("CARGO_BIN_EXE_rig"), home, model, args, env)
     }
 
-    /// `llx` with `args` in a terminal of `cols` by `rows`, at its prompt.
+    /// `rig` with `args` in a terminal of `cols` by `rows`, at its prompt.
     pub(crate) fn sized(model: &Model, args: &[&str], (cols, rows): (u16, u16)) -> Self {
         let size = [
-            ("LLX_TEST_COLS", cols.to_string()),
-            ("LLX_TEST_ROWS", rows.to_string()),
+            ("RIG_TEST_COLS", cols.to_string()),
+            ("RIG_TEST_ROWS", rows.to_string()),
         ];
         let env: Vec<(&str, &str)> = size.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let term = Self::spawn(model, args, &env);
@@ -167,7 +167,7 @@ impl Term {
                 .and_then(|(_, value)| value.parse().ok())
                 .unwrap_or(or)
         };
-        let (cols, rows) = (asked("LLX_TEST_COLS", COLS), asked("LLX_TEST_ROWS", ROWS));
+        let (cols, rows) = (asked("RIG_TEST_COLS", COLS), asked("RIG_TEST_ROWS", ROWS));
         let size = libc::winsize {
             ws_row: rows,
             ws_col: cols,
@@ -186,8 +186,8 @@ impl Term {
             .env("TERM", "xterm-256color")
             .env("OPENROUTER_API_KEY", FAKE_KEY)
             .env("OPENROUTER_BASE_URL", &model.base)
-            .env("LLX_PROVIDER", "openrouter")
-            .env("LLX_MODEL", "anthropic/claude-haiku-5.5")
+            .env("RIG_PROVIDER", "openrouter")
+            .env("RIG_MODEL", "anthropic/claude-haiku-5.5")
             .envs(env.iter().copied())
             .stdin(file(&slave))
             .stdout(file(&slave))
@@ -292,7 +292,7 @@ impl Term {
         })
     }
 
-    /// Wait up to `timeout` for llx to exit; its exit code, `None` if it did not.
+    /// Wait up to `timeout` for rig to exit; its exit code, `None` if it did not.
     pub(crate) fn exited(&mut self, timeout: Duration) -> Option<i32> {
         let status = || self.child.try_wait().ok().flatten();
         let status = eventually(timeout, Duration::from_millis(20), status)?;
@@ -315,7 +315,7 @@ impl Term {
         workspace(&self.home).join(name)
     }
 
-    /// The process of this terminal's `llx`.
+    /// The process of this terminal's `rig`.
     #[cfg_attr(
         not(target_os = "linux"),
         expect(dead_code, reason = "read in /proc, on Linux")
@@ -324,7 +324,7 @@ impl Term {
         self.child.id()
     }
 
-    /// Send llx `signal`, as a closed window (SIGHUP) or `kill` (SIGTERM) does.
+    /// Send rig `signal`, as a closed window (SIGHUP) or `kill` (SIGTERM) does.
     pub(crate) fn signal(&self, signal: libc::c_int) {
         let pid = libc::pid_t::try_from(self.child.id()).unwrap();
         // SAFETY: kill only sends a signal, to the child this harness started.

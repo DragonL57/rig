@@ -72,7 +72,7 @@ impl Connection {
                 let result = signed_in(&self.common.options.models)
                     .then(|| json!({}))
                     .ok_or_else(|| {
-                        Error::new(REQUIRED, "Not signed in yet: finish `llx acp --login`")
+                        Error::new(REQUIRED, "Not signed in yet: finish `rig acp --login`")
                     });
                 self.reply(&id, result)
             }
@@ -112,7 +112,7 @@ impl Connection {
         let (mail, models) = (self.pipe.mail(), self.common.options.models.clone());
         let (held, open) = (Arc::clone(&stage), link.is_none());
         let started = std::thread::Builder::new()
-            .name("llx-acp-sign-in".into())
+            .name("rig-acp-sign-in".into())
             .spawn(move || browser(&login, &provider, &models, &mail, (number, &held), open));
         let worker = started.map_err(|why| {
             crate::error::Failure::Environment(format!("could not start the sign-in: {why}"))
@@ -231,7 +231,7 @@ impl Connection {
         Ok(true)
     }
 
-    /// `logout` (v1) and `auth/logout` (v2): every saved sign-in forgotten, as `llx logout`
+    /// `logout` (v1) and `auth/logout` (v2): every saved sign-in forgotten, as `rig logout`
     /// does. A key in the environment stays, and still signs in; so does a host's written in the
     /// settings, named on stderr, as the answer has no place for it.
     pub(super) fn logout(&mut self, id: &Value) -> Served {

@@ -39,7 +39,7 @@ fn the_schema_is_the_one_its_source_names() {
 }
 
 #[test]
-fn every_message_llx_sends_is_one_the_specification_types() {
+fn every_message_rig_sends_is_one_the_specification_types() {
     let mut arguments = Map::new();
     arguments.insert("path".into(), json!("a.txt"));
     let asks = [
@@ -99,7 +99,7 @@ fn every_message_llx_sends_is_one_the_specification_types() {
 }
 
 #[test]
-fn llx_reads_a_response_as_json_rpc_has_it() {
+fn rig_reads_a_response_as_json_rpc_has_it() {
     let mut result = json!({"jsonrpc":"2.0","id":1,"result":{"tools":[]}});
     assert!(typed::<JSONRPCResultResponse>(&result).is_some());
     assert_eq!(answer(&mut result), Ok(json!({"tools":[]})));
@@ -117,7 +117,7 @@ fn llx_reads_a_response_as_json_rpc_has_it() {
 }
 
 #[test]
-fn llx_reads_a_handshake_as_the_specification_types_it() {
+fn rig_reads_a_handshake_as_the_specification_types_it() {
     let server = json!({"name":"s","version":"1"});
     let full = json!({
         "protocolVersion":"2025-11-25","instructions":"Use me.","_meta":{},
@@ -138,11 +138,11 @@ fn llx_reads_a_handshake_as_the_specification_types_it() {
         assert_eq!(spec.capabilities.tools.is_some(), tools, "{init}");
         assert_eq!(handshake(&init), Some(tools), "{init}");
     }
-    // The specification's, but a revision llx does not speak: refused, never misread.
+    // The specification's, but a revision rig does not speak: refused, never misread.
     let newer = json!({"protocolVersion":"2026-07-28","capabilities":{},"serverInfo":server});
     assert!(typed::<InitializeResult>(&newer).is_some());
     assert_eq!(handshake(&newer), None);
-    // Not the specification's in what llx uses: refused too.
+    // Not the specification's in what rig uses: refused too.
     for broken in [
         json!({"protocolVersion":"2025-11-25","capabilities":{}}),
         json!({"protocolVersion":"2025-11-25","capabilities":"x","serverInfo":server}),
@@ -152,15 +152,15 @@ fn llx_reads_a_handshake_as_the_specification_types_it() {
         assert!(typed::<InitializeResult>(&broken).is_none(), "{broken}");
         assert_eq!(handshake(&broken), None, "{broken}");
     }
-    // Not the specification's in a part llx does not use (a server named without its version):
-    // taken, as llx reads no more than it uses.
+    // Not the specification's in a part rig does not use (a server named without its version):
+    // taken, as rig reads no more than it uses.
     let unversioned = json!({"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"s"}});
     assert!(typed::<InitializeResult>(&unversioned).is_none());
     assert_eq!(handshake(&unversioned), Some(true));
 }
 
 #[test]
-fn llx_reads_a_tool_list_page_as_the_specification_types_it() {
+fn rig_reads_a_tool_list_page_as_the_specification_types_it() {
     let tool = json!({"name":"read","inputSchema":{"type":"object"}});
     let rich = json!({
         "name":"write","title":"Write","description":"Writes a file.","_meta":{},
@@ -188,7 +188,7 @@ fn llx_reads_a_tool_list_page_as_the_specification_types_it() {
         assert!(typed::<ListToolsResult>(&broken).is_none(), "{broken}");
         assert_eq!(page(&mut broken.clone()), None, "{broken}");
     }
-    // A field llx uses, of a type the specification does not allow: the page is refused. A null
+    // A field rig uses, of a type the specification does not allow: the page is refused. A null
     // reads as no cursor, as it does to the types.
     let mut odd = json!({"tools":[],"nextCursor":5});
     assert!(typed::<ListToolsResult>(&odd).is_none());
@@ -199,7 +199,7 @@ fn llx_reads_a_tool_list_page_as_the_specification_types_it() {
 }
 
 #[test]
-fn llx_reads_a_tool_result_as_the_specification_types_it() {
+fn rig_reads_a_tool_result_as_the_specification_types_it() {
     let text = json!({"type":"text","text":"done"});
     for result in [
         json!({"content":[text]}),
@@ -222,11 +222,11 @@ fn llx_reads_a_tool_result_as_the_specification_types_it() {
     let null = json!({"content":[],"isError":null});
     assert!(typed::<CallToolResult>(&null).is_some());
     assert_eq!(is_error(&null), Some(false));
-    // A field llx uses, of a type the specification does not allow: the result is refused.
+    // A field rig uses, of a type the specification does not allow: the result is refused.
     let odd = json!({"content":[],"isError":"true"});
     assert!(typed::<CallToolResult>(&odd).is_none());
     assert_eq!(is_error(&odd), None);
-    // Not the specification's in a part llx does not read: passed to the model as written.
+    // Not the specification's in a part rig does not read: passed to the model as written.
     let unlisted = json!({"content":"x","isError":true});
     assert!(typed::<CallToolResult>(&unlisted).is_none());
     assert_eq!(is_error(&unlisted), Some(true));

@@ -16,18 +16,12 @@ A release is a pushed tag `vX.Y.Z`; CI builds and publishes the rest.
 4. Tag and push the tag:
 
    ```bash
-   git tag -a vX.Y.Z -m "llx X.Y.Z"
+   git tag -a vX.Y.Z -m "rig X.Y.Z"
    git push origin vX.Y.Z
    ```
 
 A version with a suffix (`v1.0.0-rc.1`) is published as a prerelease, which `install.sh`'s
 "latest" skips.
-
-After the release is published, bring the `localix-cli` entry of
-`localixd/crates/registry/data/extra.json` in
-[localix-code](https://github.com/localixai/localix-code) to it: the version, the archives'
-addresses and their digests from `SHA256SUMS`. People who add llx from localixd get it with
-localixd's next release.
 
 ## What CI does
 
@@ -45,41 +39,41 @@ localixd's next release.
    - Windows (`windows-latest`): `x86_64-pc-windows-msvc`, and `aarch64-pc-windows-msvc`, which is
      built there and not run. The C runtime is in the binary (`.cargo/config.toml`).
 
-   Each archive (`localix-cli-<target>.tar.gz`) holds the binary (`llx.exe` for Windows), `README.md` and
+   Each archive (`rig-cli-<target>.tar.gz`) holds the binary (`rig.exe` for Windows), `README.md` and
    `LICENSE`. The x86_64 Windows archive is unpacked and must answer an editor's `initialize`. The binary
    is run with `--version` before upload; on Linux it must also run `--version` in a plain
    `ubuntu:22.04` container with no network, and on macOS the universal archive must unpack, run
    and hold both architectures.
 4. **publish**: joins every platform's `SHA256SUMS`, checks them against the archives, attests
-   where each archive was built (`gh attestation verify localix-cli-<target>.tar.gz --repo localixai/localix-cli`),
+   where each archive was built (`gh attestation verify rig-cli-<target>.tar.gz --repo DragonL57/rig`),
    and runs `gh release create vX.Y.Z` with the archives, `SHA256SUMS` and `install.sh`, and the
    CHANGELOG section as the notes.
 5. **image-arch** and **image**: on each architecture's runner, the image of
    `scripts/image/Dockerfile` with the release's Linux archive, run with `--version` and pushed as
-   `ghcr.io/localixai/localix-cli:X.Y.Z-amd64` and `-arm64`; then both joined under `X.Y.Z` (and `latest`,
+   `ghcr.io/DragonL57/rig:X.Y.Z-amd64` and `-arm64`; then both joined under `X.Y.Z` (and `latest`,
    but for a prerelease). The package is public, as the repository is (an anonymous `docker pull`
    works).
 6. **npm**, for a version without a suffix (`npm.yml`, below).
 7. **major**, for a version without a suffix: the major tag (`v0` for `0.x.y`) moves to the
-   released commit, so `uses: localixai/localix-cli@v0` follows the releases. It starts no workflow. The
+   released commit, so `uses: DragonL57/rig@v0` follows the releases. It starts no workflow. The
    workflow's token cannot move it onto a commit whose `.github/workflows` differ from `main`'s
    (when `main` gained a workflow change after the tag); the job then fails with the two `git`
    commands that move it by hand.
 
-`scripts/install.sh` reads `releases/latest` (or `LLX_VERSION`) and verifies the archive against
+`scripts/install.sh` reads `releases/latest` (or `RIG_VERSION`) and verifies the archive against
 `SHA256SUMS`, so a release is installable as soon as it is published.
-`llx.sh/install` is the same script (the site copies it at each deploy, `site/prerender.mjs`).
-`mise use -g github:localixai/localix-cli` picks the archive for the machine by its name, and
-`cargo binstall --git https://github.com/localixai/localix-cli localix-cli` takes it by
+`https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh` is the same script (the site copies it at each deploy, `site/prerender.mjs`).
+`mise use -g github:DragonL57/rig` picks the archive for the machine by its name, and
+`cargo binstall --git https://github.com/DragonL57/rig rig-cli` takes it by
 `[package.metadata.binstall]` in `apps/cli/Cargo.toml`: keep the archives' names
-`localix-cli-<target>.tar.gz`, with `llx` (`llx.exe`) at their top, or both break. After a release that changes the
+`rig-cli-<target>.tar.gz`, with `rig` (`rig.exe`) at their top, or both break. After a release that changes the
 archives, their targets or the image, try each once (`mise`, `cargo binstall`, the image) on a
 clean machine.
 
 ## npm
 
-`.github/workflows/npm.yml` publishes `@localix-ai/llx`, a Node launcher (`npm/llx/`), and four
-platform packages `@localix-ai/llx-<os>-<arch>` (`npm/platform/`), each holding the executable of
+`.github/workflows/npm.yml` publishes `@rig/rig`, a Node launcher (`npm/rig/`), and four
+platform packages `@rig/rig-<os>-<arch>` (`npm/platform/`), each holding the executable of
 the release's archive for it. It downloads the archives from the GitHub release, checks with
 `gh attestation verify` that this repository's release workflow built them, then
 `scripts/npm-pack` checks them against `SHA256SUMS` and packs, and `scripts/npm-smoke` installs
@@ -110,9 +104,9 @@ The action (`action.yml` at the root) is listed by hand: the release CI made is 
 "Publish this Action to the GitHub Marketplace" ticked, with the categories Continuous
 integration and Code review (the first time, GitHub asks the publisher to accept the
 Marketplace's agreement and to have two-factor authentication). `action.yml`'s `description`
-stays under 125 characters, the Marketplace's limit, and its `name` unique there: `llx agent`, as
-a GitHub user is named `llx` (the listing is `github.com/marketplace/actions/llx-agent`; workflows
-still say `uses: localixai/localix-cli@v0`).
+stays under 125 characters, the Marketplace's limit, and its `name` unique there: `rig agent`, as
+the owner is named `rig` (the listing is `github.com/marketplace/actions/rig-agent`; workflows
+still say `uses: DragonL57/rig@v0`).
 
 ## Locally
 

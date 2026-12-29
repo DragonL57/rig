@@ -1,4 +1,4 @@
-//! `llx sessions`, `llx resume` and `llx spend`: every run is a session, kept as a JSON Lines
+//! `rig sessions`, `rig resume` and `rig spend`: every run is a session, kept as a JSON Lines
 //! file of its tasks and how each ended. The conversation itself is not kept, so `resume` starts a
 //! new one that is told what the session asked before, and records into the same session.
 
@@ -18,13 +18,13 @@ const LISTED: usize = 30;
 /// Characters of a session's first task in the list.
 const TASK_CHARS: usize = 60;
 
-/// Where sessions are kept: `LLX_SESSIONS`, else `~/.llx/sessions`.
+/// Where sessions are kept: `RIG_SESSIONS`, else `~/.rig/sessions`.
 pub(crate) fn store() -> Sessions {
-    let dir = match std::env::var_os("LLX_SESSIONS").filter(|dir| !dir.is_empty()) {
+    let dir = match std::env::var_os("RIG_SESSIONS").filter(|dir| !dir.is_empty()) {
         Some(dir) => PathBuf::from(dir),
         None => tools::home()
             .unwrap_or_default()
-            .join(".llx")
+            .join(".rig")
             .join("sessions"),
     };
     Sessions { dir }
@@ -63,7 +63,7 @@ fn children(session: &Session, agents: &[Session]) -> usize {
         .count()
 }
 
-/// One session as `llx sessions` lists it: its id, when, how many tasks, where, the first one,
+/// One session as `rig sessions` lists it: its id, when, how many tasks, where, the first one,
 /// and how many agents it started.
 fn row(session: &Session, agents: usize) -> String {
     let shown = titled(session);
@@ -146,7 +146,7 @@ pub(crate) fn home_relative(dir: &Path) -> String {
     }
 }
 
-/// `llx resume` and `llx exec resume`: the session `id` names, else the newest one that ran in
+/// `rig resume` and `rig exec resume`: the session `id` names, else the newest one that ran in
 /// this workspace (else the newest of all, said so), going on with `prompt` as `kind`.
 pub(crate) fn resume(
     id: Option<&str>,
@@ -160,7 +160,7 @@ pub(crate) fn resume(
     let session = chosen(id, &here)?;
     if !session.workspace.is_empty() && session.workspace != here {
         error::note(&format!(
-            "llx: session {} ran in {}; this one runs in {here}\n",
+            "rig: session {} ran in {}; this one runs in {here}\n",
             session.id,
             printable(&session.workspace)
         ));
@@ -168,7 +168,7 @@ pub(crate) fn resume(
     run::run(prompt, options, Some(session), kind, front)
 }
 
-/// `llx spend`: what the session `id` names spent, else the newest one of this directory (else
+/// `rig spend`: what the session `id` names spent, else the newest one of this directory (else
 /// the newest of all), on stdout.
 pub(crate) fn spend(id: Option<&str>) -> Result<i32, Failure> {
     let here = std::env::current_dir()
@@ -190,7 +190,7 @@ fn chosen(id: Option<&str>, here: &str) -> Result<Session, Failure> {
                 .ok_or(HistoryError::Empty)
         }
     };
-    session.map_err(|why| Failure::Usage(format!("{why}: `llx sessions` lists the saved ones")))
+    session.map_err(|why| Failure::Usage(format!("{why}: `rig sessions` lists the saved ones")))
 }
 
 #[cfg(test)]

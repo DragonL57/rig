@@ -1,7 +1,7 @@
-//! The gallery: llx's screens drawn as pictures, to look at them all at once. A tool, not a
+//! The gallery: rig's screens drawn as pictures, to look at them all at once. A tool, not a
 //! check: each scene is a flow of the real binary at a pseudo-terminal with a scripted model
 //! (as `tui`'s are), that takes a picture where a person would look, into
-//! `target/llx-gallery/<scene>/<nn>-<name>.svg`, with `index.html` listing them all.
+//! `target/rig-gallery/<scene>/<nn>-<name>.svg`, with `index.html` listing them all.
 //!
 //! ```sh
 //! scripts/gallery            # every scene, then the page's path

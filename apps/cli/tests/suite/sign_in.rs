@@ -6,7 +6,7 @@ use crate::common::home::{FAKE_KEY, Home, text};
 #[test]
 fn logout_forgets_every_saved_sign_in_without_showing_it() {
     let home = Home::new();
-    let config = home.path().join("config/llx");
+    let config = home.path().join("config/rig");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(config.join("credentials"), FAKE_KEY).unwrap();
     std::fs::write(config.join("openai.json"), "{\"access_token\": \"secret\"}").unwrap();
@@ -96,27 +96,27 @@ fn logout_names_a_host_whose_key_stays_in_the_settings() {
     assert_eq!(out.status.code(), Some(0), "{stderr}");
     assert!(!stdout.contains("No saved sign-in."), "{stdout}");
     assert!(
-        stderr.contains("work's key is still in") && stderr.contains("llx/settings.json"),
+        stderr.contains("work's key is still in") && stderr.contains("rig/settings.json"),
         "{stderr}"
     );
     assert!(!stderr.contains("box") && !stderr.contains("sk-of-the-host"));
     // The person's file is left as it is.
-    let kept = std::fs::read_to_string(home.path().join("config/llx/settings.json")).unwrap();
+    let kept = std::fs::read_to_string(home.path().join("config/rig/settings.json")).unwrap();
     assert_eq!(kept, settings.to_string());
 }
 
 #[test]
-fn logout_removes_the_keys_llx_saved_for_hosts_and_names_the_ones_written_by_hand() {
+fn logout_removes_the_keys_rig_saved_for_hosts_and_names_the_ones_written_by_hand() {
     let home = Home::new();
     let settings = serde_json::json!({"hosts": [
         {"name": "mine", "url": "https://mine.example/v1", "key": "sk-by-hand"},
         {"name": "work", "url": "https://llm.example/v1", "saved_key": true},
     ]});
     home.with_settings(&settings);
-    let config = home.path().join("config/llx");
+    let config = home.path().join("config/rig");
     let (saved, own) = (config.join("host-key-work"), config.join("key-notes"));
     std::fs::write(&saved, "sk-of-login\n").unwrap();
-    // A file the person put there is no key llx saved.
+    // A file the person put there is no key rig saved.
     std::fs::write(&own, "mine").unwrap();
     let out = home.run(&["logout"]);
     let (stdout, stderr) = (text(&out.stdout), text(&out.stderr));

@@ -9,10 +9,10 @@ use super::{Client, root};
 use crate::common::home::Home;
 use crate::common::model::Model;
 
-/// `llx acp` with no key in its environment, its browser opener stood in for, as a v2 client
+/// `rig acp` with no key in its environment, its browser opener stood in for, as a v2 client
 /// with `elicitation` capabilities.
 fn signed_out(home: &Home, model: &Model, elicitation: &Value) -> Client {
-    let mut command = home.llx(&["acp"]);
+    let mut command = home.rig(&["acp"]);
     command
         .env("PATH", with_opener(home.path()))
         .env("OPENED", home.path().join("opened"))

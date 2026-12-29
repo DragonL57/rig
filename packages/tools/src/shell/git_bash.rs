@@ -7,8 +7,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// What the person is told when there is no bash.
-pub(super) const NONE: &str = "llx runs commands with the bash of Git for Windows, and found none: \
-install it (https://gitforwindows.org, or `winget install Git.Git`), then start llx again";
+pub(super) const NONE: &str = "rig runs commands with the bash of Git for Windows, and found none: \
+install it (https://gitforwindows.org, or `winget install Git.Git`), then start rig again";
 
 /// The longest command line Windows starts a program with, less room for the program's own path.
 const LONGEST: usize = 32_000;

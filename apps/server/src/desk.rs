@@ -46,7 +46,7 @@ enum Wake {
 /// The requests as wakes, on a thread of its own until the interface's connection ends: the
 /// desk waits on one channel for them and for its lanes' ends, and never polls.
 fn forward(requests: Receiver<Request>, wake: &Sender<Wake>) {
-    let forwarder = std::thread::Builder::new().name("llx-lane-requests".into());
+    let forwarder = std::thread::Builder::new().name("rig-lane-requests".into());
     let told = wake.clone();
     let spawned = forwarder.spawn(move || {
         for request in requests {
@@ -136,13 +136,13 @@ impl<'e> Desk<'e> {
             .lanes
             .wait_until(Duration::from_secs(1), |open| open < MAX_LANES)
         {
-            let said = format!("llx: {MAX_LANES} sessions are open: stop or quit one first");
+            let said = format!("rig: {MAX_LANES} sessions are open: stop or quit one first");
             return ui.send(Event::Error(said));
         }
         match target {
             Target::New => match shared.seat(shared.history.start(), Some(ui.clone())) {
                 Ok(seat) => self.open(scope, seat, None, false),
-                Err(why) => ui.send(Event::Error(format!("llx: {why}"))),
+                Err(why) => ui.send(Event::Error(format!("rig: {why}"))),
             },
             Target::Saved(id) => {
                 let seat = shared.history.load(&id);
@@ -152,7 +152,7 @@ impl<'e> Desk<'e> {
                         seat.context = shared.fresh.resumed(&seat.session, root);
                         self.open(scope, seat, None, false);
                     }
-                    Err(why) => ui.send(Event::Error(format!("llx: {why}"))),
+                    Err(why) => ui.send(Event::Error(format!("rig: {why}"))),
                 }
             }
         }
@@ -204,7 +204,7 @@ impl<'e> Desk<'e> {
             id: id.clone(),
             wake,
         };
-        let thread = std::thread::Builder::new().name("llx-lane".into());
+        let thread = std::thread::Builder::new().name("rig-lane".into());
         let started = thread.spawn_scoped(scope, move || {
             let _leaving = leaving;
             let work: Work = Box::new(move |rig| {
@@ -224,7 +224,7 @@ impl<'e> Desk<'e> {
         });
         if let Err(why) = started {
             drop(self.ui.for_lane(&id).ends());
-            let said = format!("llx: session {id} could not start (no thread: {why})");
+            let said = format!("rig: session {id} could not start (no thread: {why})");
             self.ui.send(Event::Error(said));
         }
     }

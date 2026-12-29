@@ -7,7 +7,7 @@ use crate::common::home::{Home, text};
 use crate::common::model::{Model, Reply};
 
 /// What the model is asked as a conversation is summed up.
-const ASKED: &str = "A note from llx, not from the user. This conversation has come";
+const ASKED: &str = "A note from rig, not from the user. This conversation has come";
 
 /// A task of so many outputs of so many rows, run with `args` and `settings`, `more` in the model's
 /// script: the messages of each request the model had, as text, and the run's JSON events.

@@ -20,7 +20,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-/// The catalog's types, the one place that says which fields llx keeps.
+/// The catalog's types, the one place that says which fields rig keeps.
 #[path = "src/types.rs"]
 #[expect(
     dead_code,
@@ -61,7 +61,7 @@ fn main() {
         let folder = path.join("models");
         for (model_id, file) in files(&folder, &folder) {
             let model = resolve(read(&file), &provider, &data.join("models"));
-            // Cut by the types llx reads it with: one that does not read as a model is left out,
+            // Cut by the types rig reads it with: one that does not read as a model is left out,
             // as a run would leave it out.
             if let Ok(model) = serde_json::from_value::<types::Model>(model) {
                 models.insert(model_id, serde_json::to_value(model).unwrap());

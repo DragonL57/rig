@@ -124,7 +124,7 @@ async function main() {
   const asked: Price = earlier.price ?? (await price(v.model!, v.host!));
   const each = v.record ? (call: Call) => fs.appendFileSync(v.record!, `${JSON.stringify(call)}\n`) : undefined;
   const door = meter({ key, model: v.model!, host: v.host!, effort: v.effort!, each });
-  const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "llx-compare-"))), logs = v.logs ? path.resolve(v.logs) : path.join(scratch, "logs");
+  const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "rig-compare-"))), logs = v.logs ? path.resolve(v.logs) : path.join(scratch, "logs");
   fs.mkdirSync(logs, { recursive: true });
   // The MCP job's too, though it be left out: each agent does it first.
   const tests = Object.fromEntries([...tasks, "mcpkit"].map((t) => [t, score(path.join(HERE, "tasks", t, "ref")).pass]));

@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { type Agent, agent, command, did } from "./agents";
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "llx-bench-test-"));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rig-bench-test-"));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 /** A log of these lines in the test's directory. */
@@ -27,7 +27,7 @@ test("a command failed unless it exited 0: a code, a timeout, a signal, a call r
     bash("Killed by signal: 9\nWall time: 3.0 seconds\nOutput:\n"),
     bash("the command is outside the sandbox: ask again with escalate", true),
   ]);
-  expect(did("llx", events, {}).failed_commands).toBe(4);
+  expect(did("rig", events, {}).failed_commands).toBe(4);
 });
 
 test("a log cut off in its last line is read up to it", () => {
@@ -35,16 +35,16 @@ test("a log cut off in its last line is read up to it", () => {
     event({ type: "turn", input_tokens: 10, cached_tokens: 5, output_tokens: 2, model_ms: 1500 }),
     '{"type":"tool.call","name":"ba',
   ]);
-  const d = did("llx", events, {});
+  const d = did("rig", events, {});
   expect(d.requests).toEqual([{ input: 10, cached: 5, output: 2 }]);
   expect(d.model_s).toBe(1.5);
 });
 
-test("an llx given by its path is known by its bytes, whether or not this repository built one", () => {
-  const binary = path.join(dir, "llx");
-  fs.writeFileSync(binary, "#!/bin/sh\necho llx 9.9.9\n", { mode: 0o755 });
-  const a = agent(`old=llx:${binary}`);
-  expect(a).toMatchObject({ label: "old", kind: "llx", path: binary, version: "llx 9.9.9", commit: null });
+test("a rig given by its path is known by its bytes, whether or not this repository built one", () => {
+  const binary = path.join(dir, "rig");
+  fs.writeFileSync(binary, "#!/bin/sh\necho rig 9.9.9\n", { mode: 0o755 });
+  const a = agent(`old=rig:${binary}`);
+  expect(a).toMatchObject({ label: "old", kind: "rig", path: binary, version: "rig 9.9.9", commit: null });
   expect(a.bytes).toBe(fs.statSync(binary).size);
 });
 
@@ -80,7 +80,7 @@ test("Codex is given the task's MCP server as its settings name one: the program
 
 test("a run that read the task's server is known, and one that called it is not", () => {
   const ran = (command: string) =>
-    did("llx", log("server.jsonl", [event({ type: "tool.call", name: "bash", arguments: { command } })]), {}).read_server;
+    did("rig", log("server.jsonl", [event({ type: "tool.call", name: "bash", arguments: { command } })]), {}).read_server;
   expect(ran("cat /tmp/x.plugin/server.ts")).toBe(true);
   expect(ran("mcp shop list_customers '{}'")).toBe(false);
   const codex = (command: string) =>

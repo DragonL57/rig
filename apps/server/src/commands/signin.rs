@@ -1,4 +1,4 @@
-//! Signing in to a provider, for `/login`, and `llx logout`, which forgets every saved sign-in.
+//! Signing in to a provider, for `/login`, and `rig logout`, which forgets every saved sign-in.
 //! Keys and tokens are never shown: a key is read with the echo off, and only its masked ends
 //! are printed.
 
@@ -61,7 +61,7 @@ fn come_back(
     pasted: &dyn Fn(&str) -> Result<String, String>,
 ) -> Result<Option<String>, String> {
     let prompt = format!(
-        "{path} › Finish signing in in the browser; llx goes on by itself. If the browser is \
+        "{path} › Finish signing in in the browser; rig goes on by itself. If the browser is \
          on another machine, paste the address it ended on (Enter checks again, q goes back)"
     );
     let back = Mutex::new(None);
@@ -92,7 +92,7 @@ fn come_back(
     }
 }
 
-/// `llx logout`: forget every saved sign-in.
+/// `rig logout`: forget every saved sign-in.
 pub(super) fn logout() -> Result<i32, Failure> {
     let mut any = false;
     let mut in_env = vec![];

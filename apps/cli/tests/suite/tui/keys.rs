@@ -14,7 +14,7 @@ fn the_key_reader_sleeps_while_nobody_types() {
     let term = Term::start(&model, &[]);
     let tasks = std::path::PathBuf::from(format!("/proc/{}/task", term.pid()));
     let named = |task: &std::path::PathBuf| {
-        std::fs::read_to_string(task.join("comm")).is_ok_and(|name| name.trim() == "llx-keys")
+        std::fs::read_to_string(task.join("comm")).is_ok_and(|name| name.trim() == "rig-keys")
     };
     let reader = (std::fs::read_dir(tasks).unwrap().flatten())
         .map(|task| task.path())
@@ -45,7 +45,7 @@ fn the_key_reader_sleeps_while_nobody_types() {
 #[test]
 fn the_editor_has_the_keys_while_it_runs() {
     let model = Model::start(vec![]);
-    let place = std::env::temp_dir().join(format!("llx-editor-{}", std::process::id()));
+    let place = std::env::temp_dir().join(format!("rig-editor-{}", std::process::id()));
     std::fs::create_dir_all(&place).unwrap();
     let editor = place.join("editor.sh");
     let script =
@@ -66,7 +66,7 @@ fn the_editor_has_the_keys_while_it_runs() {
 #[test]
 fn what_an_editor_saved_with_windows_line_endings_is_plain_lines_in_the_prompt() {
     let model = Model::start(vec![Reply::done("Read.")]);
-    let place = std::env::temp_dir().join(format!("llx-editor-crlf-{}", std::process::id()));
+    let place = std::env::temp_dir().join(format!("rig-editor-crlf-{}", std::process::id()));
     std::fs::create_dir_all(&place).unwrap();
     let editor = place.join("editor.sh");
     std::fs::write(&editor, "#!/bin/sh\nprintf 'one\\r\\ntwo\\r\\n' > \"$1\"\n").unwrap();

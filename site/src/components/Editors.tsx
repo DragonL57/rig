@@ -1,10 +1,9 @@
 import { EDITOR_DOCS, onSite } from '../links';
 import './Editors.css';
 
-/** Where llx was run by us, with the steps written down (docs/editors.md). */
+/** Where rig was run by us, with the steps written down (docs/editors.md). */
 const TRIED = [
   { name: 'Zed', href: `${EDITOR_DOCS}#zed` },
-  { name: 'VS Code', href: `${EDITOR_DOCS}#vs-code` },
   { name: 'Neovim', href: `${EDITOR_DOCS}#neovim` },
   { name: 'Emacs', href: `${EDITOR_DOCS}#emacs` },
 ];
@@ -14,7 +13,6 @@ const TAKES = [
   { name: 'T3 Code', href: 'https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-acp.md' },
   { name: 'Sublime Text', href: 'https://github.com/debjan/sublime-acp' },
   { name: 'Qt Creator', href: 'https://doc.qt.io/qtcreator/creator-how-to-use-acp-client.html' },
-  { name: 'Obsidian', href: 'https://github.com/localixai/localix-code/tree/main/apps/obsidian' },
 ];
 
 const GAINS = [
@@ -23,15 +21,15 @@ const GAINS = [
   { name: 'Room to move', text: 'ACP is an open protocol: change the editor and keep the agent, or the other way round.' },
 ];
 
-/** The editors that run llx over the Agent Client Protocol, and what that gives. */
+/** The editors that run rig over the Agent Client Protocol, and what that gives. */
 export function Editors() {
   return (
     <section className="editors wrap" aria-labelledby="editors-title">
       <header>
         <h2 id="editors-title">Stay in your editor</h2>
         <p>
-          llx speaks the <a href="https://agentclientprotocol.com">Agent Client Protocol</a>. An editor that does too
-          runs it as its own agent: the command is <code>llx</code>, the argument <code>acp</code>.
+          rig speaks the <a href="https://agentclientprotocol.com">Agent Client Protocol</a>. An editor that does too
+          runs it as its own agent: the command is <code>rig</code>, the argument <code>acp</code>.
         </p>
       </header>
       <ul className="editors-names">
@@ -43,8 +41,7 @@ export function Editors() {
         ))}
       </ul>
       <p className="editors-key">
-        In the first four we have run it, and the steps are written down. Obsidian has our own plugin, Localix Code.
-        The others start an agent by its command; we have not tried llx there yet. <a href="https://agentclientprotocol.com/get-started/clients">Every ACP client</a>
+        The editors above start an agent by its command. <a href="https://agentclientprotocol.com/get-started/clients">Every ACP client</a>
       </p>
       <dl>
         {GAINS.map(({ name, text }) => (

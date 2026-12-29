@@ -40,4 +40,4 @@ if [ -n "$dirty" ]; then
   exit 1
 fi
 
-LLX_CHECK_BASE=$base exec "$root/scripts/check" --fast
+RIG_CHECK_BASE=$base exec "$root/scripts/check" --fast

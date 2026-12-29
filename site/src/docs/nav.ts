@@ -7,7 +7,7 @@ export type NavGroup = { title: string; blurb: string; pages: NavPage[] };
 export const NAV: NavGroup[] = [
   {
     title: 'Start',
-    blurb: 'Install llx, pick a model, run it in a terminal or connect your editor.',
+    blurb: 'Install rig, pick a model, run it in a terminal or connect your editor.',
     pages: [
       { slug: 'install', source: 'docs/install.md' },
       { slug: 'usage', source: 'docs/usage.md' },
@@ -16,7 +16,7 @@ export const NAV: NavGroup[] = [
   },
   {
     title: 'CI and scripts',
-    blurb: 'llx exec and llx decide in a pipeline: the GitHub Action, exit codes, shell recipes, ready-made workflows, and how the action compares with other agents\' actions.',
+    blurb: 'rig exec and rig decide in a pipeline: the GitHub Action, exit codes, shell recipes, ready-made workflows, and how the action compares with other agents\' actions.',
     pages: [
       { slug: 'ci', source: 'docs/ci.md' },
       { slug: 'recipes', source: 'docs/recipes.md' },
@@ -26,7 +26,7 @@ export const NAV: NavGroup[] = [
   },
   {
     title: 'Reference',
-    blurb: 'The tools and result, modes and approvals, llx in other agents, the exit codes, the JSON events and llx decide.',
+    blurb: 'The tools and result, modes and approvals, rig in other agents, the exit codes, the JSON events and rig decide.',
     pages: [
       { slug: 'tools', source: 'docs/tools.md' },
       { slug: 'modes', source: 'docs/modes.md' },
@@ -43,7 +43,7 @@ export const UNLISTED: Record<string, string> = {
 
 /** The index at /docs. */
 export const INDEX = {
-  title: 'Localix CLI docs',
+  title: 'Rig CLI docs',
   description:
-    'How to run llx in your terminal, connect it to an editor, or use it in scripts and CI: setup, tools, modes and exit codes.',
+    'How to run rig in your terminal, connect it to an editor, or use it in scripts and CI: setup, tools, modes and exit codes.',
 };

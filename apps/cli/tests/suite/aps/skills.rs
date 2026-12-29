@@ -315,7 +315,7 @@ fn agent_skills_optional_fields_are_accepted() {
 
 #[test]
 fn core_7_1_an_invalid_skill_is_reported_by_its_path_on_stderr_and_in_the_log() {
-    // §7.1: "The client SHOULD report the invalid skill." Host choice: llx reports it on stderr in
+    // §7.1: "The client SHOULD report the invalid skill." Host choice: rig reports it on stderr in
     // `exec` and in the log, naming the skill's path.
     let lab = Lab::new();
     let plugin = lab.plugin("probe");

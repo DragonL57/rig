@@ -1,4 +1,4 @@
-# llx reads each dependency update. When a pull request changes a manifest or a lockfile (the one
+# rig reads each dependency update. When a pull request changes a manifest or a lockfile (the one
 # Dependabot or Renovate opens, or yours), the agent works out which packages move and by how
 # much, reads what each new version changed (the release notes, the changelog), looks in your code
 # for what that touches, and runs the tests on the merged tree. A second job says it in one
@@ -14,7 +14,7 @@
 # (AGENTS.md, CLAUDE.md) and tests are the pull request's, as Dependabot's branch is in the
 # repository. Pull requests from forks are skipped: their code would run next to the key. The key is
 # hidden from commands, but assume a command could read it: use a key with a spend limit.
-name: llx reads a dependency update
+name: rig reads a dependency update
 
 on:
   pull_request:
@@ -44,7 +44,7 @@ on:
       - '**/pyproject.toml'
 
 concurrency:
-  group: llx-deps-${{ github.event.pull_request.number }}
+  group: rig-deps-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions: {}
@@ -58,14 +58,14 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      result: ${{ steps.llx.outputs.result }}
+      result: ${{ steps.rig.outputs.result }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: llx
-        uses: localixai/localix-cli@v0
+      - id: rig
+        uses: DragonL57/rig@v0
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GH_TOKEN: ${{ github.token }}
@@ -124,7 +124,7 @@ jobs:
           RESULT: ${{ needs.read.outputs.result }}
         run: |
           set -euo pipefail
-          marker='<!-- llx:deps -->'
+          marker='<!-- rig:deps -->'
           run="$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
           # The model's text cannot hold a marker of its own: an HTML comment opener is dropped.
           body=$(jq -r --arg marker "$marker" --arg run "$run" '
@@ -135,7 +135,7 @@ jobs:
                 "\n\n**Where it touches this code:**\n\n"
                 + ([.affected[] | "- `\(.path)\(if .line > 0 then ":\(.line)" else "" end)`: \(.why)"] | join("\n"))
               end)
-            + "\n\n**Testing:** \(.testing)\n\n<sub>llx · [run](\($run))</sub>"' <<< "$RESULT")
+            + "\n\n**Testing:** \(.testing)\n\n<sub>rig · [run](\($run))</sub>"' <<< "$RESULT")
           id=$(gh api "repos/$GH_REPO/issues/$PR/comments" --paginate \
             --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | sed -n 1p)
           if [ -n "$id" ]; then

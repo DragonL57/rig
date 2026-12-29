@@ -30,7 +30,7 @@ fn slash_down_enter_opens_model_which_applies_the_one_chosen() {
     term.wait_for("Worked for", LONG);
     let used = model.requests()[0]["model"].as_str().unwrap().to_string();
     assert_eq!(used, "openai/gpt-6.3-astra");
-    let settings = std::fs::read_to_string(term.file("../config/llx/settings.json")).unwrap();
+    let settings = std::fs::read_to_string(term.file("../config/rig/settings.json")).unwrap();
     assert!(settings.contains(&used), "{used} is not in {settings}");
 }
 
@@ -61,7 +61,7 @@ fn a_model_switch_names_the_settings_file_from_the_home_directory() {
     term.type_text("/model").press(key::ENTER);
     term.wait_for("• Model", LONG);
     term.press(key::DOWN).press(key::ENTER);
-    term.wait_for("saved as the default in ~/config/llx/settings.json", LONG);
+    term.wait_for("saved as the default in ~/config/rig/settings.json", LONG);
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn a_model_switch_never_writes_over_settings_it_cannot_read() {
     let mut term = Term::start(&model, &[]);
     term.type_text("/model").press(key::ENTER);
     term.wait_for("• Model", LONG);
-    let settings = term.home().join("config/llx/settings.json");
+    let settings = term.home().join("config/rig/settings.json");
     std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
     let broken = "{\"hosts\": [{\"name\": \"work\", \"key\": \"sk\"}],}";
     std::fs::write(&settings, broken).unwrap();
@@ -96,7 +96,7 @@ fn a_key_pasted_at_login_is_said_saved_once_and_where_from_the_home_directory() 
     term.wait_for("paste it and press Enter", LONG);
     term.type_text("sk-or-v1-a-test-key-0123").press(key::ENTER);
     term.wait_for(
-        "Saved the key sk-or-...0123 in ~/config/llx/credentials.",
+        "Saved the key sk-or-...0123 in ~/config/rig/credentials.",
         LONG,
     );
 }
@@ -126,7 +126,7 @@ fn model_offers_a_provider_keyed_only_in_this_terminal() {
 
 #[test]
 fn a_command_given_as_the_first_message_is_carried_out_not_sent_to_the_model() {
-    // The bug: `llx "/status"` went to the model as a task.
+    // The bug: `rig "/status"` went to the model as a task.
     let model = Model::start(vec![]);
     let term = Term::start(&model, &["/status"]);
     let screen = term.wait_for("workspace  ", LONG);

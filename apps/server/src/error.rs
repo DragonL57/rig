@@ -14,7 +14,7 @@ pub(crate) enum Failure {
     /// What the command needs is not there: the network, a model, a file it must write, a
     /// sign-in to the chosen provider (then how to sign in to it).
     Environment(String),
-    /// The reader of stdout went away (`llx … | head -1`): nothing is left to tell anyone, so
+    /// The reader of stdout went away (`rig … | head -1`): nothing is left to tell anyone, so
     /// the command ends quietly, like any Unix filter.
     Closed,
 }
@@ -32,7 +32,7 @@ impl Failure {
     pub(crate) fn message(&self) -> Option<String> {
         match self {
             Self::Closed => None,
-            other @ (Self::Usage(_) | Self::Environment(_)) => Some(format!("llx: {other}")),
+            other @ (Self::Usage(_) | Self::Environment(_)) => Some(format!("rig: {other}")),
         }
     }
 
@@ -82,7 +82,7 @@ pub fn guarded(work: impl FnOnce() -> i32 + std::panic::UnwindSafe) -> i32 {
         Ok(code) => code,
         Err(payload) => {
             let said = panic_message(payload.as_ref());
-            note(&format!("llx: internal error: {said} (see the log)\n"));
+            note(&format!("rig: internal error: {said} (see the log)\n"));
             exit::ENVIRONMENT
         }
     }

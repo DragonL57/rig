@@ -6,17 +6,17 @@ use super::*;
 
 #[test]
 fn rust_log_is_read_as_env_logger_reads_it() {
-    let filter = Filter::parse("warn, llx=debug ,llx::server=trace,nonsense=loud");
+    let filter = Filter::parse("warn, rig=debug ,rig::server=trace,nonsense=loud");
     assert_eq!(filter.level("ureq::pool"), LevelFilter::Warn);
-    assert_eq!(filter.level("llx"), LevelFilter::Debug);
-    assert_eq!(filter.level("llx::output"), LevelFilter::Debug);
-    assert_eq!(filter.level("llx::server::serve"), LevelFilter::Trace);
-    // A target is a path: `llxx` is not under `llx`.
-    assert_eq!(filter.level("llxx"), LevelFilter::Warn);
+    assert_eq!(filter.level("rig"), LevelFilter::Debug);
+    assert_eq!(filter.level("rig::output"), LevelFilter::Debug);
+    assert_eq!(filter.level("rig::server::serve"), LevelFilter::Trace);
+    // A target is a path: `rigx` is not under `rig`.
+    assert_eq!(filter.level("rigx"), LevelFilter::Warn);
     assert_eq!(filter.max(), LevelFilter::Trace);
     // A bare target is all of its levels; nothing else is kept.
-    let filter = Filter::parse("llx");
-    assert_eq!(filter.level("llx::session"), LevelFilter::Trace);
+    let filter = Filter::parse("rig");
+    assert_eq!(filter.level("rig::session"), LevelFilter::Trace);
     assert_eq!(filter.level("ureq"), LevelFilter::Off);
     assert_eq!(Filter::parse("off").max(), LevelFilter::Off);
     assert_eq!(Filter::parse("").max(), LevelFilter::Off);
@@ -28,12 +28,12 @@ fn a_line_is_one_event_with_its_time_level_target_and_process() {
     let said = format_args!("two\nlines");
     let record = Record::builder()
         .level(Level::Warn)
-        .target("llx::session")
+        .target("rig::session")
         .args(said)
         .build();
     let line = line(at, 7, &record);
     assert!(
-        line.starts_with("[2026-10-27T14:50:59.042Z WARN  llx::session] pid=7 "),
+        line.starts_with("[2026-10-27T14:50:59.042Z WARN  rig::session] pid=7 "),
         "{line}"
     );
     assert!(line.ends_with(": two\\nlines\n"), "{line}");
@@ -57,7 +57,7 @@ fn a_long_message_is_cut_at_a_character() {
 
 #[test]
 fn past_its_limit_the_log_starts_again_and_keeps_the_one_before() {
-    let dir = std::env::temp_dir().join(format!("llx-logs-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rig-logs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut kept = Kept::open(&dir).unwrap();
     kept.write("first\n");

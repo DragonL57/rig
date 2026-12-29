@@ -100,14 +100,14 @@ fn a_model_another_host_serves_is_known_by_its_id() {
     // Another vendor's model of the same name is not this one.
     assert_eq!(catalog.known("other/new"), None);
     assert_eq!(catalog.known("gemma-4-12b"), None);
-    assert_eq!(catalog.known("mute"), None, "not a model llx can use");
+    assert_eq!(catalog.known("mute"), None, "not a model rig can use");
     // The model itself, for its prices, is found the same way.
     assert_eq!(catalog.anywhere("acme/new"), catalog.model("acme", "new"));
     assert!(catalog.anywhere("acme/new").is_some() && catalog.anywhere("other/new").is_none());
 }
 
 #[test]
-fn providers_llx_can_call_are_listed_the_popular_first() {
+fn providers_rig_can_call_are_listed_the_popular_first() {
     let catalog = Catalog::parse(DOC).unwrap();
     assert_eq!(
         catalog.ids(),
@@ -204,7 +204,7 @@ fn a_catalog_decodes_only_the_models_asked_for() {
     assert_eq!(catalog.provider("p7").unwrap().env(), ["P7_KEY"]);
     assert_eq!(catalog.entry("p7", "m3").unwrap().name, "M3");
     assert_eq!(decoded(), 2, "its first callable model, and the one chosen");
-    // The providers llx can call, as /login lists them: one model each.
+    // The providers rig can call, as /login lists them: one model each.
     assert_eq!(catalog.ids().len(), 40);
     assert_eq!(decoded(), 2 + 39);
     // One provider's models listed: all of its own, and no other's.
@@ -332,7 +332,7 @@ fn the_built_in_files_resolve_as_models_dev_resolves_them() {
     );
 }
 
-/// Every built-in model against models.dev's own resolution of it, in what llx reads:
+/// Every built-in model against models.dev's own resolution of it, in what rig reads:
 /// `MODELS_DEV_V2=api.json cargo test -p models -- --ignored`, the file from
 /// https://models.dev/experimental/v2.0/api.json at the commit `data/` was copied from.
 #[test]
@@ -569,7 +569,7 @@ fn a_hosts_own_toggle_turns_thinking_off_where_it_names_no_off() {
 
 /// The catalog a refresh that kept `text` leaves, read from a file of its own for the test `name`.
 fn kept_as(name: &str, text: &str) -> Option<Catalog> {
-    let dir = std::env::temp_dir().join(format!("llx-kept-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rig-kept-{}-{name}", std::process::id()));
     let path = dir.join("models.json");
     store::save(&path, text).unwrap();
     let catalog = Catalog::open(&path);
@@ -604,7 +604,7 @@ fn a_kept_catalog_cut_short_is_no_catalog() {
 
 #[test]
 fn a_catalog_kept_as_one_document_still_reads() {
-    // What an earlier llx kept, and what models.dev answers: one JSON document, read whole.
+    // What an earlier rig kept, and what models.dev answers: one JSON document, read whole.
     let catalog = kept_as("document", &large(3, 2)).unwrap();
     assert_eq!(catalog.entry("p1", "m1").unwrap().name, "M1");
     let kept = Catalog::cut_down(DOC).unwrap();

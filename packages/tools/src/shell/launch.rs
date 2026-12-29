@@ -34,7 +34,7 @@ fn launched(program: &Path, args: &[String]) -> String {
 }
 
 /// Whether the file `program` is a script of a shell's, by its first line. A bare name is not looked
-/// for: here it would be read from llx's own folder, another file than the `PATH`'s.
+/// for: here it would be read from rig's own folder, another file than the `PATH`'s.
 fn shell_script(program: &Path) -> bool {
     if !program.is_absolute() {
         return false;

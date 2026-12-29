@@ -103,7 +103,7 @@ fn listening_with(spec: Listen, quiet: Duration) -> Result<Callback, String> {
     let stopped = Arc::clone(&stop);
     let sending = sender.clone();
     std::thread::Builder::new()
-        .name("llx-sign-in".into())
+        .name("rig-sign-in".into())
         .spawn(move || serve.run(&listener, &sending, &stopped))
         .map_err(|error| format!("cannot wait for the sign-in: {error}"))?;
     Ok(Callback {

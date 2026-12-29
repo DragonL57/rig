@@ -5,10 +5,10 @@ use super::*;
 use crate::testing::{Scripted, access};
 
 const APP: App = App {
-    name: "llx",
-    slug: "llx",
+    name: "rig",
+    slug: "rig",
     version: "0",
-    site: "https://llx.sh",
+    site: "https://github.com/DragonL57/rig",
 };
 
 #[test]
@@ -28,7 +28,7 @@ fn the_sign_in_address_carries_the_client_the_challenge_and_the_state() {
         value("scope").as_deref(),
         Some("openid profile email offline_access")
     );
-    assert_eq!(value("originator").as_deref(), Some("llx"));
+    assert_eq!(value("originator").as_deref(), Some("rig"));
 }
 
 #[test]

@@ -8,7 +8,7 @@ use super::*;
 #[cfg(unix)]
 #[test]
 fn each_event_is_a_line_of_the_sessions_file_named_by_its_agent() {
-    let dir = std::env::temp_dir().join(format!("llx-record-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rig-record-{}", std::process::id()));
     write(&dir, "s1", "", json!({"kind": "task", "goal": "fix it"}));
     write(
         &dir,

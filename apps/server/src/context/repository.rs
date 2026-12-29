@@ -1,4 +1,4 @@
-//! The repository as llx itself asks git about it ([`asked`]), and its state as a session begins:
+//! The repository as rig itself asks git about it ([`asked`]), and its state as a session begins:
 //! its branch, what changed and its last commits. A model that sees what changed in the working
 //! tree starts where the work is, instead of spending its first turns finding out (a turn re-reads
 //! the whole conversation). Read once, each query held to a deadline (R10).
@@ -13,7 +13,7 @@ use std::time::Duration;
 use tools::shell::{Quiet, Scope, Unanswered};
 use tools::workspace::Workspace;
 
-/// git as llx runs it for itself: it takes no lock on the index, and heeds no program the
+/// git as rig runs it for itself: it takes no lock on the index, and heeds no program the
 /// repository names for it (a watcher, a signature's checker, a hook, a bare repository's own).
 /// A name past ASCII is written as it is, not as escapes no file is called by.
 const GIT: &str = "git --no-optional-locks -c core.fsmonitor=false -c log.showSignature=false \
@@ -32,7 +32,7 @@ const FILTERED: [(&str, &str); 2] = [
 
 /// A name given in the environment with the listing: git before 2.31 heeds none there, and does not
 /// list it.
-const HEEDED: &str = "llx.heeded";
+const HEEDED: &str = "rig.heeded";
 /// Why such a git is not asked, where a filter could run.
 const UNHEEDING: &str =
     "was not asked, as before 2.31 it cannot be told to leave out a repository's filter";
@@ -43,13 +43,13 @@ const MOST_CHANGES: usize = 20;
 const COMMITS: &str = "5";
 
 /// The top of the repository `dir` is in: the nearest folder from it up with a `.git`. Where there
-/// is none, llx runs no git: on a Mac without the developer tools it is a stub that opens a window
+/// is none, rig runs no git: on a Mac without the developer tools it is a stub that opens a window
 /// offering to install them.
 pub(crate) fn top(dir: &Path) -> Option<&Path> {
     dir.ancestors().find(|dir| dir.join(".git").exists())
 }
 
-/// What `git <command>` prints in `workspace` within `wait`, asked by llx, not by the model: no
+/// What `git <command>` prints in `workspace` within `wait`, asked by rig, not by the model: no
 /// gate stands before it, and a folder someone else made (an archive with its `.git`) may still
 /// name a program git runs, a filter for one, so it runs where it can change nothing (B3). Where
 /// the system has no sandbox it runs with the repository's filters off, and what changed inside a
@@ -175,7 +175,7 @@ pub(crate) fn state(workspace: &Workspace, wait: Duration) -> String {
     let git = |command: &str| asked(workspace, command, wait);
     // Both at once: each takes tens of milliseconds, and the first request waits for them.
     let (status, commits) = thread::scope(|scope| {
-        let named = thread::Builder::new().name("llx-git-log".into());
+        let named = thread::Builder::new().name("rig-git-log".into());
         let log = format!("log --oneline --no-decorate -{COMMITS}");
         let log = named.spawn_scoped(scope, move || git(&log).ok());
         let status = git("status --short --branch --untracked-files=normal");

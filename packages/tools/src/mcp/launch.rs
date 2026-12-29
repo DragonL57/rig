@@ -48,7 +48,7 @@ impl Servers<'_> {
         };
         std::thread::scope(|scope| {
             for entry in &waiting {
-                let thread = std::thread::Builder::new().name("llx-mcp-start".into());
+                let thread = std::thread::Builder::new().name("rig-mcp-start".into());
                 // With no thread for it, it starts at its first use.
                 let _ = thread.spawn_scoped(scope, || start(entry));
             }
@@ -158,7 +158,7 @@ impl Servers<'_> {
         })
     }
 
-    /// Whether an HTTP server may be used so: llx itself goes on the network, and what the tool
+    /// Whether an HTTP server may be used so: rig itself goes on the network, and what the tool
     /// does there no sandbox keeps, so only an allow lets it through.
     fn permit_http(&self, entry: &Entry, address: &str, using: Use<'_>) -> Result<Scope, Failure> {
         let server = &entry.server;

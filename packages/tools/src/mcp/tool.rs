@@ -27,8 +27,8 @@ pub struct Mcp<'a> {
     /// Around each call a program makes, as around the model's own (G5): all of one program's have
     /// one id, which no other's have.
     pub(super) calls: &'a dyn Hooks,
-    /// llx itself, which the engine is.
-    pub(super) llx: &'a Path,
+    /// rig itself, which the engine is.
+    pub(super) rig: &'a Path,
     /// Whether the person is being asked something: a program's time does not run then.
     pub(super) asking: &'a (dyn Fn() -> bool + Sync),
     /// The engine of the session's programs, from the first of them on.
@@ -47,14 +47,14 @@ impl<'a> Mcp<'a> {
         servers: Servers<'a>,
         shell: &'a BashTool<'a>,
         calls: &'a dyn Hooks,
-        llx: &'a Path,
+        rig: &'a Path,
         asking: &'a (dyn Fn() -> bool + Sync),
     ) -> Self {
         Self {
             servers,
             shell,
             calls,
-            llx,
+            rig,
             asking,
             engine: Mutex::default(),
             ahead: Mutex::default(),
@@ -71,7 +71,7 @@ impl<'a> Mcp<'a> {
 /// What the tool is, each sentence measured over several jobs (CLI-036, CLI-040). With the types of
 /// what tools give told, a job of 74 calls takes two turns, where finding them out took six. A
 /// model that is not told what a program costs spends one on each step: 6 turns, and 3 told so with
-/// all that goes into one. A small model awaits its calls one by one: llx makes the next ahead
+/// all that goes into one. A small model awaits its calls one by one: rig makes the next ahead
 /// (`ahead`), and a model told never to calls them together. Of the totals a model added up by
 /// itself a quarter were wrong. How the sample is written is how programs are: a tight one keeps
 /// them short. No server is named here that is not one: a small model called `server.tool` as
@@ -103,12 +103,12 @@ impl Mcp<'_> {
     /// to the system in it, and the sandbox is a second wall.
     pub(super) fn launched(&self) -> Result<(Command, Held), Failure> {
         if cfg!(windows) {
-            let mut engine = Command::new(self.llx);
+            let mut engine = Command::new(self.rig);
             engine.arg(ENGINE);
             return Ok((engine, Held::default()));
         }
         // What keeps it from starting, or breaks it, comes where its own words do.
-        let engine = shell::argv(&written(self.llx), &[ENGINE.to_owned()]);
+        let engine = shell::argv(&written(self.rig), &[ENGINE.to_owned()]);
         let script = format!("exec {engine} 2>&1");
         let scope = match shell::confines() {
             true => Scope::ReadOnly,

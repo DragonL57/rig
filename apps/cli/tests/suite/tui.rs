@@ -1,4 +1,4 @@
-//! llx as a person uses it: the real binary in a pseudo-terminal, keys pressed and text typed,
+//! rig as a person uses it: the real binary in a pseudo-terminal, keys pressed and text typed,
 //! the screen read back, a scripted model in place of the network (`common::model`,
 //! `common::term`). Each test is one flow end to end; a regression a person hit gets a flow here.
 

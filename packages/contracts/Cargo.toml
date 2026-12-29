@@ -1,6 +1,6 @@
 [package]
 name = "contracts"
-description = "llx's contracts: the chat-model, tool, gate, person, decision-model, history and inbox ports, and the catalog's types"
+description = "rig's contracts: the chat-model, tool, gate, person, decision-model, history and inbox ports, and the catalog's types"
 publish = false
 version.workspace = true
 edition.workspace = true

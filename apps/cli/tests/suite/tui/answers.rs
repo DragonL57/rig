@@ -38,7 +38,7 @@ fn an_answer_nothing_draws_is_asked_for_as_it_is() {
 
 #[test]
 fn the_first_words_are_on_screen_before_the_model_has_written_its_reply() {
-    let gate = std::env::temp_dir().join(format!("llx-held-{}", std::process::id()));
+    let gate = std::env::temp_dir().join(format!("rig-held-{}", std::process::id()));
     let _ = std::fs::remove_file(&gate);
     let first = "Hash maps hash each key.\n\nThe hash picks ";
     let model = Model::start(vec![Reply::Held(
@@ -69,7 +69,7 @@ fn the_first_words_are_on_screen_before_the_model_has_written_its_reply() {
 #[test]
 fn a_model_on_this_machine_shows_how_fast_it_reads_and_writes() {
     let gate = |name: &str| {
-        let file = std::env::temp_dir().join(format!("llx-pace-{name}-{}", std::process::id()));
+        let file = std::env::temp_dir().join(format!("rig-pace-{name}-{}", std::process::id()));
         let _ = std::fs::remove_file(&file);
         file
     };

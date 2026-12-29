@@ -33,7 +33,7 @@ fn v1_negotiates_without_client_info_and_loads_the_same_history_v2_wrote() {
     agent.call(1, "initialize", json!({"protocolVersion":1}));
     let init = agent.response(1)["result"].clone();
     assert_eq!(init["protocolVersion"], 1);
-    assert_eq!(init["agentInfo"]["name"], "llx");
+    assert_eq!(init["agentInfo"]["name"], "rig");
     assert_eq!(init["agentCapabilities"]["loadSession"], true);
     assert!(init["agentCapabilities"]["sessionCapabilities"]["list"].is_object());
     assert!(init.get("capabilities").is_none());

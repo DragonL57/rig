@@ -24,7 +24,7 @@ mod macos;
 /// What a command may do, as the gate answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
-    /// Whatever the person running llx may.
+    /// Whatever the person running rig may.
     Open,
     /// Read, and change the workspace's files alone.
     Workspace,
@@ -210,7 +210,7 @@ pub(super) fn confined(
 fn scratch() -> io::Result<PathBuf> {
     static MADE: AtomicU64 = AtomicU64::new(0);
     let name = format!(
-        "llx-sandbox-{}-{}",
+        "rig-sandbox-{}-{}",
         std::process::id(),
         MADE.fetch_add(1, Ordering::Relaxed)
     );

@@ -117,7 +117,7 @@ pub(crate) fn switched(mode: &Mode) -> String {
 
 /// Why an effect no rule allows is refused with no one to approve it.
 const NO_ONE: &str = "no rule allows it, and no one is at a terminal to approve it: the person \
-can rerun llx with --allow and a rule that names it, a --mode that allows it, or --yes (-y)";
+can rerun rig with --allow and a rule that names it, a --mode that allows it, or --yes (-y)";
 
 /// Why a read-only mode refuses what must leave its sandbox.
 const SANDBOXED: &str = "the mode is read-only: nothing runs outside its sandbox";

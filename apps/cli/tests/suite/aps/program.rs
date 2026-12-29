@@ -93,7 +93,7 @@ fn what_a_tool_takes_and_was_seen_to_give_is_told_from_the_next_sessions_first_t
         "{known}"
     );
     // The kinds of what it gave are kept, never what it gave.
-    let kept = lab.home.path().join("config/llx/mcp");
+    let kept = lab.home.path().join("config/rig/mcp");
     let kept: Vec<_> = std::fs::read_dir(kept).unwrap().collect();
     assert_eq!(kept.len(), 1, "{kept:?}");
     let kept = std::fs::read_to_string(kept[0].as_ref().unwrap().path()).unwrap();

@@ -1,6 +1,6 @@
-//! llx: a lightweight, high-performance coding agent for your terminal, editor and CI. It reads,
+//! rig: a lightweight, high-performance coding agent for your terminal, editor and CI. It reads,
 //! edits and runs commands in a workspace. This binary hardens the process, hands the server
-//! (`llx`, apps/server) this terminal's side of a run, and exits here, with the code the run
+//! (`rig`, apps/server) this terminal's side of a run, and exits here, with the code the run
 //! returns. Nothing else exits.
 
 // The binary's own (ARCHITECTURE.md D7): the process's hardening, and the terminal's side of a
@@ -14,5 +14,5 @@ mod terminal;
 )]
 fn main() {
     hardening::private();
-    std::process::exit(llx::error::guarded(|| llx::commands::main(&terminal::Here)));
+    std::process::exit(rig::error::guarded(|| rig::commands::main(&terminal::Here)));
 }

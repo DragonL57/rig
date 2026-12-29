@@ -335,7 +335,7 @@ fn load(dirs: &[PathBuf]) -> Plugins {
         return Plugins::of(vec![], vec![]);
     }
     let data = beside
-        .map_or_else(|| std::env::temp_dir().join("llx"), Path::to_path_buf)
+        .map_or_else(|| std::env::temp_dir().join("rig"), Path::to_path_buf)
         .join("plugins")
         .join("data");
     let check = schemas::Schemas::default();
@@ -344,7 +344,7 @@ fn load(dirs: &[PathBuf]) -> Plugins {
         .map(|problem| {
             let line = format!("plugin {}: {}", problem.path.display(), problem.what);
             log::warn!("{line}");
-            format!("llx: {line}\n")
+            format!("rig: {line}\n")
         })
         .collect();
     Plugins {
@@ -354,7 +354,7 @@ fn load(dirs: &[PathBuf]) -> Plugins {
 }
 
 /// The plugin folders `settings` name under `plugins`, `~/` taken as the home and a relative one
-/// as inside `beside`, the settings' own folder: never the repository's, where llx runs (G2).
+/// as inside `beside`, the settings' own folder: never the repository's, where rig runs (G2).
 fn from_settings(settings: &crate::settings::Settings, beside: &Path) -> Vec<PathBuf> {
     let home = tools::home();
     let named = settings.get("plugins").and_then(Value::as_array);

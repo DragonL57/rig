@@ -1,14 +1,14 @@
-//! The pictures of a README: each text of a folder as llx draws it in a terminal 64 columns
+//! The pictures of a README: each text of a folder as rig draws it in a terminal 64 columns
 //! wide, written as an SVG on a dark terminal: the lab shows its demos dark only, whatever the
 //! page's theme. The same text gives the same picture: nothing is captured from a screen.
 //!
 //! ```sh
-//! cargo run --release --manifest-path scripts/shots/Cargo.toml              # llx's own
+//! cargo run --release --manifest-path scripts/shots/Cargo.toml              # rig's own
 //! cargo run --release --manifest-path scripts/shots/Cargo.toml -- TEXTS OUT  # another folder's
 //! ```
 //!
 //! With no arguments it draws `scripts/shots/texts/*.md` into `docs/assets/`, the pictures of
-//! llx's README. flowdown's README is drawn the same way from its own texts.
+//! rig's README. flowdown's README is drawn the same way from its own texts.
 
 use std::fmt::Write as _;
 use std::fs;

@@ -1,10 +1,10 @@
-// One session of llx driven over ACP, as an editor drives it, and what its record says it took.
+// One session of rig driven over ACP, as an editor drives it, and what its record says it took.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 export type Thinks = { provider: string; model: string; reasoning: string };
-/** `label=value` or `label@/path/to/another/llx=value`: a build and what its `--autocompact` is given. */
+/** `label=value` or `label@/path/to/another/rig=value`: a build and what its `--autocompact` is given. */
 export type Way = { label: string; value: string; binary: string };
 
 export function way(spec: string, built: string): Way {
@@ -18,12 +18,12 @@ export type Took = { compactions: number; requests: number; largest: number; inp
 export class Session {
   #child; #waiting = new Map<number, (message: any) => void>(); #said = ""; #id = 0; #session = ""; #record: string;
 
-  /** llx working in `dir`, its sessions, its record and its errors under `root`. */
+  /** rig working in `dir`, its sessions, its record and its errors under `root`. */
   constructor(way: Way, thinks: Thinks, dir: string, root: string) {
     this.#record = path.join(root, "record");
     this.#child = Bun.spawn([way.binary, "acp", "-y", "--provider", thinks.provider, "--model", thinks.model, "--reasoning", thinks.reasoning, ...(way.value ? ["--autocompact", way.value] : [])], {
       cwd: dir, stdin: "pipe", stdout: "pipe", stderr: Bun.file(path.join(root, "stderr.txt")),
-      env: { ...process.env, LLX_RECORD: this.#record, LLX_SESSIONS: path.join(root, "sessions") },
+      env: { ...process.env, RIG_RECORD: this.#record, RIG_SESSIONS: path.join(root, "sessions") },
     });
     this.#read();
   }
@@ -42,7 +42,7 @@ export class Session {
         if (message.id !== undefined && !message.method) this.#waiting.get(message.id)?.(message);
       }
     }
-    for (const done of this.#waiting.values()) done({ error: { message: "llx ended" } });
+    for (const done of this.#waiting.values()) done({ error: { message: "rig ended" } });
   }
 
   #call(method: string, params: unknown) {

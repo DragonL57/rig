@@ -1,4 +1,4 @@
-//! The specification's schemas as llx checks them: flowschema behind `plugins::Check` (G1, P8),
+//! The specification's schemas as rig checks them: flowschema behind `plugins::Check` (G1, P8),
 //! each schema or definition compiled once, when it is first needed.
 
 use std::collections::HashMap;
@@ -42,7 +42,7 @@ impl Check for Schemas {
     fn mismatches(&self, definition: &Definition, value: &Value) -> Vec<String> {
         match self.schema(definition) {
             Some(schema) => schema.mismatches(value),
-            None => vec!["llx cannot read the specification's schema".into()],
+            None => vec!["rig cannot read the specification's schema".into()],
         }
     }
 }

@@ -74,7 +74,7 @@ impl Client {
         Self::spawn(command)
     }
 
-    /// `llx acp` as `command` starts it, its stdin and stdout the connection.
+    /// `rig acp` as `command` starts it, its stdin and stdout the connection.
     fn spawn(mut command: std::process::Command) -> Self {
         detach(&mut command);
         let mut child = command

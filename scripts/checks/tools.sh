@@ -4,11 +4,11 @@
 # what it reports, so the one on a person's PATH (Homebrew's, the runner's) is never used: a
 # laptop and CI read the same code the same way. Sourced by scripts/check.
 #
-# The cache is $LLX_TOOLS_DIR, else $XDG_CACHE_HOME/llx/tools, else ~/.cache/llx/tools. A new
+# The cache is $RIG_TOOLS_DIR, else $XDG_CACHE_HOME/rig/tools, else ~/.cache/rig/tools. A new
 # version is a new row with the release's published SHA-256 (actionlint's, jq's and gitleaks'
 # checksum files, GitHub's asset digests for shellcheck, yq's `checksums` file, column SHA-256).
 
-tools_dir=${LLX_TOOLS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/llx/tools}
+tools_dir=${RIG_TOOLS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/rig/tools}
 
 # name version platform archive-member url sha256 (member `-`: the download is the binary)
 tool_table() {

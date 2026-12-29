@@ -1,11 +1,11 @@
 //! What the Agent Plugins conformance cases share: a lab (a home of its own, a workspace in it,
 //! plugins written beside it), plugins written as files, hook handlers and stdio MCP servers that
-//! record what they were given, and `llx exec` run with them. The handlers and servers are POSIX
+//! record what they were given, and `rig exec` run with them. The handlers and servers are POSIX
 //! `sh` scripts that use only the shell's built-ins (a plugin must not depend on the client's
-//! `PATH`), so what they record does not depend on the environment llx gives them.
+//! `PATH`), so what they record does not depend on the environment rig gives them.
 //!
-//! Every path a case hands llx is filesystem-resolved (the lab's root is canonical), so a path
-//! llx reports, or gives a plugin, can be compared with it as it is.
+//! Every path a case hands rig is filesystem-resolved (the lab's root is canonical), so a path
+//! rig reports, or gives a plugin, can be compared with it as it is.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -28,7 +28,7 @@ pub(crate) const HOOKS_SCHEMA: &str = "https://agent-plugins.org/schemas/1.1.0/h
 /// The tool calls a child agent's requests carry, and no other: its brief names it.
 pub(crate) const CHILD: &str = "You are `scout`";
 
-/// One case's world: a home of its own (`llx` reads nothing of the person's), the workspace the
+/// One case's world: a home of its own (`rig` reads nothing of the person's), the workspace the
 /// agent works in, and the plugins, handler records and server records beside it.
 pub(crate) struct Lab {
     pub(crate) home: Home,
@@ -90,7 +90,7 @@ impl Lab {
         self.home.with_settings(settings);
     }
 
-    /// `llx exec` in the workspace, with each plugin given by `--plugin-dir`, the flags `extra`
+    /// `rig exec` in the workspace, with each plugin given by `--plugin-dir`, the flags `extra`
     /// and the task `prompt`, run to its end with no terminal.
     pub(crate) fn exec(
         &self,
@@ -127,9 +127,9 @@ impl Lab {
         self.home.exec_command(command, "")
     }
 
-    /// The log, `~/.config/llx/logs/llx.log`, or nothing when none was written.
+    /// The log, `~/.config/rig/logs/rig.log`, or nothing when none was written.
     pub(crate) fn log(&self) -> String {
-        std::fs::read_to_string(self.home.path().join("config/llx/logs/llx.log"))
+        std::fs::read_to_string(self.home.path().join("config/rig/logs/rig.log"))
             .unwrap_or_default()
     }
 }

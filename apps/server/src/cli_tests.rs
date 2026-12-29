@@ -4,7 +4,7 @@ use clap::error::ErrorKind;
 use super::*;
 
 fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
-    Cli::try_parse_from(std::iter::once("llx").chain(args.iter().copied()))
+    Cli::try_parse_from(std::iter::once("rig").chain(args.iter().copied()))
 }
 
 #[test]
@@ -217,17 +217,17 @@ fn a_command_counts_only_as_the_first_word() {
 #[test]
 fn the_help_shows_the_usage_the_examples_and_where_things_are_kept() {
     let help = Cli::command().render_long_help().to_string();
-    assert!(help.contains("Usage: llx [OPTIONS] [PROMPT]"), "{help}");
+    assert!(help.contains("Usage: rig [OPTIONS] [PROMPT]"), "{help}");
     assert!(help.contains("Examples:"), "{help}");
     // Signing in is a slash command of a session, not a command of its own.
     assert!(
-        help.contains("/login") && !help.contains("llx login"),
+        help.contains("/login") && !help.contains("rig login"),
         "{help}"
     );
     // The default sessions directory, as `commands::sessions::store` builds it.
-    assert!(help.contains("~/.llx/sessions"), "{help}");
+    assert!(help.contains("~/.rig/sessions"), "{help}");
     let version = Cli::command().render_version();
-    assert!(version.starts_with("llx "), "{version}");
+    assert!(version.starts_with("rig "), "{version}");
 }
 
 #[test]

@@ -24,10 +24,10 @@ describe() {
     test) echo "cargo test" ;;
     windows) echo "on Windows: clippy, and the tests that run there; elsewhere clippy for it (skipped without the target)" ;;
     coverage) echo "scripts/coverage.sh: line coverage, at least 90% (needs cargo-llvm-cov)" ;;
-    size) echo "the release build: llx fails above 7 MiB, warns above 6" ;;
+    size) echo "the release build: rig fails above 7 MiB, warns above 6" ;;
     mcp) echo "scripts/checks/mcp.sh: the MCP client against the official conformance suite (skipped without node_modules)" ;;
     site) echo "npm run build in site/: types, build, prerender (skipped without node_modules)" ;;
-    action) echo "action/test.sh: the GitHub Action's script on a stub llx" ;;
+    action) echo "action/test.sh: the GitHub Action's script on a stub rig" ;;
     check-test) echo "scripts/checks/check_test.sh: the plan's examples, the link and skill checkers'" ;;
     shellcheck) echo "shellcheck (pinned) on every shell script" ;;
     actionlint) echo "actionlint (pinned) on the workflows and examples, the examples against action.yml" ;;
@@ -97,10 +97,10 @@ check_coverage() {
 
 # The release binary's size, gated.
 check_size() {
-  size_bin="${CARGO_TARGET_DIR:-target}/release/llx"
+  size_bin="${CARGO_TARGET_DIR:-target}/release/rig"
   cargo build --release --locked -p "$REPO_CRATE" || return 1
   size_bytes=$(wc -c <"$size_bin" | tr -d ' ')
-  note "release llx on $(tool_platform): $size_bytes B (fails above $SIZE_LIMIT, warns above $SIZE_GOAL)"
+  note "release rig on $(tool_platform): $size_bytes B (fails above $SIZE_LIMIT, warns above $SIZE_GOAL)"
   if [ "$size_bytes" -gt "$SIZE_LIMIT" ]; then
     echo "the release binary is $size_bytes B, over its cap of $SIZE_LIMIT B (7 MiB):"
     echo "a dependency has to earn its size (AGENTS.md)"
@@ -177,7 +177,7 @@ check_actionlint() {
   mkdir -p "$actionlint_scratch/.git" "$actionlint_scratch/.github/workflows"
   cp action.yml "$actionlint_scratch/"
   for example in examples/github/*.yml; do
-    sed 's#uses: localixai/localix-cli@v0#uses: ./#' "$example" \
+    sed 's#uses: DragonL57/rig@v0#uses: ./#' "$example" \
       >"$actionlint_scratch/.github/workflows/example-$(basename "$example")"
   done
   echo "the examples against action.yml (example-NAME.yml is examples/github/NAME.yml):"
@@ -207,7 +207,7 @@ examples_guard() (
 )
 
 # The examples' conventions: their schemas parse as JSON objects, every job has a time limit,
-# every llx step names its model, and each action is used at one version in all of them.
+# every rig step names its model, and each action is used at one version in all of them.
 check_examples() {
   yq_bin=$(tool yq) && jq_bin=$(tool jq) || return 1
   for example in examples/github/*.yml; do
@@ -216,14 +216,14 @@ check_examples() {
       { echo "$example: a schema is not a JSON object"; return 1; }
     "$yq_bin" -e '[.jobs[] | select(has("timeout-minutes") | not)] | length == 0' "$example" \
       >/dev/null || { echo "$example: a job has no timeout-minutes"; return 1; }
-    "$yq_bin" -e '[.jobs[].steps[] | select(.uses == "localixai/localix-cli@v0" and
+    "$yq_bin" -e '[.jobs[].steps[] | select(.uses == "DragonL57/rig@v0" and
       .with.install-only == null and .with.model == null)] | length == 0' "$example" \
-      >/dev/null || { echo "$example: an llx step names no model"; return 1; }
+      >/dev/null || { echo "$example: a rig step names no model"; return 1; }
     # The two-job split, as each example keeps it: no permission by default, no job that runs the
     # model may write, and no job that may write holds a model's key.
     examples_split=$("$yq_bin" -o=json . "$example" | "$jq_bin" -r '
       def writes: [.permissions // {} | if type == "object" then to_entries[] | select(.value == "write") | .key else . end];
-      def model: [.steps[]? | select(.uses == "localixai/localix-cli@v0" and .with["install-only"] == null)] | length > 0;
+      def model: [.steps[]? | select(.uses == "DragonL57/rig@v0" and .with["install-only"] == null)] | length > 0;
       def key: tostring | test("secrets\\.[A-Z_]*API_KEY");
       if .permissions != {} then "the workflow does not start from permissions: {}" else empty end,
       (.jobs | to_entries[] | select(.value | model) | select(.value | writes | length > 0)

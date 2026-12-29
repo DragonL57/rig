@@ -12,7 +12,7 @@ use crate::error::{self, Failure};
 use crate::exit;
 use crate::server::Ui;
 
-const URL: &str = "https://api.github.com/repos/localixai/localix-cli/releases/latest";
+const URL: &str = "https://api.github.com/repos/DragonL57/rig/releases/latest";
 const SCRIPT: &str = include_str!("../../../../scripts/install.sh");
 const MANAGED: &str = "this binary is not in the install script's directory; \
     update it the same way you installed it";
@@ -65,14 +65,14 @@ fn latest() -> Result<Option<String>, String> {
 
 fn directory(exe: &Path, dir: &Path) -> Option<PathBuf> {
     let dir = dunce::canonicalize(dir).ok()?;
-    let installed = dir.join("llx");
+    let installed = dir.join("rig");
     // Never replace the binary behind a symlink managed by another installer.
     (installed == exe && installed.symlink_metadata().ok()?.is_file()).then_some(dir)
 }
 
 fn install_dir() -> Option<PathBuf> {
     let exe = dunce::canonicalize(std::env::current_exe().ok()?).ok()?;
-    let dir = std::env::var_os("LLX_INSTALL_DIR")
+    let dir = std::env::var_os("RIG_INSTALL_DIR")
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::home_dir().map(|home| home.join(".local/bin")))?;
@@ -85,10 +85,10 @@ pub(super) fn install() -> Result<i32, Failure> {
     let Some(tag) = latest()
         .map_err(|why| Failure::Environment(format!("could not check for updates: {why}")))?
     else {
-        error::print(&format!("llx {} is up to date.\n", APP.version))?;
+        error::print(&format!("rig {} is up to date.\n", APP.version))?;
         return Ok(exit::OK);
     };
-    error::note(&format!("Updating llx to {tag}…\n"));
+    error::note(&format!("Updating rig to {tag}…\n"));
     let output = installed(SCRIPT, &tag, &dir, Stdio::inherit())?;
     error::print(&String::from_utf8_lossy(&output))?;
     Ok(exit::OK)
@@ -100,12 +100,12 @@ fn installed(script: &str, tag: &str, dir: &Path, stderr: Stdio) -> Result<Vec<u
     let mut command = tools::shell::shell(script)
         .map_err(|why| Failure::Environment(format!("could not start the installer: {why}")))?;
     command
-        .env("LLX_VERSION", tag)
-        .env("LLX_INSTALL_DIR", dir)
+        .env("RIG_VERSION", tag)
+        .env("RIG_INSTALL_DIR", dir)
         .stderr(stderr);
     tools::shell::heard(command, Duration::from_secs(120)).map_err(|why| {
         Failure::Environment(format!(
-            "installer {why}; see https://cli.localix.ai/docs/install"
+            "installer {why}; see https://github.com/DragonL57/rig/blob/main/docs/install.md"
         ))
     })
 }
@@ -115,7 +115,7 @@ fn background(
     notify: impl FnOnce(String) + Send + 'static,
 ) -> std::io::Result<std::thread::JoinHandle<()>> {
     std::thread::Builder::new()
-        .name("llx-update-check".into())
+        .name("rig-update-check".into())
         .spawn(move || {
             if let Ok(Some(tag)) = fetch() {
                 notify(tag);
@@ -125,14 +125,14 @@ fn background(
 
 /// No task, prompt, or quit waits for GitHub. A failed check is silent.
 pub(in crate::commands) fn check(ui: Ui) {
-    if std::env::var("LLX_UPDATE_CHECK").as_deref() != Ok("0") {
+    if std::env::var("RIG_UPDATE_CHECK").as_deref() != Ok("0") {
         let _ = background(latest, move |tag| {
             let how = if install_dir().is_some() {
-                "Run llx --update when ready."
+                "Run rig --update when ready."
             } else {
                 "Update it the same way you installed it."
             };
-            ui.send(Event::Note(format!("llx {tag} is available. {how}")));
+            ui.send(Event::Note(format!("rig {tag} is available. {how}")));
         });
     }
 }

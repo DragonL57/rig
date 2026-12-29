@@ -1,1 +1,0 @@
-I implemented the cron and expression modules, but the task is **not complete**: `src/query.ts` still throws “query not implemented,” and `src/diff.ts` has incomplete patch application. `bun test` ran and failed (139 passed, 99 failed), so the acceptance criteria are not met.

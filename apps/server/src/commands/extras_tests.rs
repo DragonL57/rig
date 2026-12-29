@@ -110,7 +110,7 @@ fn diff_in_a_repository_git_cannot_read_does_not_say_there_is_none() {
 
 /// A git that does not end (here a filter of its hangs, as a credential helper or a lock may) is
 /// killed at the wait, and /diff says so instead of waiting with the person. Not on Windows: with
-/// no sandbox, llx's own git runs no filter the repository names, so this one never hangs there.
+/// no sandbox, rig's own git runs no filter the repository names, so this one never hangs there.
 #[cfg(unix)]
 #[test]
 fn diff_says_so_when_git_does_not_end() {

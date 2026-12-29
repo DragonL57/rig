@@ -19,13 +19,13 @@ pub struct Server {
 /// How a server is reached.
 #[derive(PartialEq, Eq)]
 pub(super) enum Transport {
-    /// A program llx starts, spoken to on its standard input and output.
+    /// A program rig starts, spoken to on its standard input and output.
     Stdio {
         command: String,
         args: Vec<String>,
         env: Vec<Variable>,
     },
-    /// An endpoint llx sends each message to over HTTP (MCP's Streamable HTTP), with the headers
+    /// An endpoint rig sends each message to over HTTP (MCP's Streamable HTTP), with the headers
     /// the editor gave (its credentials among them).
     Http {
         address: String,
@@ -74,8 +74,8 @@ impl Server {
 
     /// The Streamable HTTP server `name` of a plugin (Agent Plugins §7.2.1): its `address` and
     /// fixed `headers` as the plugin wrote them, the plugin's package having checked them. A
-    /// header llx sets itself takes precedence over one of the same name, which is left out.
-    /// `Err` when llx cannot reach the address as it is written. It is the plugin's at `root`,
+    /// header rig sets itself takes precedence over one of the same name, which is left out.
+    /// `Err` when rig cannot reach the address as it is written. It is the plugin's at `root`,
     /// whose data folder is `data`, so a client's setup never replaces it.
     pub fn remote(
         name: &str,
@@ -84,10 +84,10 @@ impl Server {
         [root, data]: [&Path; 2],
     ) -> Result<Self, &'static str> {
         if !reachable(address) {
-            return Err("an address llx cannot reach as it is written");
+            return Err("an address rig cannot reach as it is written");
         }
         let headers = (headers.into_iter()).map(|(name, value)| Variable { name, value });
-        let headers = sent(headers).ok_or("headers llx cannot send")?;
+        let headers = sent(headers).ok_or("headers rig cannot send")?;
         Ok(Self {
             name: name.into(),
             transport: Transport::Http {
@@ -151,7 +151,7 @@ struct Http {
     headers: Option<Vec<Variable>>,
 }
 
-/// Headers llx sets itself on every message (MCP's transport, HTTP's framing): a server's
+/// Headers rig sets itself on every message (MCP's transport, HTTP's framing): a server's
 /// configuration never replaces them.
 const OWN: &str = "accept content-type content-length transfer-encoding connection host \
     mcp-protocol-version mcp-session-id last-event-id";
@@ -263,7 +263,7 @@ pub fn shown(address: &str) -> String {
     }
 }
 
-/// Whether `url` is an address every client reads as llx shows it: `http` or `https`, a host (a
+/// Whether `url` is an address every client reads as rig shows it: `http` or `https`, a host (a
 /// name of letters, digits, `-`, `.`, `_` and `~`, or an IPv6 address in brackets) with a port of 1
 /// to 65535 if any, so no credentials before it; no fragment, which is never sent; at most 2,048
 /// characters, all visible ASCII.
@@ -299,7 +299,7 @@ fn reachable(url: &str) -> bool {
 
 /// An HTTP server as the editor described it: v1 requires its list of headers (null for none),
 /// v2 (`explicit`) only its name and address. A header the MCP transport defines is the
-/// transport's, so the editor's of that name is left out and llx's goes (v2's rule; v1 says
+/// transport's, so the editor's of that name is left out and rig's goes (v2's rule; v1 says
 /// nothing of one, and is read alike).
 fn http(value: Value, explicit: bool) -> Result<Server, &'static str> {
     // serde would take a missing list for null, which v1 does not allow.
@@ -324,7 +324,7 @@ fn http(value: Value, explicit: bool) -> Result<Server, &'static str> {
     })
 }
 
-/// `headers` as llx sends them, those the transport defines left out, as llx's own go: at most 32,
+/// `headers` as rig sends them, those the transport defines left out, as rig's own go: at most 32,
 /// each a token named once (whatever its case) with a value of at most 8 KiB and no control
 /// character but a tab. `None` when one that would be sent is not so.
 fn sent(headers: impl IntoIterator<Item = Variable>) -> Option<Vec<Variable>> {

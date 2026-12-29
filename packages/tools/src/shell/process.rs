@@ -106,7 +106,7 @@ pub(super) fn start(job: &Job) -> io::Result<Running> {
     let output = Output::seeing(std::env::temp_dir(), job.sight);
     let output = Arc::new(Mutex::new(output));
     let shared = Arc::clone(&output);
-    let reader_ended = pump(reader, "llx-pipe", move |bytes| {
+    let reader_ended = pump(reader, "rig-pipe", move |bytes| {
         crate::lock(&shared).push(bytes)
     });
     Ok(Running::new(

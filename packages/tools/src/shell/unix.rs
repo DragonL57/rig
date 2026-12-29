@@ -1,5 +1,5 @@
 //! A command and all it starts on macOS and Linux: a shell that leads a session of its own, ended
-//! by the session's id (`sweep`), inheriting llx's standard streams only (`inherit`). `windows.rs`
+//! by the session's id (`sweep`), inheriting rig's standard streams only (`inherit`). `windows.rs`
 //! offers the same for Windows; the rest of `shell/` calls whichever is built.
 
 mod inherit;
@@ -20,7 +20,7 @@ pub const SHELL: &str = "sh -c";
 const ROOM_WAIT_MS: libc::c_int = 100;
 
 /// `sh -c command` as the leader of a session of its own (so `kill` ends all it starts), inheriting
-/// llx's standard streams only.
+/// rig's standard streams only.
 pub fn shell(command: &str) -> io::Result<Command> {
     let mut shell = Command::new("sh");
     shell.arg("-c").arg(command);
@@ -28,7 +28,7 @@ pub fn shell(command: &str) -> io::Result<Command> {
     Ok(shell)
 }
 
-/// Make `shell` the leader of a session of its own when it starts, inheriting llx's standard
+/// Make `shell` the leader of a session of its own when it starts, inheriting rig's standard
 /// streams only. A sandbox's own hooks, added after, run after these.
 pub(super) fn lead(shell: &mut Command) {
     // SAFETY: setsid takes nothing and only makes the forked child a session's leader.

@@ -62,15 +62,15 @@ impl<'a> Offers<'a> {
         let (base, lane) = (self.base, self.lane);
         let hidden = || lock(lane.hidden).clone();
         let calls = Calls::new(base.output, self.hooks);
-        let llx = itself().inspect_err(|why| {
+        let rig = itself().inspect_err(|why| {
             // Said where it is missed: most sessions have no server.
             if !self.pool.is_empty() {
-                let said = "llx: MCP servers cannot be used, as llx does not find its own program";
+                let said = "rig: MCP servers cannot be used, as rig does not find its own program";
                 base.output.note(&format!("{said}: {why}\n"));
             }
         });
         let asking = || matches!(base.shared.asking.try_lock(), Err(TryLockError::WouldBlock));
-        let mcp = llx.as_deref().ok().map(|llx| {
+        let mcp = rig.as_deref().ok().map(|rig| {
             let servers = Servers {
                 pool: &self.pool,
                 workspace: &base.shared.workspace,
@@ -79,7 +79,7 @@ impl<'a> Offers<'a> {
                 hidden: &hidden,
                 stopped: base.stopped,
             };
-            Mcp::new(servers, lane.tools.shell(), &calls, llx, &asking)
+            Mcp::new(servers, lane.tools.shell(), &calls, rig, &asking)
         });
         let ask = base.shared.asks.then_some(base.ask as &dyn Tool);
         let served = mcp.as_ref().map(|mcp| mcp as &dyn Tool);
@@ -176,7 +176,7 @@ impl Hooks for Calls<'_> {
     }
 }
 
-/// llx's own program, which runs the model's too (`tools::mcp::ENGINE`): the one in its place now,
+/// rig's own program, which runs the model's too (`tools::mcp::ENGINE`): the one in its place now,
 /// where an update has replaced it since this process began.
 fn itself() -> io::Result<PathBuf> {
     let path = std::env::current_exe()?;

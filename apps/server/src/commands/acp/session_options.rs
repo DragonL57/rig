@@ -3,9 +3,9 @@
 //! commands a session would start with, asked before it is opened (or an open one's, when the
 //! request names it), and values for them given with `session/new` or `session/resume`. Both read
 //! the schema's own types (`acp::v2`, L11). A malformed list (an option given twice, a value type
-//! llx does not know) refuses the request before anything opens; an entry the session cannot take
+//! rig does not know) refuses the request before anything opens; an entry the session cannot take
 //! when it is applied (an unknown option, a value its option does not offer, a boolean for one of
-//! llx's selects) is left out, and the setup response says what the session has.
+//! rig's selects) is left out, and the setup response says what the session has.
 
 use std::collections::HashSet;
 
@@ -28,7 +28,7 @@ pub(super) struct Initial {
 }
 
 impl Initial {
-    /// The values given, in order, each an option's id and the id of its value. llx's options
+    /// The values given, in order, each an option's id and the id of its value. rig's options
     /// are all selects, so a boolean is a type no option takes and is left out; a value type
     /// outside the schema's, or an option given twice, refuses the request (-32602).
     fn values(self) -> rpc::Result<Vec<(String, String)>> {
@@ -42,7 +42,7 @@ impl Initial {
                 InitialSessionConfigOption::Object2(boolean) => (boolean.config_id, None),
                 InitialSessionConfigOption::Object3(other) => {
                     let why = format!(
-                        "the value type {:?} of the option {} is not one llx takes",
+                        "the value type {:?} of the option {} is not one rig takes",
                         other.r#type, other.config_id
                     );
                     return Err(Error::params(why));

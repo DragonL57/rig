@@ -46,7 +46,7 @@ fn the_claims_of_a_token_are_read_without_its_signature() {
     reason = "a backoff: the opener, left to the system, writes its file with no event to wait on"
 )]
 fn an_opener_that_stays_does_not_hold_up_the_sign_in() {
-    let dir = std::env::temp_dir().join(format!("llx-kit-open-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rig-kit-open-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (opener, marker) = (dir.join("opener"), dir.join("opened"));
     // Written whole, then renamed: the file is there only once it says something.

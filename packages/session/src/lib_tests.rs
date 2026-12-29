@@ -9,7 +9,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "llx-sessions-{}-{name}-{}",
+            "rig-sessions-{}-{name}-{}",
             std::process::id(),
             now()
         ));

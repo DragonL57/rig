@@ -3,10 +3,10 @@ use provider_kit::http::query_value;
 use super::*;
 
 const APP: App = App {
-    name: "llx",
-    slug: "llx",
+    name: "rig",
+    slug: "rig",
     version: "0",
-    site: "https://llx.sh",
+    site: "https://github.com/DragonL57/rig",
 };
 
 #[test]

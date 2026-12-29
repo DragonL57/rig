@@ -1,4 +1,4 @@
-//! llx's approval and question ports, translated to ACP requests. Unrecognized answers deny.
+//! rig's approval and question ports, translated to ACP requests. Unrecognized answers deny.
 
 use protocol::{Answer, Approval, Asked, Question, Reply};
 use serde_json::{Value, json};
@@ -112,12 +112,12 @@ impl Pending {
 }
 
 pub(super) fn wire_id(id: u64) -> String {
-    format!("llx-question-{id}")
+    format!("rig-question-{id}")
 }
 
 pub(super) fn ui_id(id: &Value) -> Option<u64> {
     let id = id.as_str()?;
-    let parsed = id.strip_prefix("llx-question-")?.parse().ok()?;
+    let parsed = id.strip_prefix("rig-question-")?.parse().ok()?;
     (wire_id(parsed) == id).then_some(parsed)
 }
 

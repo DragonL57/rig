@@ -17,7 +17,7 @@ import { parseArgs } from "node:util";
 import { runs, Session, way, type Ran, type Thinks, type Way } from "./lib/acp";
 
 const HERE = import.meta.dir;
-const BUILT = path.join(HERE, "../target/release/llx");
+const BUILT = path.join(HERE, "../target/release/rig");
 const PROJECT = path.join(HERE, "tasks/debugkit/project");
 
 type Job = { name: string; say: string; test?: string; check?: (answer: string, dir: string) => boolean };
@@ -180,7 +180,7 @@ const { values: v } = parseArgs({
     keep: { type: "string" },
   },
 });
-const keep = path.resolve(v.keep ?? fs.mkdtempSync(path.join(os.tmpdir(), "llx-series-")));
+const keep = path.resolve(v.keep ?? fs.mkdtempSync(path.join(os.tmpdir(), "rig-series-")));
 const thinks = { provider: v.provider!, model: v.model!, reasoning: v.reasoning! };
 console.log(`${thinks.model}, ${thinks.reasoning}; the runs are in ${keep}`);
 await runs(v.way!.map((spec) => way(spec, BUILT)), Number(v.repeat), Number(v.parallel), (one, run) => series(one, run, thinks, keep));

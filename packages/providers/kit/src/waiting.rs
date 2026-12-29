@@ -75,7 +75,7 @@ impl Wait<'_> {
         };
         let (answered, waiting) = sync_channel::<()>(1);
         thread::scope(|scope| {
-            let watch = thread::Builder::new().name("llx-wanted".into());
+            let watch = thread::Builder::new().name("rig-wanted".into());
             let watch = watch.spawn_scoped(scope, move || {
                 while waiting.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
                     if unwanted() {

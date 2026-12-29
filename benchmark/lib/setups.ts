@@ -5,10 +5,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-export const RIVALS = ["llx", "codex", "claude", "opencode", "pi", "copilot", "freehand", "jcode"] as const;
+export const RIVALS = ["rig", "codex", "claude", "opencode", "pi", "copilot", "freehand", "jcode"] as const;
 export type Rival = (typeof RIVALS)[number];
 export const NAMES: Record<Rival, string> = {
-  llx: "llx", codex: "Codex CLI", claude: "Claude Code", opencode: "OpenCode", pi: "pi", copilot: "Copilot CLI", freehand: "Freehand", jcode: "jcode",
+  rig: "rig", codex: "Codex CLI", claude: "Claude Code", opencode: "OpenCode", pi: "pi", copilot: "Copilot CLI", freehand: "Freehand", jcode: "jcode",
 };
 
 export type Given = {
@@ -42,7 +42,7 @@ export function servers(plugin: string | null): Record<string, Server> {
 export function setup(rival: Rival, g: Given): { argv: string[]; env: Record<string, string> } {
   const given = servers(g.plugin), named = Object.entries(given), at = (...p: string[]) => path.join(g.home, ...p);
   switch (rival) {
-    case "llx":
+    case "rig":
       return {
         argv: [g.binary, "exec", "--provider", "openrouter", "--model", g.model, "--reasoning", g.effort, "--json", "-y",
           ...(g.plugin ? ["--plugin-dir", g.plugin] : []), "-C", g.work, g.prompt],

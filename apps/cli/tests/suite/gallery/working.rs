@@ -26,7 +26,7 @@ fn working() {
         ],
     }]});
     // The answer's second part is written once this file exists.
-    let write = std::env::temp_dir().join(format!("llx-gallery-write-{}", std::process::id()));
+    let write = std::env::temp_dir().join(format!("rig-gallery-write-{}", std::process::id()));
     let _ = std::fs::remove_file(&write);
     let model = Model::start(vec![
         Reply::call("ask", ask),
@@ -101,7 +101,7 @@ fn tall_approval() {
 #[ignore = "the gallery: scripts/gallery"]
 fn waiting_for_the_model() {
     let mut scene = Scene::new("waiting-for-the-model");
-    let never = std::env::temp_dir().join(format!("llx-gallery-never-{}", std::process::id()));
+    let never = std::env::temp_dir().join(format!("rig-gallery-never-{}", std::process::id()));
     let model = Model::start(vec![
         Reply::call("bash", json!({"command": "ls"})),
         Reply::Refused(429),
@@ -134,7 +134,7 @@ fn a_conversation_that_came_to_its_size() {
             json!({"command": format!("cat report-{n}.txt; {rows}")}),
         )
     };
-    let write = std::env::temp_dir().join(format!("llx-gallery-sum-{}", std::process::id()));
+    let write = std::env::temp_dir().join(format!("rig-gallery-sum-{}", std::process::id()));
     let _ = std::fs::remove_file(&write);
     let rest = "The numbers run without a gap in each of them, from the first row to the last. Nothing \
                 was changed. Next: the last report, then the answer. The user wants one line for \
@@ -177,7 +177,7 @@ fn a_conversation_that_came_to_its_size() {
 fn a_model_on_this_machine() {
     let mut scene = Scene::new("a-model-on-this-machine");
     let gate = |name: &str| {
-        let file = format!("llx-gallery-{name}-{}", std::process::id());
+        let file = format!("rig-gallery-{name}-{}", std::process::id());
         let file = std::env::temp_dir().join(file);
         let _ = std::fs::remove_file(&file);
         file

@@ -67,7 +67,7 @@ REPLIES = [
     (b"\x1b[?u", b"\x1b[?0u"),
 ]
 
-AGENTS = ["llx", "claude", "codex", "opencode", "pi", "gemini", "copilot", "freehand"]
+AGENTS = ["rig", "claude", "codex", "opencode", "pi", "gemini", "copilot", "freehand"]
 
 
 class Screen(pyte.Screen):

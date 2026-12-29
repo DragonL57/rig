@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn one_writer_has_the_file_and_anyone_reads_it() {
-    let path = std::env::temp_dir().join(format!("llx-held-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("rig-held-{}", std::process::id()));
     let hold = || {
         open(
             OpenOptions::new().read(true).append(true).create(true),

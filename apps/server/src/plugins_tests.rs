@@ -33,10 +33,10 @@ fn skills_are_listed_one_a_line_with_where_to_read_them() {
 
 #[test]
 fn problems_are_told_once() {
-    let plugins = Plugins::of(vec![], vec!["llx: plugin /x: not loaded\n".into()]);
+    let plugins = Plugins::of(vec![], vec!["rig: plugin /x: not loaded\n".into()]);
     assert_eq!(
         plugins.untold().as_deref(),
-        Some("llx: plugin /x: not loaded\n")
+        Some("rig: plugin /x: not loaded\n")
     );
     assert_eq!(plugins.untold(), None);
 }
@@ -60,13 +60,13 @@ fn contexts_are_tagged_as_data() {
 #[test]
 fn the_settings_name_folders_the_home_expanded() {
     let settings = serde_json::from_str(r#"{"plugins": ["/abs/one", "~/two", 3, "three"]}"#);
-    let found = from_settings(&settings.unwrap(), Path::new("/config/llx"));
+    let found = from_settings(&settings.unwrap(), Path::new("/config/rig"));
     assert_eq!(found[0], PathBuf::from("/abs/one"));
     assert!(
         found[1].ends_with("two") && found[1].is_absolute(),
         "{found:?}"
     );
-    assert_eq!(found[2], PathBuf::from("/config/llx/three"));
+    assert_eq!(found[2], PathBuf::from("/config/rig/three"));
     assert_eq!(found.len(), 3);
 }
 

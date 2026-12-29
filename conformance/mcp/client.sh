@@ -1,15 +1,15 @@
 #!/bin/sh
 # The command the suite runs for a scenario (`exec sh client.sh CLIENT`, the suite adding the
-# server's URL last): llx's conformance client, and how it ended written to
-# $LLX_MCP_EXITS/<scenario>, where scripts/checks/mcp.sh reads it: its exit status, `timeout`
-# when it outlived $LLX_MCP_TIMEOUT seconds (25 by default, under the suite's own 30), or
+# server's URL last): rig's conformance client, and how it ended written to
+# $RIG_MCP_EXITS/<scenario>, where scripts/checks/mcp.sh reads it: its exit status, `timeout`
+# when it outlived $RIG_MCP_TIMEOUT seconds (25 by default, under the suite's own 30), or
 # `stopped` when the suite stopped it first. The suite, running a whole requirement set, never
 # reads a client's status (and takes one a signal ended for 0), so a client that failed before
 # any check counts there as passing; this file is how the check knows.
 set -u
 client=$1
 shift
-out=${LLX_MCP_EXITS:?}/${MCP_CONFORMANCE_SCENARIO:?}
+out=${RIG_MCP_EXITS:?}/${MCP_CONFORMANCE_SCENARIO:?}
 fired=$out.fired
 pid=
 ended=
@@ -31,7 +31,7 @@ pid=$!
 # each second, so it ends within one of the client.
 (
   waited=0
-  while [ "$waited" -lt "${LLX_MCP_TIMEOUT:-25}" ]; do
+  while [ "$waited" -lt "${RIG_MCP_TIMEOUT:-25}" ]; do
     kill -0 "$pid" 2>/dev/null || exit 0
     sleep 1
     waited=$((waited + 1))

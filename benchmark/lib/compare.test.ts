@@ -9,7 +9,7 @@ import { table } from "../compare";
 import { cost, counted, same } from "./meter";
 import { RIVALS, setup } from "./setups";
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "llx-compare-test-"));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rig-compare-test-"));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 test("each call has the run's model, host and level in it, whatever its agent asked for", () => {
@@ -46,7 +46,7 @@ test("each agent is given the meter's address, the server by its whole path and 
     expect(argv).toContain("Do it.");
     expect(said).toContain(door);
     expect(said).toContain("maker/model");
-    expect(said).toContain(rival === "llx" ? plugin : path.join(plugin, "server.ts"));
+    expect(said).toContain(rival === "rig" ? plugin : path.join(plugin, "server.ts"));
     expect(said.match(/sk-[\w-]+/g)?.every((key) => key === "sk-or-v1-made-up-for-the-meter") ?? true).toBe(true);
   }
 });
@@ -55,12 +55,12 @@ test("the table has the quickest first, the medians beside its own, the best of 
   const run = (agent: string, task: string, wall_s: number, cost_usd: number, solved = true) => ({ agent, task, wall_s, cost_usd, solved }) as any;
   const rows = [
     run("pi", "mcpkit", 9, 0.001), run("pi", "mcpkit", 21, 0.003), run("pi", "shopkit", 40, 0.005, false),
-    run("llx", "mcpkit", 5, 0.001), run("llx", "mcpkit", 6, 0.001), run("llx", "mcpkit", 30, 0.001), run("llx", "shopkit", 20, 0.009),
+    run("rig", "mcpkit", 5, 0.001), run("rig", "mcpkit", 6, 0.001), run("rig", "mcpkit", 30, 0.001), run("rig", "shopkit", 20, 0.009),
     run("codex", "mcpkit", 1, 0.001),
   ];
-  const agents = [{ rival: "pi", version: "1.0.0" }, { rival: "codex", version: "2.0.0" }, { rival: "llx", version: "" }] as any;
+  const agents = [{ rival: "pi", version: "1.0.0" }, { rival: "codex", version: "2.0.0" }, { rival: "rig", version: "" }] as any;
   expect(table(rows, agents, ["mcpkit", "shopkit"]).split("\n").slice(2)).toEqual([
-    "| **llx** | **6.0 s** | **20 s** | 1.0¢ |",
+    "| **rig** | **6.0 s** | **20 s** | 1.0¢ |",
     "| pi 1.0.0 | 15 s · 2.5× | 40 s · 2.0× (0 of 1) | **0.7¢** · 0.7× |",
   ]);
 });

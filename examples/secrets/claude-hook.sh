@@ -7,7 +7,7 @@
 #
 # The command has already run: the hook changes only what the model reads. It reads the output
 # of Bash alone, not a file opened with the Read tool: deny that by a permission rule
-# (`Read(.env*)`). LLX_SECRETS_LEVEL=patterns keeps the first step alone: no model, no network,
+# (`Read(.env*)`). RIG_SECRETS_LEVEL=patterns keeps the first step alone: no model, no network,
 # no wait. Needs jq 1.6 or later.
 #
 # In .claude/settings.json, with this folder at ci/secrets/:

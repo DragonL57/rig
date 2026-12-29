@@ -107,7 +107,7 @@ impl Titling {
         let (ended, asking) = self.asking.drain(..).partition(JoinHandle::is_finished);
         self.asking = asking;
         join(ended);
-        let thread = std::thread::Builder::new().name("llx-title".into());
+        let thread = std::thread::Builder::new().name("rig-title".into());
         self.asking.push(thread.spawn(naming)?);
         Ok(())
     }

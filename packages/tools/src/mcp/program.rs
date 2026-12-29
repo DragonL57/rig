@@ -187,7 +187,7 @@ impl<'a> Program<'a> {
                 engine: Some(&engine.pipe),
             };
             let work = || {
-                let thread = std::thread::Builder::new().name("llx-mcp-call".into());
+                let thread = std::thread::Builder::new().name("rig-mcp-call".into());
                 thread
                     .spawn_scoped(scope, || self.work(&engine.pipe))
                     .is_ok()
@@ -310,7 +310,7 @@ impl<'a> Program<'a> {
             };
             // A call that panics is a bug and that call's failure, never the program's silence (W8).
             let answer = catch_unwind(AssertUnwindSafe(|| self.answer(what, noted.as_ref())));
-            let answer = answer.unwrap_or_else(|_| Err("llx could not make this call".into()));
+            let answer = answer.unwrap_or_else(|_| Err("rig could not make this call".into()));
             // Before the program has it: what it asks for next, it asks for alone.
             self.open.fetch_sub(1, Ordering::AcqRel);
             let line = match answer {

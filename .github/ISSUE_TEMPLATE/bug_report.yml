@@ -1,20 +1,20 @@
 name: Bug report
-description: llx did something wrong, crashed, or would not build.
+description: rig did something wrong, crashed, or would not build.
 labels: [bug]
 body:
   - type: input
     id: version
     attributes:
       label: Version
-      description: The output of `llx --version`.
-      placeholder: llx 0.5.0
+      description: The output of `rig --version`.
+      placeholder: rig 0.1.0
     validations:
       required: true
   - type: input
     id: platform
     attributes:
       label: Platform
-      description: OS and architecture, and how llx was installed.
+      description: OS and architecture, and how rig was installed.
       placeholder: macOS 15 arm64, install.sh
     validations:
       required: true
@@ -37,5 +37,5 @@ body:
     attributes:
       label: Output
       description: >-
-        The terminal output, ideally with `-v` (each result and model turn), and the lines of `~/.config/llx/logs/llx.log` from when it happened: every llx process writes there. Remove keys and anything private. `llx doctor` helps with setup problems.
+        The terminal output, ideally with `-v` (each result and model turn), and the lines of `~/.config/rig/logs/rig.log` from when it happened: every rig process writes there. Remove keys and anything private. `rig doctor` helps with setup problems.
       render: text

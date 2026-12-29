@@ -1,4 +1,4 @@
-//! Every message `llx acp` sends, checked against the official ACP schema of the negotiated
+//! Every message `rig acp` sends, checked against the official ACP schema of the negotiated
 //! version (`packages/acp/schema`, the files ACP's types are made from): a response by the
 //! method it answers, a request or notification by its own method. A method with no definition
 //! fails the test, so new wire traffic cannot go unchecked.
@@ -129,7 +129,7 @@ fn conform(version: u16, name: &str, value: &Value, message: &Value) {
     let mismatches = mismatches(version, name, value);
     assert!(
         mismatches.is_empty(),
-        "llx sent a message that is not ACP v{version} {name}: {mismatches:?}\n{message}"
+        "rig sent a message that is not ACP v{version} {name}: {mismatches:?}\n{message}"
     );
 }
 
@@ -188,7 +188,7 @@ impl Wire {
 }
 
 #[test]
-fn every_method_llx_answers_or_sends_has_a_definition_in_both_schemas() {
+fn every_method_rig_answers_or_sends_has_a_definition_in_both_schemas() {
     for (method, part, _) in V1 {
         let (_, name) = definition(1, method, part);
         assert!(root(1)["$defs"].get(&name).is_some(), "v1 {name}");

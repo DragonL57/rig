@@ -1,5 +1,5 @@
 //! The `/commands` an ACP client offers in its prompt box, and how a prompt that is one runs:
-//! `/init` is a task for the model, the rest are carried out by llx and answered at once. The
+//! `/init` is a task for the model, the rest are carried out by rig and answered at once. The
 //! interface's other commands are the client's own there (a new session, a model picker, a
 //! sign-in), so they are not offered; a prompt that names one goes to the model as text.
 
@@ -66,14 +66,14 @@ fn command(version: Version, name: &str, description: &str, hint: Option<&str>) 
     command
 }
 
-/// Whether `name` is one of llx's own commands offered here.
+/// Whether `name` is one of rig's own commands offered here.
 fn offered(name: &str) -> bool {
     OFFERED.iter().any(|(offered, _)| *offered == name)
 }
 
 /// What a prompt comes to.
 pub(super) enum Run {
-    /// A command llx carried out: its answer.
+    /// A command rig carried out: its answer.
     Said(String),
     /// A task for the model: the prompt itself, or what a command asks of it.
     Task(String),

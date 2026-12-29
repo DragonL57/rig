@@ -1,4 +1,4 @@
-//! The model catalog: what llx knows of models and their providers, as models.dev knows it (see
+//! The model catalog: what rig knows of models and their providers, as models.dev knows it (see
 //! MODELS.md), and in one place only. The base is models.dev's own files in `data/`, resolved at
 //! build time into the shape of its v2 API; models.dev's published v2 API, fetched in the
 //! background ([`source`]), goes over it. A model's window, reasoning levels, default level,
@@ -35,7 +35,7 @@ pub fn popular() -> impl Iterator<Item = &'static str> {
     include_str!("../popular.txt").lines()
 }
 
-/// The protocol llx speaks to any host.
+/// The protocol rig speaks to any host.
 pub const CHAT_COMPLETIONS: &str = "chat-completions";
 /// The protocol of OpenAI's own backend, which some of its models are served over alone.
 pub const RESPONSES: &str = "responses";
@@ -43,7 +43,7 @@ pub const RESPONSES: &str = "responses";
 /// prompt cache and its levels are only there.
 pub const MESSAGES: &str = "messages";
 
-/// Every provider llx knows, by id.
+/// Every provider rig knows, by id.
 #[derive(Debug)]
 pub struct Catalog {
     /// The file a refresh kept, when it came as lines: each provider is read from it. A later
@@ -70,7 +70,7 @@ impl Catalog {
     }
 
     /// The document a refresh kept at `path`: its lines indexed, no provider read until it is asked
-    /// for (`lines`). One in another shape (an earlier llx's, models.dev's own answer) is parsed
+    /// for (`lines`). One in another shape (an earlier rig's, models.dev's own answer) is parsed
     /// whole, which refuses one cut short: `None`, as where there is no file.
     pub(crate) fn open(path: &Path) -> Option<Self> {
         let file = File::open(path).ok()?;
@@ -126,21 +126,21 @@ impl Catalog {
         ids
     }
 
-    /// The providers llx can call (a usable model over chat completions), the popular first.
+    /// The providers rig can call (a usable model over chat completions), the popular first.
     pub fn ids(&self) -> Vec<&str> {
         let mut ids = self.ranked();
         ids.retain(|id| self.callable(id));
         ids
     }
 
-    /// Whether llx can call `id`, one of [`Catalog::ids`]: its models decoded up to the first
+    /// Whether rig can call `id`, one of [`Catalog::ids`]: its models decoded up to the first
     /// usable one.
     pub fn callable(&self, id: &str) -> bool {
         let found = self.provider(id);
         found.is_some_and(|p| p.models().any(|(_, m)| calls(m, CHAT_COMPLETIONS)))
     }
 
-    /// The provider llx can call whose API is at `base`'s host: a host the settings name there
+    /// The provider rig can call whose API is at `base`'s host: a host the settings name there
     /// is that provider under another name. Each provider is asked by its first model with an
     /// address, so none is decoded whole, and none after the one found is read.
     pub fn at(&self, base: &str) -> Option<&str> {
@@ -180,7 +180,7 @@ impl Catalog {
         says(self) || self.under().is_some_and(says)
     }
 
-    /// `provider`'s models llx can call over `protocol`, newest first.
+    /// `provider`'s models rig can call over `protocol`, newest first.
     pub fn served(&self, provider: &str, protocol: &str) -> Vec<ModelEntry> {
         let Some(found) = self.provider(provider) else {
             return vec![];
@@ -194,7 +194,7 @@ impl Catalog {
             .collect()
     }
 
-    /// Whether `provider`'s model `id` is one of those it serves llx over `protocol`
+    /// Whether `provider`'s model `id` is one of those it serves rig over `protocol`
     /// ([`Catalog::served`]), with no other model decoded.
     pub fn serves(&self, provider: &str, id: &str, protocol: &str) -> bool {
         self.model(provider, id).is_some_and(|m| calls(m, protocol))
@@ -239,7 +239,7 @@ impl Catalog {
     }
 
     /// models.dev's answer as a document to keep ([`Catalog::open`]): a provider on each line, cut
-    /// down to those llx can call, their chat models and the decision models. Each is read,
+    /// down to those rig can call, their chat models and the decision models. Each is read,
     /// written and let go in turn: all read at once, its thousands of models took 90 MB more, which
     /// the session then held to its end. One that does not read is left out alone; an answer that
     /// is not one whole document is refused.
@@ -255,7 +255,7 @@ impl Catalog {
     }
 }
 
-/// Whether llx can call `model` over `protocol`: usable, at a fixed address.
+/// Whether rig can call `model` over `protocol`: usable, at a fixed address.
 fn calls(model: &Model, protocol: &str) -> bool {
     model.usable() && model.address(protocol).is_some()
 }

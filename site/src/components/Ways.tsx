@@ -2,9 +2,9 @@ import { CI_DOCS, DOCS, EDITOR_DOCS, onSite } from '../links';
 import './Ways.css';
 
 const WAYS = [
-  { where: 'In your terminal', runs: 'llx', text: 'Give it a task, watch it work and answer when it asks.', href: `${DOCS}/usage`, link: 'Using llx' },
-  { where: 'In your editor', runs: 'llx acp', text: 'The same agent in Zed, VS Code, Neovim, Emacs and others.', href: EDITOR_DOCS, link: 'Set up an editor' },
-  { where: 'In CI', runs: 'llx exec', text: 'One task in, your data and an exit code out, within a limit of time and money.', href: CI_DOCS, link: 'The CI guide' },
+  { where: 'In your terminal', runs: 'rig', text: 'Give it a task, watch it work and answer when it asks.', href: `${DOCS}/usage`, link: 'Using rig' },
+  { where: 'In your editor', runs: 'rig acp', text: 'The same agent in Zed, VS Code, Neovim, Emacs and others.', href: EDITOR_DOCS, link: 'Set up an editor' },
+  { where: 'In CI', runs: 'rig exec', text: 'One task in, your data and an exit code out, within a limit of time and money.', href: CI_DOCS, link: 'The CI guide' },
 ] as const;
 
 /** The one program by the three commands it is run by. */

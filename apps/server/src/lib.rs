@@ -1,4 +1,4 @@
-//! llx's server: the composition root. It parses the command line and runs its command; it holds
+//! rig's server: the composition root. It parses the command line and runs its command; it holds
 //! the sessions, their lanes, agents and jobs, the modes and the gate's and the person's answers,
 //! and serves them through the protocol to the interface (ARCHITECTURE.md D7). The binary hands it
 //! the terminal's side (`commands::run::Front`) and ends the process with the code it returns.

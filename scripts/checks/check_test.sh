@@ -39,7 +39,7 @@ expect() {
   fi
 }
 
-core="-p agent -p anthropic -p contracts -p local -p localix-cli -p models -p openai -p openrouter -p plugins -p server -p session -p tools"
+core="-p agent -p anthropic -p contracts -p local -p models -p openai -p openrouter -p plugins -p rig-cli -p server -p session -p tools"
 
 expect "a core crate: it and every dependent, tested" "" "fmt
 clippy $core
@@ -54,32 +54,32 @@ repo
 secrets" packages/contracts/src/tool.rs
 
 expect "the app: itself; its tests hold the rules" "" "fmt
-clippy -p localix-cli
-test -p localix-cli
+clippy -p rig-cli
+test -p rig-cli
 windows
 secrets" apps/cli/src/main.rs
 
 expect "the server: itself and the binary, which composes it" "" "fmt
-clippy -p localix-cli -p server
-test -p localix-cli -p server
+clippy -p rig-cli -p server
+test -p rig-cli -p server
 windows
 secrets" apps/server/src/commands.rs
 
 expect "the interface: itself and the binary, which composes it" "" "fmt
-clippy -p localix-cli -p tui
-test -p localix-cli -p tui
+clippy -p rig-cli -p tui
+test -p rig-cli -p tui
 windows
 secrets" apps/tui/src/app.rs
 
 expect "a leaf crate: it and its dependents" "" "fmt
-clippy -p localix-cli -p queue -p server
-test -p localix-cli -p queue -p server
+clippy -p queue -p rig-cli -p server
+test -p queue -p rig-cli -p server
 windows
 secrets" packages/queue/src/lib.rs
 
 expect "a file a crate includes is the crate's (and Markdown has links)" "" "fmt
-clippy -p agent -p localix-cli -p server
-test -p agent -p localix-cli -p server
+clippy -p agent -p rig-cli -p server
+test -p agent -p rig-cli -p server
 windows
 mdlinks
 secrets" packages/agent/src/prompt.md
@@ -98,8 +98,8 @@ repo
 secrets" clippy.toml
 
 expect "a crate's manifest: its crates, and the size" "" "fmt
-clippy -p localix-cli -p server -p tools
-test -p localix-cli -p server -p tools
+clippy -p rig-cli -p server -p tools
+test -p rig-cli -p server -p tools
 windows
 size
 mcp
@@ -160,15 +160,15 @@ secrets" scripts/ci-docker
 expect "the skill: its frontmatter and the manifest that lists it, its links" "" "repo
 skill
 mdlinks
-secrets" skills/llx/SKILL.md
+secrets" skills/rig/SKILL.md
 
 expect "the plugin's manifest" --fast "repo
 skill
 secrets" .claude-plugin/marketplace.json
 
 expect "a file gone: its crate, and the links that may name it" "" "fmt
-clippy -p localix-cli -p server -p tools
-test -p localix-cli -p server -p tools
+clippy -p rig-cli -p server -p tools
+test -p rig-cli -p server -p tools
 windows
 mcp
 mdlinks
@@ -200,8 +200,8 @@ expect "fast: no conformance suite" --fast "repo
 secrets" conformance/mcp/2025-11-25.failing
 
 expect "the suite's client, an example of the server's" "" "fmt
-clippy -p localix-cli -p server
-test -p localix-cli -p server
+clippy -p rig-cli -p server
+test -p rig-cli -p server
 windows
 mcp
 secrets" apps/server/examples/mcp_conformance.rs
@@ -223,7 +223,7 @@ scripts/check --only nosuch >/dev/null 2>&1
 if [ $? -eq 2 ]; then pass "an unknown check is a usage error"; else fail "an unknown check exits 2"; fi
 
 # The link checker, on a sample under target/ (ignored by git).
-sample=target/llx-check/mdlinks-sample
+sample=target/rig-check/mdlinks-sample
 rm -rf "$sample"
 mkdir -p "$sample/sub"
 cat >"$sample/a.md" <<'EOF'
@@ -270,7 +270,7 @@ rm -rf "$sample"
 # The skill check, on a sample under target/: a skill and the marketplace that lists it pass, and
 # each break is found, first the one that shipped once (3c070615): a `: ` in an unquoted
 # description, which YAML reads as a mapping, so no agent could read the skill.
-sample=target/llx-check/skill-sample
+sample=target/rig-check/skill-sample
 # `skill_sample FRONTMATTER [SKILLS]`: skills/demo/SKILL.md, and a marketplace whose plugin lists
 # SKILLS (`"./skills/demo"` by default).
 skill_sample() {
@@ -347,13 +347,13 @@ rm -rf "$sample"
 
 # A pinned tool fetched into an empty cache, from an archive whose member has the tool's own name
 # (actionlint's): a stub curl hands over the archive, so no network is used.
-sample=target/llx-check/tools-sample
+sample=target/rig-check/tools-sample
 rm -rf "$sample"
 mkdir -p "$sample/src"
 printf '#!/bin/sh\necho fake 1.0\n' >"$sample/src/fake"
 tar -czf "$sample/fake.tar.gz" -C "$sample/src" fake
 if fetched=$(
-  LLX_TOOLS_DIR="$sample/cache"
+  RIG_TOOLS_DIR="$sample/cache"
   . scripts/checks/tools.sh
   sum=$(tool_sha256 "$sample/fake.tar.gz")
   tool_table() { printf 'fake 1.0 %s fake https://example.invalid/fake.tar.gz %s\n' "$(tool_platform)" "$sum"; }
@@ -377,7 +377,7 @@ rm -rf "$sample"
 # and none that failed or warned; a broken stand fails whatever the list says; the list only
 # shrinks. First the hole it closes: the suite, run as a whole set, takes a client that ended with
 # an error before any check for one that passed.
-sample=target/llx-check/mcp-sample
+sample=target/rig-check/mcp-sample
 # `mcp_run SCENARIO END CHECKS`: the suite's folder for SCENARIO with CHECKS (a check each, as
 # `id=STATUS`; `!` for a checks.json that does not parse), and how the client ended as client.sh
 # writes it (`-` for no record).
@@ -450,7 +450,7 @@ rm -rf "$sample"
 
 # How client.sh records a client's end: its status, `timeout` past its time (the client asked to
 # stop, then killed when it will not), `stopped` when the suite stops client.sh first.
-sample=target/llx-check/mcp-client-sample
+sample=target/rig-check/mcp-client-sample
 rm -rf "$sample"
 mkdir -p "$sample"
 printf '#!/bin/sh\nexit 3\n' >"$sample/fails"
@@ -461,7 +461,7 @@ chmod +x "$sample/fails" "$sample/hangs" "$sample/deaf"
 # and records WANT within 6 s.
 mcp_client() {
   mcp_start=$(date +%s)
-  LLX_MCP_EXITS=$sample/exits LLX_MCP_TIMEOUT=1 MCP_CONFORMANCE_SCENARIO=auth/$1 \
+  RIG_MCP_EXITS=$sample/exits RIG_MCP_TIMEOUT=1 MCP_CONFORMANCE_SCENARIO=auth/$1 \
     sh conformance/mcp/client.sh "$sample/$2" http://127.0.0.1:9 >/dev/null 2>&1
   mcp_took=$(($(date +%s) - mcp_start))
   mcp_got=$(cat "$sample/exits/auth/$1" 2>/dev/null)
@@ -474,7 +474,7 @@ mcp_client() {
 mcp_client failing fails 3
 mcp_client hanging hangs timeout
 mcp_client deaf deaf timeout
-LLX_MCP_EXITS=$sample/exits LLX_MCP_TIMEOUT=20 MCP_CONFORMANCE_SCENARIO=stopped \
+RIG_MCP_EXITS=$sample/exits RIG_MCP_TIMEOUT=20 MCP_CONFORMANCE_SCENARIO=stopped \
   sh conformance/mcp/client.sh "$sample/hangs" http://127.0.0.1:9 >/dev/null 2>&1 &
 mcp_pid=$!
 until [ -n "$(pgrep -P "$mcp_pid")" ]; do sleep 0.1; done
@@ -488,7 +488,7 @@ fi
 rm -rf "$sample"
 
 # The list only shrinks: a line its copy at the branch's base did not have fails, removals pass.
-sample=target/llx-check/mcp-git-sample
+sample=target/rig-check/mcp-git-sample
 rm -rf "$sample"
 mkdir -p "$sample/conformance/mcp"
 mcp_git() { git -C "$sample" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@" >/dev/null 2>&1; }

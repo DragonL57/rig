@@ -1,6 +1,6 @@
 [package]
 name = "tui"
-description = "llx's terminal interface: what a person sees and types, speaking to the server only through the protocol, with its own client"
+description = "rig's terminal interface: what a person sees and types, speaking to the server only through the protocol, with its own client"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

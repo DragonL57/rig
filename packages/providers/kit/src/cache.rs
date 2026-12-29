@@ -4,13 +4,13 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-/// `llx-` and a hash of `parts` in order: the same parts give the same key in every process.
+/// `rig-` and a hash of `parts` in order: the same parts give the same key in every process.
 pub fn key<S: AsRef<str>>(parts: impl IntoIterator<Item = S>) -> String {
     let mut hasher = DefaultHasher::new();
     for part in parts {
         part.as_ref().hash(&mut hasher);
     }
-    format!("llx-{:016x}", hasher.finish())
+    format!("rig-{:016x}", hasher.finish())
 }
 
 #[cfg(test)]

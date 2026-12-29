@@ -1,7 +1,7 @@
 //! The instruction files the agent follows, found under the names repositories already use for
 //! coding agents:
 //!
-//! - the person's own, for every project: `~/.llx/AGENTS.md`;
+//! - the person's own, for every project: `~/.rig/AGENTS.md`;
 //! - the project's: in each directory from the repository's root down to the working directory,
 //!   the first of `AGENTS.override.md`, `AGENTS.md`, `CLAUDE.md` (a deeper file comes later and
 //!   wins);
@@ -10,7 +10,7 @@
 //!
 //! A line that is only `@path` brings in that file, as in CLAUDE.md. The project's files, which
 //! may be anyone's, bring in nothing outside the repository once links are followed, none of
-//! llx's own keys and sessions, and on Windows nothing from another computer; what was left out
+//! rig's own keys and sessions, and on Windows nothing from another computer; what was left out
 //! is told to the person ([`Project::left_out`]). Everything is read once and only ever
 //! appended, so the conversation's prefix, and the prompt cache, stay as they were.
 
@@ -89,7 +89,7 @@ impl Whose<'_> {
 
 /// The person's own instructions, for every project.
 pub(crate) fn personal(home: Option<&Path>) -> Option<Found> {
-    let path = home?.join(".llx").join("AGENTS.md");
+    let path = home?.join(".rig").join("AGENTS.md");
     read(&path, FILE_LIMIT, Whose::Persons, &mut vec![])
 }
 
@@ -106,7 +106,7 @@ impl Project {
     pub(crate) fn left_out(&self) -> Option<String> {
         (!self.left.is_empty()).then(|| {
             format!(
-                "llx: left out of the project's instructions, which bring in only the project's \
+                "rig: left out of the project's instructions, which bring in only the project's \
                  own files: {}\n",
                 crate::printable::printable(&self.left.join(", "))
             )

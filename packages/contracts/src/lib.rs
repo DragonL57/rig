@@ -1,4 +1,4 @@
-//! The contracts every part of llx speaks, and nothing else: no logic, no technology.
+//! The contracts every part of rig speaks, and nothing else: no logic, no technology.
 //! - [`chat`]: the chat-model port: a conversation in, the next message out. A provider package
 //!   implements [`chat::Chat`].
 //! - [`catalog`]: what a provider offers: models and the reasoning levels each takes, and a

@@ -1,12 +1,11 @@
 #!/bin/sh
 # Warms a runner set's volumes so its jobs start with what they ask for instead of fetching it:
-# the Rust toolchains the lab's repositories name (stable with the wasm target; localixd's pin;
-# Localix Code's release pin; the MSRVs the CI builds on) with clippy and rustfmt, in the set's
+# the Rust toolchains the lab's repositories name (stable with the wasm target; the MSRVs the CI builds on) with clippy and rustfmt, in the set's
 # rustup volume. Run as root on the machine, from the set's folder or naming it, after
 # `docker compose build`; again whenever a repository moves a pin. It starts one container of the
 # set's image with the set's volumes, so a busy runner is not touched.
 #
-#   warm.sh /opt/llx-ci-runner            # compose.yml
+#   warm.sh /opt/rig-ci-runner            # compose.yml
 #   warm.sh /opt/docker-runner compose.docker.yml
 set -eu
 

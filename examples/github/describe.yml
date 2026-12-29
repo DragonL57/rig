@@ -1,4 +1,4 @@
-# llx describes each new pull request: what it does and why, each meaningful change, how risky it
+# rig describes each new pull request: what it does and why, each meaningful change, how risky it
 # is, and what the tests cover. It writes below the author's own text, in a block marked with
 # comments that each run replaces; no verdicts, no approval. The agent reads the change with gh
 # and runs the tests; a second job, with the write token and no model key, edits the description.
@@ -9,14 +9,14 @@
 # Security: the model job has a read-only token; the pull request's own files (AGENTS.md,
 # CLAUDE.md) are read from its checkout. Pull requests from forks are skipped. The key is hidden
 # from commands, but assume a command could read it: use a key with a spend limit.
-name: llx describes a pull request
+name: rig describes a pull request
 
 on:
   pull_request:
     types: [opened, ready_for_review]
 
 concurrency:
-  group: llx-describe-${{ github.event.pull_request.number }}
+  group: rig-describe-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions: {}
@@ -32,14 +32,14 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      result: ${{ steps.llx.outputs.result }}
+      result: ${{ steps.rig.outputs.result }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: llx
-        uses: localixai/localix-cli@v0
+      - id: rig
+        uses: DragonL57/rig@v0
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GH_TOKEN: ${{ github.token }}
@@ -82,9 +82,9 @@ jobs:
           set -euo pipefail
           # The model's text cannot hold a marker of its own: an HTML comment opener is dropped.
           part=$(jq -r 'walk(if type == "string" then gsub("<!--"; "") else . end)
-            | "<!-- llx:describe -->\n### Summary (llx)\n\n\(.summary)\n\n"
+            | "<!-- rig:describe -->\n### Summary (rig)\n\n\(.summary)\n\n"
             + ([.changes[] | "- \(.)"] | join("\n"))
-            + "\n\n**Risk: \(.risk).** \(.risk_why)\n\n**Testing:** \(.testing)\n<!-- /llx:describe -->"' <<< "$RESULT")
+            + "\n\n**Risk: \(.risk).** \(.risk_why)\n\n**Testing:** \(.testing)\n<!-- /rig:describe -->"' <<< "$RESULT")
           # The author's words stay; the block of an earlier run goes.
-          body=$(gh pr view "$PR" --json body --jq .body | sed '/<!-- llx:describe -->/,/<!-- \/llx:describe -->/d')
+          body=$(gh pr view "$PR" --json body --jq .body | sed '/<!-- rig:describe -->/,/<!-- \/rig:describe -->/d')
           gh pr edit "$PR" --body "$(printf '%s\n\n%s\n' "$body" "$part")"

@@ -8,7 +8,7 @@ const CELL = 0.6;
 const PADDING = 32;
 
 /**
- * A real llx run, recorded with asciinema and played into a real terminal that takes no input:
+ * A real rig run, recorded with asciinema and played into a real terminal that takes no input:
  * it scrolls back, selects and copies like one. It starts when it comes into view; its chapters
  * jump to a command. xterm.js and its styles load in the browser only, after the page: neither
  * holds up its first paint.

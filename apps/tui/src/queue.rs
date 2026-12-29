@@ -160,7 +160,7 @@ impl App {
             return self.quit_answered(&picked, now);
         }
         let asker = self.answer_open(picked, now)?;
-        // A lane with no task is not stopped: that would quit llx, every lane's work with it.
+        // A lane with no task is not stopped: that would quit rig, every lane's work with it.
         let at = self
             .views
             .find(&asker)

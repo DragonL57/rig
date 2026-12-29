@@ -83,7 +83,7 @@ fn opened(address: &str) {
 /// once: an opener may stay until the browser it started is closed (`xdg-open` where no desktop
 /// is known), and the sign-in waits for the callback meanwhile. The shell is waited for, so a
 /// long session keeps no zombie; the opener, left to the system, is reaped by it.
-/// Its streams go nowhere: a browser's messages never reach the terminal llx draws in.
+/// Its streams go nowhere: a browser's messages never reach the terminal rig draws in.
 #[cfg(unix)]
 fn opened(program: &str, address: &str) {
     use std::process::{Command, Stdio};

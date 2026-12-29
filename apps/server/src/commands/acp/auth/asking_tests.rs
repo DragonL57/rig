@@ -10,8 +10,8 @@ fn openai() -> Provider {
 fn an_answer_names_back_the_sign_in_it_was_asked_for_and_nothing_else() {
     assert_eq!(number(&json!(wire_id(7))), Some(7));
     for other in [
-        json!("llx-question-7"),
-        json!("llx-sign-in-07"),
+        json!("rig-question-7"),
+        json!("rig-sign-in-07"),
         json!(7),
         json!(null),
     ] {

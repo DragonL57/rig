@@ -14,7 +14,7 @@
 CHECKS="fmt clippy repo test windows coverage size mcp site action check-test shellcheck actionlint examples skill mdlinks secrets"
 
 # The crate whose integration tests hold the repository's rules (apps/cli/tests/suite/repo).
-REPO_CRATE=localix-cli
+REPO_CRATE=rig-cli
 
 # `dir<TAB>name<TAB>workspace deps` per crate, sorted by name. The deps are every
 # workspace crate it depends on: normal, build and dev edges alike.

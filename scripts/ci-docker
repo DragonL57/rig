@@ -9,13 +9,13 @@
 # worktree's .git is a file naming its git directory inside the main clone's, so that directory is
 # mounted read-only at its own path, where the file finds it.
 #
-# LLX_CI_PLATFORM is the image's platform: linux/amd64, the runner's, by default (Docker
+# RIG_CI_PLATFORM is the image's platform: linux/amd64, the runner's, by default (Docker
 # emulates it on Apple silicon); linux/arm64 builds faster there. CARGO_BUILD_JOBS (2) keeps an
 # emulated build within a small Docker memory. Builds and downloads stay in volumes between runs.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 root=$(pwd)
-platform=${LLX_CI_PLATFORM:-linux/amd64}
+platform=${RIG_CI_PLATFORM:-linux/amd64}
 arch=${platform#linux/}
 jobs_wanted=$*
 if [ -z "$jobs_wanted" ]; then
@@ -26,8 +26,8 @@ fi
 command -v docker >/dev/null 2>&1 || { echo "ci-docker: docker is not installed" >&2; exit 2; }
 docker info >/dev/null 2>&1 || { echo "ci-docker: the Docker daemon is not running" >&2; exit 2; }
 
-echo "ci-docker: the image llx-ci-$arch ($platform)"
-docker build -q --platform "$platform" -t "llx-ci-$arch" scripts/docker >/dev/null || exit 1
+echo "ci-docker: the image rig-ci-$arch ($platform)"
+docker build -q --platform "$platform" -t "rig-ci-$arch" scripts/docker >/dev/null || exit 1
 
 git_mount=''
 if [ -f .git ]; then
@@ -42,9 +42,9 @@ inner='
 set -u
 cd /src || exit 1
 git ls-files -z -co --exclude-standard >/tmp/files || exit 1
-tar -c --null --ignore-failed-read -T /tmp/files -f - 2>/dev/null | tar -x -C /llx || exit 1
-cp -a /src/.git /llx/.git || exit 1
-cd /llx || exit 1
+tar -c --null --ignore-failed-read -T /tmp/files -f - 2>/dev/null | tar -x -C /rig || exit 1
+cp -a /src/.git /rig/.git || exit 1
+cd /rig || exit 1
 . scripts/checks/tools.sh
 yq_bin=$(tool yq) || exit 1
 "$yq_bin" -o=json -I=0 "[.jobs.\"$JOB\".steps[] | select(has(\"run\")) |
@@ -65,11 +65,11 @@ for job in $jobs_wanted; do
   if docker run --rm --platform "$platform" \
     -e JOB="$job" -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" \
     --mount "type=bind,src=$root,dst=/src,readonly" ${git_mount:+--mount "$git_mount"} \
-    -v "llx-ci-runner-target-$arch:/llx/target" \
-    -v "llx-ci-runner-cargo-$arch:/home/runner/.cargo/registry" \
-    -v "llx-ci-runner-tools-$arch:/home/runner/.cache/llx/tools" \
-    -v "llx-ci-runner-npm-$arch:/home/runner/.npm" \
-    "llx-ci-$arch" bash -c "$inner"; then
+    -v "rig-ci-runner-target-$arch:/rig/target" \
+    -v "rig-ci-runner-cargo-$arch:/home/runner/.cargo/registry" \
+    -v "rig-ci-runner-tools-$arch:/home/runner/.cache/rig/tools" \
+    -v "rig-ci-runner-npm-$arch:/home/runner/.npm" \
+    "rig-ci-$arch" bash -c "$inner"; then
     echo "ci-docker: job $job passed"
   else
     echo "ci-docker: job $job FAILED"

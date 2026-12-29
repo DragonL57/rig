@@ -1,8 +1,8 @@
 {
   "agent_servers": {
-    "Localix CLI": {
+    "Rig CLI": {
       "type": "custom",
-      "command": "/absolute/path/to/llx",
+      "command": "/absolute/path/to/rig",
       "args": ["acp"]
     }
   }

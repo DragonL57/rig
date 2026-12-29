@@ -171,7 +171,7 @@ fn body(host: Wire, selection: &Selection, request: &Request, switch: Switch) ->
             }
             body["usage"] = json!({"include": true});
             // It routes the requests of a session to one host, and has that host keep their cache
-            // apart from the other sessions': all of llx's are one to it (C4).
+            // apart from the other sessions': all of rig's are one to it (C4).
             body["session_id"] = json!(name(request));
         }
         Wire::OpenAi | Wire::Plain | Wire::Local => {

@@ -2,8 +2,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
-use llx::test_support::{Link, MAX_LANES, call, gated, said_by_agent, says, served};
 use protocol::{Command, Event, Target};
+use rig::test_support::{Link, MAX_LANES, call, gated, said_by_agent, says, served};
 use serde_json::json;
 use tui::testing::{Person, State, Window};
 

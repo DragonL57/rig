@@ -89,7 +89,7 @@ impl Pipe {
         let mut stdin = stdin.ok_or(Failure::Broken("MCP stdin is missing"))?;
         let stdout = stdout.ok_or(Failure::Broken("MCP stdout is missing"))?;
         std::thread::Builder::new()
-            .name("llx-mcp-input".into())
+            .name("rig-mcp-input".into())
             .spawn(move || {
                 for out in outbound {
                     match out {
@@ -100,7 +100,7 @@ impl Pipe {
             })
             .map_err(|_private| Failure::Broken("cannot start the MCP writer"))?;
         std::thread::Builder::new()
-            .name("llx-mcp-output".into())
+            .name("rig-mcp-output".into())
             .spawn(move || {
                 // Dropped with the thread, which closes `ended`.
                 let _reading: SyncSender<()> = reading;

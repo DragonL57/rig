@@ -14,7 +14,7 @@ use crate::commands::sessions::home_relative;
 pub(crate) enum Login {
     /// ChatGPT's sign-in: its tokens, kept.
     ChatGpt(openai::auth::Login),
-    /// OpenRouter's sign-in: a key made for llx, kept.
+    /// OpenRouter's sign-in: a key made for rig, kept.
     OpenRouter(openrouter::auth::Login, Box<openrouter::client::OpenRouter>),
 }
 

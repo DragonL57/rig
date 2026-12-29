@@ -16,7 +16,7 @@ fn blocks_lists_quotes_and_code() {
 - two\n  1. nested\n  2. again\n\n\
 > a quote that also wraps when the width is small\n\n\
 ```rust\nfn main() {\n    println!(\"hi\");\n}\n```\n\n\
-See [the docs](https://llx.sh/docs) or https://llx.sh.\n\n---\n\nEnd.";
+See [the docs](https://github.com/DragonL57/rig/tree/main/docs) or https://github.com/DragonL57/rig.\n\n---\n\nEnd.";
     insta::assert_snapshot!(shown(text, 40), @r#"
     Done
 
@@ -36,8 +36,10 @@ See [the docs](https://llx.sh/docs) or https://llx.sh.\n\n---\n\nEnd.";
         println!("hi");
     }
 
-    See the docs (https://llx.sh/docs) or
-    https://llx.sh.
+    See the docs
+    (https://github.com/DragonL57/rig/tree/m
+    ain/docs) or
+    https://github.com/DragonL57/rig.
 
     ────────────────────────────────────────
 
@@ -206,14 +208,14 @@ fn steps_are_numbered_down_a_rail() {
 
 #[test]
 fn tabs_are_drawn_one_under_another_each_under_its_label() {
-    let text = "> [!TABS] Install\n#### npm\n```sh\nnpm install llx\n```\n#### bun\nRun `bun add llx`.\n\n## Next\n";
+    let text = "> [!TABS] Install\n#### npm\n```sh\nnpm install rig\n```\n#### bun\nRun `bun add rig`.\n\n## Next\n";
     insta::assert_snapshot!(shown(text, 30), @"
     Install
     ─ npm ────────────────────────
-    npm install llx
+    npm install rig
 
     ─ bun ────────────────────────
-    Run bun add llx.
+    Run bun add rig.
 
     Next
     ");

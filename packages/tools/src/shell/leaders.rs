@@ -1,6 +1,6 @@
 //! The commands the shell tools have running, each with what ends it and all it started
 //! ([`Tree`]), so a process that must end at once (a second Ctrl-C, a hangup) can end them first: a
-//! command runs apart from llx's terminal, whose signals never reach it, and may outlive its
+//! command runs apart from rig's terminal, whose signals never reach it, and may outlive its
 //! parent. A command is known by its pid, which stays taken while it is not reaped.
 
 use std::io;

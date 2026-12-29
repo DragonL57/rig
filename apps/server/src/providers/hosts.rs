@@ -23,10 +23,10 @@ const BELIEVED: Duration = Duration::from_secs(3);
 /// What `/model` says under `Local` when no server on this machine answers.
 pub(crate) const NONE_RUNNING: &str = "none running (Ollama, LM Studio, llama-server)";
 
-/// Whether the well-known servers are looked for: `LLX_LOCAL=0` leaves them out (tests, and a
+/// Whether the well-known servers are looked for: `RIG_LOCAL=0` leaves them out (tests, and a
 /// machine whose ports are another program's).
 fn known(vars: Vars) -> Known {
-    match var(vars, "LLX_LOCAL").is_some_and(|v| v == "0") {
+    match var(vars, "RIG_LOCAL").is_some_and(|v| v == "0") {
         true => Known::Skipped,
         false => Known::Looked,
     }
@@ -46,7 +46,7 @@ pub(crate) fn hosts(vars: Vars) -> Vec<Host> {
 /// The hosts `settings.json` names: servers on this machine under `local`, any other under
 /// `hosts`, each `{"name": "box", "url": "http://box:8080"}` with a `key` when it asks for one,
 /// and what it does not say itself: its `models`, their `context`, a reply's most (`output`).
-/// One `/login` added has `saved_key` instead: its key is in llx's own file. One with no name or
+/// One `/login` added has `saved_key` instead: its key is in rig's own file. One with no name or
 /// no address is none.
 fn named(settings: &Settings) -> Vec<Host> {
     let under = |key: &str, kind: Kind| {
@@ -56,7 +56,7 @@ fn named(settings: &Settings) -> Vec<Host> {
             let mut named = Host::named(text("name"), text("url"))?;
             named.key = text("key").to_string();
             if named.key.is_empty() && host["saved_key"] == true {
-                // None once `llx logout` removed it.
+                // None once `rig logout` removed it.
                 let saved = super::adding::key_file(&named.id);
                 named.key =
                     (saved.and_then(|file| provider_kit::store::read(&file))).unwrap_or_default();
@@ -81,7 +81,7 @@ fn named(settings: &Settings) -> Vec<Host> {
         .collect()
 }
 
-/// The names of the hosts that still have a key once the ones llx saved are removed
+/// The names of the hosts that still have a key once the ones rig saved are removed
 /// ([`super::forget_added`]): `settings.json` holds it; `Err` when it cannot be read.
 pub(crate) fn hosts_keyed() -> Result<Vec<String>, String> {
     let hosts = named(&crate::settings::read()?).into_iter();
@@ -229,7 +229,7 @@ impl Provider {
     }
 
     /// Every host looked for, with where it is and how many models it runs (`None`: it does
-    /// not answer): `llx doctor`'s lines.
+    /// not answer): `rig doctor`'s lines.
     pub(crate) fn local_report() -> Vec<(Provider, String, Option<usize>)> {
         (hosts(None).into_iter())
             .map(|host| {

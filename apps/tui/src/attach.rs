@@ -105,7 +105,7 @@ pub(crate) fn keep(path: &Path, dir: &Path) -> PathBuf {
 /// Where pictures the person pasted or dropped in are kept: beside the sessions, so they outlive
 /// the files they came from.
 pub(crate) fn pasted_dir() -> PathBuf {
-    home().unwrap_or_default().join(".llx").join("pasted")
+    home().unwrap_or_default().join(".rig").join("pasted")
 }
 
 /// The person's home directory: `HOME`, or `USERPROFILE`, which Windows sets instead.
@@ -145,10 +145,10 @@ pub(crate) fn clipboard(dir: &Path) -> Result<Pasted, String> {
 /// The clipboard's picture, saved as a PNG under `dir`, else its text; why not when it has neither.
 #[cfg(windows)]
 pub(crate) fn clipboard(dir: &Path) -> Result<Pasted, String> {
-    /// Saves the picture where `LLX_PASTED` says, or prints the text as UTF-8.
+    /// Saves the picture where `RIG_PASTED` says, or prints the text as UTF-8.
     const SCRIPT: &str = "$picture = Get-Clipboard -Format Image; \
          if ($picture) { \
-         $picture.Save($env:LLX_PASTED, [Drawing.Imaging.ImageFormat]::Png) } else { \
+         $picture.Save($env:RIG_PASTED, [Drawing.Imaging.ImageFormat]::Png) } else { \
          [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); \
          [Console]::Out.Write((Get-Clipboard -Raw)) }";
     std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
@@ -156,7 +156,7 @@ pub(crate) fn clipboard(dir: &Path) -> Result<Pasted, String> {
     let mut powershell = std::process::Command::new("powershell");
     powershell
         .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
-        .env("LLX_PASTED", &path);
+        .env("RIG_PASTED", &path);
     let printed = super::within::within(powershell, std::time::Duration::from_secs(10));
     if path.metadata().is_ok_and(|picture| picture.len() > 0) {
         return Ok((Some(path), String::new()));

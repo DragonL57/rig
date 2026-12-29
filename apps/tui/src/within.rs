@@ -18,7 +18,7 @@ pub(super) fn within(mut command: Command, wait: Duration) -> Option<Vec<u8>> {
         .ok()?;
     let printed = child.stdout.take().and_then(|out| {
         let (read, done) = mpsc::sync_channel(1);
-        let reader = thread::Builder::new().name("llx-child-out".into());
+        let reader = thread::Builder::new().name("rig-child-out".into());
         let reading = reader.spawn(move || {
             let mut bytes = vec![];
             let _ = out.take(64 << 20).read_to_end(&mut bytes);
@@ -75,7 +75,7 @@ pub(super) fn exits_within(mut command: Command, input: Vec<u8>, wait: Duration)
 /// the caller.
 fn give(child: &mut Child, input: Vec<u8>) {
     if let Some(mut stdin) = child.stdin.take() {
-        let writer = thread::Builder::new().name("llx-child-in".into());
+        let writer = thread::Builder::new().name("rig-child-in".into());
         let _ = writer.spawn(move || {
             let _ = stdin.write_all(&input);
         });

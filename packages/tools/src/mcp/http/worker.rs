@@ -228,7 +228,7 @@ impl Job {
     pub(super) fn reply(&self, frame: &[u8]) -> Result<(), &'static str> {
         let deadline = self.deadline.min(Instant::now() + GRACE);
         (self.post(frame, deadline)).map_err(|why| match why {
-            NOT_TAKEN => "MCP server did not take llx's answer",
+            NOT_TAKEN => "MCP server did not take rig's answer",
             other => other,
         })
     }

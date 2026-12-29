@@ -51,7 +51,7 @@ fn pick(rig: &Rig, terminal: &mut dyn Picker) -> String {
     let notes = [
         format!("Current setting for {}", named(rig)),
         String::new(),
-        "When a conversation nears this size, llx makes room in it and goes on. Your words and the \
+        "When a conversation nears this size, rig makes room in it and goes on. Your words and the \
          latest steps stay. What goes is kept in a file for a day, where the model can look it up."
             .into(),
         String::new(),

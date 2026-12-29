@@ -127,7 +127,7 @@ fn attach(start: Start, width: u16, height: u16) -> io::Result<Running> {
     )]
     let (inbox, taken) = channel();
     let keys = inbox.clone();
-    let reader = std::thread::Builder::new().name("llx-keys".into());
+    let reader = std::thread::Builder::new().name("rig-keys".into());
     reader.spawn(move || terminal::read_keys(&keys))?;
     let gone = Gone(inbox.clone());
     let client = Client::in_process(start.to_server, start.from_server, move |frame| {
@@ -158,7 +158,7 @@ fn attach(start: Start, width: u16, height: u16) -> io::Result<Running> {
         client,
         quit_now: start.quit_now,
     };
-    let drawing = std::thread::Builder::new().name("llx-interface".into());
+    let drawing = std::thread::Builder::new().name("rig-interface".into());
     let thread = drawing.spawn(move || drawing::draw(app, &taken, &seat))?;
     Ok(Running {
         inbox,
@@ -173,7 +173,7 @@ struct Gone(Sender<Input>);
 
 impl Drop for Gone {
     fn drop(&mut self) {
-        for event in [Event::Error("llx: the server is gone".into()), Event::Quit] {
+        for event in [Event::Error("rig: the server is gone".into()), Event::Quit] {
             let _ = self.0.send(server_event(event));
         }
     }

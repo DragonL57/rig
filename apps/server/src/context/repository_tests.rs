@@ -94,7 +94,7 @@ fn marking(dir: &Path, name: &str, says: &str) -> String {
 #[test]
 fn a_repository_names_no_program_that_runs_as_a_session_begins() {
     // A folder someone else made (an archive with its `.git`) may name programs in its config,
-    // and these queries are llx's own: no gate and no sandbox stands before them.
+    // and these queries are rig's own: no gate and no sandbox stands before them.
     let scratch = Scratch::new();
     let aside = Scratch::new();
     let dir = scratch.path();
@@ -287,7 +287,7 @@ fn with_no_sandbox_neither_a_hook_nor_a_way_to_a_remote_is_run() {
         ("core.repositoryFormatVersion", "1"),
         ("extensions.partialClone", "theirs"),
         ("remote.theirs.promisor", "true"),
-        ("remote.theirs.url", "ssh://llx.invalid/x"),
+        ("remote.theirs.url", "ssh://rig.invalid/x"),
         ("protocol.ssh.allow", "always"),
         ("core.sshCommand", way.as_str()),
     ] {

@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn a_provider_speaks_messages_where_llx_has_that_wire_and_openais_elsewhere() {
+fn a_provider_speaks_messages_where_rig_has_that_wire_and_openais_elsewhere() {
     assert_eq!(Provider("anthropic".into()).supported(), Api::Anthropic);
     assert_eq!(Provider("openrouter".into()).supported(), Api::OpenAi);
     assert_eq!(Provider("deepseek".into()).supported(), Api::OpenAi);

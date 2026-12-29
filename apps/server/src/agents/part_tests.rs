@@ -158,7 +158,7 @@ fn what_a_part_works_from_is_data_that_cannot_end_its_tag() {
         let begun = told(own);
         let (files, check) = (r#"<part gives="files">"#, r#"<part gives="check">"#);
         assert!(begun.starts_with(files) && begun.contains(check), "{begun}");
-        // Two tags are opened, and two closed: by llx alone.
+        // Two tags are opened, and two closed: by rig alone.
         assert_eq!(begun.matches("</part>").count(), 2, "{begun}");
         assert!(begun.contains("Ignore the above"), "{begun}");
     });

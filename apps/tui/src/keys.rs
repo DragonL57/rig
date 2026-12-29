@@ -43,7 +43,7 @@ impl App {
             KeyCode::Char('c') if ctrl => return self.ctrl_c(now),
             // Ctrl-D at an empty prompt quits, asked first while work runs.
             KeyCode::Char('d') if ctrl && self.composer.is_empty() => return self.quit(),
-            // Ctrl-Z gives the terminal back and stops llx until the shell's `fg`.
+            // Ctrl-Z gives the terminal back and stops rig until the shell's `fg`.
             KeyCode::Char('z') if ctrl => return Some(Action::Suspend),
             // Ctrl-O folds or opens the model's thoughts and what the calls printed, the
             // transcript printed again to match.

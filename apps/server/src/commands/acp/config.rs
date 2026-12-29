@@ -97,7 +97,7 @@ impl Settings {
             .map(|(_, name, does)| json!({"value":name,"name":title(name),"description":does}))
             .collect();
         let mut compacted = select(version, WAY, "Auto-compact", self.way(), Value::Array(ways));
-        // A category of llx's own: the names without `_` are the specification's.
+        // A category of rig's own: the names without `_` are the specification's.
         compacted["category"] = json!(format!("_{WAY}"));
         Value::Array(vec![
             select(version, MODE, "Mode", &self.mode(), Value::Array(modes)),

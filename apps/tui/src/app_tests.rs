@@ -544,7 +544,7 @@ fn approve(app: &mut App, id: &str, summary: &str, at: Instant) -> u64 {
     asked
 }
 
-/// A choice of llx's own from lane `id`; the id its pick goes under.
+/// A choice of rig's own from lane `id`; the id its pick goes under.
 fn choose(app: &mut App, id: &str, now: Instant) -> u64 {
     let asked = next_id();
     let choose = protocol::Asked::Choose {
@@ -692,7 +692,7 @@ fn ctrl_c_in_question_stops_the_asker() {
 
 #[test]
 fn ctrl_c_in_an_idle_lanes_choice_only_closes_it() {
-    // Stopping a lane with no task quits llx, the other lanes' work with it.
+    // Stopping a lane with no task quits rig, the other lanes' work with it.
     let now = Instant::now();
     let mut app = lanes(now);
     let picked = choose(&mut app, "A", now);

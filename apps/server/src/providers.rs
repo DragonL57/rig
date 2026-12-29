@@ -1,4 +1,4 @@
-//! The providers llx can think with: every one the model catalog lists (`models`, from
+//! The providers rig can think with: every one the model catalog lists (`models`, from
 //! models.dev), and the one place that knows the provider packages: how each is signed in to,
 //! where its key is kept, and how its chat model is built. OpenAI is the ChatGPT backend with a
 //! ChatGPT sign-in, else its API with a key; Anthropic's own models go over its Messages API;
@@ -55,13 +55,13 @@ pub(crate) enum Method {
     Key,
 }
 
-/// The model a provider starts with, where llx has a view: a policy, by catalog id.
+/// The model a provider starts with, where rig has a view: a policy, by catalog id.
 const DEFAULTS: [(&str, &str); 2] = [
     ("openai", "gpt-6-luna"),
     ("openrouter", "anthropic/claude-haiku-5.5"),
 ];
 
-/// The decision model `llx decide` and `llx doctor` start with: a policy, by catalog id
+/// The decision model `rig decide` and `rig doctor` start with: a policy, by catalog id
 /// (OpenRouter's).
 pub(crate) const DECISION_DEFAULT: &str = "~typesafe/jev-latest";
 
@@ -98,7 +98,7 @@ impl Provider {
         Self("openrouter".into())
     }
 
-    /// Every provider llx can call, the popular first.
+    /// Every provider rig can call, the popular first.
     pub(crate) fn all() -> Vec<Provider> {
         catalog()
             .ids()
@@ -180,7 +180,7 @@ impl Provider {
         })
     }
 
-    /// llx's default where it has one and the catalog lists it, else the newest model.
+    /// rig's default where it has one and the catalog lists it, else the newest model.
     pub(crate) fn default_model(&self) -> String {
         let protocol = self.protocol();
         let stated = DEFAULTS.iter().find(|(p, _)| *p == self.0).map(|(_, m)| *m);
@@ -220,7 +220,7 @@ impl Provider {
     }
 
     /// The key and where it comes from: its variable (as the catalog names them) in `vars`, else
-    /// the one saved for llx.
+    /// the one saved for rig.
     pub(crate) fn key_in(&self, vars: Vars) -> Option<(String, String)> {
         key_from(&self.variables(), vars, self.key_path())
     }
@@ -268,7 +268,7 @@ impl Provider {
         }
     }
 
-    /// Keep `key` for llx; where.
+    /// Keep `key` for rig; where.
     pub(crate) fn save_key(&self, key: &str) -> std::io::Result<PathBuf> {
         let path = self
             .key_path()
@@ -320,7 +320,7 @@ pub(crate) fn openrouter_routing() -> Option<serde_json::Value> {
     Some(routing.clone())
 }
 
-/// What `llx decide` and `llx doctor` say with no key for the decision model, read off no catalog.
+/// What `rig decide` and `rig doctor` say with no key for the decision model, read off no catalog.
 pub(crate) fn how_to_decide() -> String {
     sign_in_words(openrouter::NAME, Some(openrouter::auth::KEY_VARIABLE))
 }
@@ -342,7 +342,7 @@ fn key_from(names: &[String], vars: Vars, saved: Option<PathBuf>) -> Option<(Str
 
 /// Not signed in to `name`: a session's /login, or the `variable` its key is read from.
 fn sign_in_words(name: &str, variable: Option<&str>) -> String {
-    let login = format!("not signed in to {name}: open a session (`llx`) and type /login");
+    let login = format!("not signed in to {name}: open a session (`rig`) and type /login");
     match variable {
         Some(variable) => format!("{login}, or set {variable}"),
         None => login,
@@ -352,11 +352,11 @@ fn sign_in_words(name: &str, variable: Option<&str>) -> String {
 /// Ask models.dev for a newer catalog, at most once an hour, on a thread of its own: the next
 /// session reads what it keeps.
 pub(crate) fn refresh_catalog() {
-    // `LLX_MODELS_REFRESH=0`: no network for it (tests, offline machines).
-    if std::env::var("LLX_MODELS_REFRESH").is_ok_and(|v| v == "0") {
+    // `RIG_MODELS_REFRESH=0`: no network for it (tests, offline machines).
+    if std::env::var("RIG_MODELS_REFRESH").is_ok_and(|v| v == "0") {
         return;
     }
-    let refreshing = std::thread::Builder::new().name("llx-catalog".into());
+    let refreshing = std::thread::Builder::new().name("rig-catalog".into());
     // No thread: the catalog kept is read again, as when the network fails.
     let _ = refreshing.spawn(|| {
         let _ = models::source::refresh(APP);

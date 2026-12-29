@@ -12,13 +12,13 @@
 # eight continuations anyway): `stop_hook_active` needs no reading.
 #
 # It changes no file: the checks read the tree and build under target/. A watchdog stops them
-# after $LLX_STOP_CHECK_TIMEOUT seconds (default 240, under settings.json's 300), and the stop then
-# goes through unchecked. LLX_STOP_CHECK=off turns the hook off; so does Claude Code's
+# after $RIG_STOP_CHECK_TIMEOUT seconds (default 240, under settings.json's 300), and the stop then
+# goes through unchecked. RIG_STOP_CHECK=off turns the hook off; so does Claude Code's
 # `disableAllHooks`.
 set -u
 
 input=$(cat)
-[ "${LLX_STOP_CHECK:-on}" != off ] || exit 0
+[ "${RIG_STOP_CHECK:-on}" != off ] || exit 0
 
 # The checkout the session works in (a worktree has its own), else the one this file is in.
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -39,7 +39,7 @@ fingerprint=$(tree_fingerprint) || exit 0
 case "$(stamped)" in
   "$fingerprint pass") exit 0 ;;
   "$fingerprint fail")
-    say "scripts/check --fast still fails on this tree, unchanged since it blocked a stop: see target/llx-check/stop.log"
+    say "scripts/check --fast still fails on this tree, unchanged since it blocked a stop: see target/rig-check/stop.log"
     exit 0
     ;;
 esac
@@ -58,12 +58,12 @@ tree_of() {
     }'
 }
 
-mkdir -p target/llx-check
-log=target/llx-check/stop.log
-late=target/llx-check/stop.late
-finished=target/llx-check/stop.finished
+mkdir -p target/rig-check
+log=target/rig-check/stop.log
+late=target/rig-check/stop.late
+finished=target/rig-check/stop.finished
 rm -f "$late" "$finished"
-limit=${LLX_STOP_CHECK_TIMEOUT:-240}
+limit=${RIG_STOP_CHECK_TIMEOUT:-240}
 # Each in a subshell whose children alone are stopped: the subshells end by themselves, so no
 # shell reports a job killed.
 (scripts/check --fast </dev/null >"$log" 2>&1) &
@@ -86,7 +86,7 @@ rm -f "$finished"
 
 if [ -e "$late" ]; then
   rm -f "$late"
-  say "scripts/check --fast did not finish within ${limit}s; this stop is unchecked (target/llx-check/stop.log)"
+  say "scripts/check --fast did not finish within ${limit}s; this stop is unchecked (target/rig-check/stop.log)"
   exit 0
 fi
 [ "$status" -ne 0 ] || exit 0

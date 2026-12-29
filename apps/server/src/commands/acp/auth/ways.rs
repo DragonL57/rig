@@ -1,7 +1,7 @@
-//! The ways a client can sign llx in, and the ACP methods `initialize` offers for them, built as
+//! The ways a client can sign rig in, and the ACP methods `initialize` offers for them, built as
 //! the schema's own types (`acp::v1::AuthMethod`, `acp::v2::AuthMethod`; L11). A browser sign-in
-//! keeps the id 0.10.0 gave it (`chatgpt`, `openrouter`); a key is `<provider>:key` for any
-//! provider llx knows, offered for the popular ones and taken for all; the terminal sign-in is
+//! keeps the id it was given (`chatgpt`, `openrouter`); a key is `<provider>:key` for any
+//! provider rig knows, offered for the popular ones and taken for all; the terminal sign-in is
 //! `terminal`, offered when the client can run it.
 
 use std::collections::BTreeMap;
@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::super::wire::Version;
 use crate::providers::Provider;
 
-/// The terminal method's id: the client runs `llx acp --login` in a terminal of its own.
+/// The terminal method's id: the client runs `rig acp --login` in a terminal of its own.
 pub(in super::super) const TERMINAL: &str = "terminal";
 
 /// What follows a provider's id in its key method's.
@@ -32,7 +32,7 @@ const BROWSER: &[InBrowser] = &[
     InBrowser {
         id: "chatgpt",
         name: "Sign in with ChatGPT",
-        description: "Opens ChatGPT in your browser; llx uses your ChatGPT plan.",
+        description: "Opens ChatGPT in your browser; rig uses your ChatGPT plan.",
         provider: "openai",
     },
     InBrowser {
@@ -52,7 +52,7 @@ impl InBrowser {
 /// How a method signs in.
 #[derive(Debug, PartialEq)]
 pub(in super::super) enum Way {
-    /// The client ran `llx acp --login`; the login only checks it took.
+    /// The client ran `rig acp --login`; the login only checks it took.
     Terminal,
     /// OAuth in a browser, back to a local callback.
     Browser(&'static InBrowser, Provider),
@@ -86,12 +86,12 @@ impl Way {
         match self {
             Self::Terminal => (
                 "Sign in from the terminal".into(),
-                "Any provider llx knows: a ChatGPT account, an API key or a local model.".into(),
+                "Any provider rig knows: a ChatGPT account, an API key or a local model.".into(),
             ),
             Self::Browser(browser, _) => (browser.name.into(), browser.description.into()),
             Self::Key(provider) => {
                 let name = provider.name();
-                let how = format!("Asks for a {name} API key and keeps it in llx's config.");
+                let how = format!("Asks for a {name} API key and keeps it in rig's config.");
                 (format!("{name} API key"), how)
             }
         }

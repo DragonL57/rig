@@ -1,5 +1,5 @@
 //! A session's settings from the client: the mode (v1's modes and the `mode` option in step), the
-//! model and its reasoning level, each taking effect at the next task; and the `/commands` llx
+//! model and its reasoning level, each taking effect at the next task; and the `/commands` rig
 //! carries out itself.
 
 use super::{Client, prompt, root};
@@ -215,7 +215,7 @@ fn a_session_thinks_at_the_models_own_level_until_another_is_chosen() {
     let own = level["currentValue"].as_str().unwrap().to_string();
     let offered = values(level);
     assert!(offered.contains(&own), "{own}: {offered:?}");
-    // Every level is one the model takes: none that llx would pick at each task.
+    // Every level is one the model takes: none that rig would pick at each task.
     assert!(!offered.iter().any(|level| level == "auto"), "{offered:?}");
     let other = offered.iter().find(|level| **level != own).unwrap();
     for (n, value) in [None, Some(other), Some(&own)].into_iter().enumerate() {
@@ -286,7 +286,7 @@ fn a_host_the_settings_name_is_offered_with_the_models_it_runs() {
     home.with_host(&model);
     let current = format!("box/{LOCAL_MODEL}");
     for version in [1, 2] {
-        let mut agent = Client::spawn(home.llx(&["acp", "--provider", "box"]));
+        let mut agent = Client::spawn(home.rig(&["acp", "--provider", "box"]));
         agent.initialize(version);
         let (session, created) = create(&mut agent, &home);
         let models = option(&created["configOptions"], "model");
@@ -302,7 +302,7 @@ fn a_host_the_settings_name_is_offered_with_the_models_it_runs() {
 }
 
 #[test]
-fn commands_llx_carries_out_answer_without_the_model_and_init_is_a_task() {
+fn commands_rig_carries_out_answer_without_the_model_and_init_is_a_task() {
     let home = Home::new();
     let model = Model::start(vec![Reply::done("Wrote AGENTS.md.")]);
     let mut agent = Client::start(&home, &model);
@@ -387,7 +387,7 @@ fn the_way_a_conversation_is_compacted_is_one_option_all_sessions_share() {
     assert_eq!(now(&agent, second), "summary");
     // Kept with the size the command line gave, for the sessions to come.
     let kept = || {
-        let file = home.path().join("config/llx/settings.json");
+        let file = home.path().join("config/rig/settings.json");
         let settings: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
         settings["autocompact"].clone()
     };
@@ -433,7 +433,7 @@ fn a_value_of_another_type_is_refused_and_changes_nothing() {
     // including an unsupported value `type` or a `type` that doesn't match the option, with
     // `-32602` and leave the configuration unchanged." v2's `type` is required ("id" for a
     // select); v1's schema reads a missing `type`, or one it does not know with a string, as a
-    // value's id, and "boolean" as a boolean. Every option llx offers is a select, and a value is
+    // value's id, and "boolean" as a boolean. Every option rig offers is a select, and a value is
     // one it offers, exactly as offered.
     let home = Home::new();
     let model = Model::start(vec![]);
@@ -513,7 +513,7 @@ fn a_hosts_model_is_offered_once_and_chosen_whatever_its_name_holds() {
     let model = Model::start(vec![]);
     let host = json!({"name": "team/box", "url": model.base, "models": ["m1", "m1", "m2"]});
     home.with_settings(&json!({"hosts": [host]}));
-    let mut agent = Client::spawn(home.llx(&["acp", "--provider", "team/box"]));
+    let mut agent = Client::spawn(home.rig(&["acp", "--provider", "team/box"]));
     agent.initialize(2);
     let (session, created) = create(&mut agent, &home);
     let offered = values(option(&created["configOptions"], "model"));
@@ -542,7 +542,7 @@ fn hosts_whose_names_overlap_offer_each_value_where_it_is_read() {
         {"name": "team/box", "url": other.base, "models": ["m"]},
     ]);
     home.with_settings(&json!({"hosts": hosts}));
-    let mut agent = Client::spawn(home.llx(&["acp", "--provider", "team"]));
+    let mut agent = Client::spawn(home.rig(&["acp", "--provider", "team"]));
     agent.initialize(2);
     let (session, created) = create(&mut agent, &home);
     assert!(created["configOptions"].is_array(), "{created}");

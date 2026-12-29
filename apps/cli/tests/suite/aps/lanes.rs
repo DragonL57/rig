@@ -68,7 +68,7 @@ fn host_g2_the_repository_never_supplies_plugins() {
     .to_string();
     for place in [
         ".",
-        ".llx/plugins/planted",
+        ".rig/plugins/planted",
         ".agents/plugins/planted",
         "plugins/planted",
     ] {

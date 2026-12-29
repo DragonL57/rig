@@ -147,7 +147,7 @@ impl std::fmt::Display for HistoryError {
             Self::Write(why) => f.write_str(why),
             Self::Held(id) => write!(
                 f,
-                "session {id} is open in another llx: quit it there first"
+                "session {id} is open in another rig: quit it there first"
             ),
         }
     }

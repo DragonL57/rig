@@ -17,7 +17,7 @@ pub enum Asked {
         of: usize,
         headers: Vec<String>,
     },
-    /// A choice of llx's own: a title and its options (a label and a note each), starting on
+    /// A choice of rig's own: a title and its options (a label and a note each), starting on
     /// `marked`.
     Choose {
         title: String,
@@ -33,7 +33,7 @@ pub enum Asked {
         adjustments: Vec<Adjustment>,
         groups: Vec<Group>,
     },
-    /// A choice of llx's own along a scale, from less to more, and one of a few ways beside it: a
+    /// A choice of rig's own along a scale, from less to more, and one of a few ways beside it: a
     /// title, the lines under it, the scale's stops (a short label, and what the stop means, said
     /// while it is marked) and the ways (a name, and what it does); answered with the stop and the
     /// way ([`Reply::Adjusted`]).

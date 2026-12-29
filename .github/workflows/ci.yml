@@ -6,7 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Where the jobs run: check, size and site on the project's own runners (`self-hosted`, `llx`:
+# Where the jobs run: check, size and site on the project's own runners (`self-hosted`, `rig`:
 # scripts/runner/, one job per fresh container, the compiler's cache sccache kept between them), a
 # pull request from a fork on GitHub's: its code never reaches a machine of ours. A fork's pull
 # request can rewrite this file, so the repository also asks a maintainer to approve the runs of
@@ -48,7 +48,7 @@ jobs:
   # the binary's size by the size job.
   check:
     name: check
-    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON('["self-hosted", "llx"]') }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON('["self-hosted", "rig"]') }}
     timeout-minutes: 30
     steps:
       # The whole history: the MCP suite's lists are compared with their copies at the base.
@@ -73,7 +73,7 @@ jobs:
       # The base the lists may only shrink from: the pull request's, or what the push moved from.
       - run: scripts/check --only mcp
         env:
-          LLX_CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          RIG_CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
 
   # What Windows is given: the workspace linted there, the tests that run there, and the binary
   # itself (its version, a task, an editor's session, its stop) with the runner's Git for Windows.
@@ -98,7 +98,7 @@ jobs:
   # (AGENTS.md's goal).
   size:
     name: size
-    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON('["self-hosted", "llx"]') }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON('["self-hosted", "rig"]') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,7 +114,7 @@ jobs:
   # The site's types, build and prerender, as the site workflow builds it before it publishes.
   site:
     name: site
-    # Any of the lab's runners: the `llx` set is two, which `check` and `size` take at once, and
+    # Any of the lab's runners: the `rig` set is two, which `check` and `size` take at once, and
     # this job waited for one of them (up to two minutes for sixteen seconds of work) while ten
     # others stood free. It needs nothing of the set's own (no Rust, no warm cache).
     runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64"]') }}
@@ -132,10 +132,10 @@ jobs:
 
   # The GitHub Action and its example workflows, with no model and no network but the pinned
   # linters' downloads (scripts/checks/tools.sh), each checked against its hash. action/test.sh
-  # runs the action's script on a stub llx; shellcheck reads every shell script of the repository.
+  # runs the action's script on a stub rig; shellcheck reads every shell script of the repository.
   # actionlint reads the workflows and the examples as they are, then the examples again on this
   # checkout's action.yml (`uses: ./`), which checks each input and output they name against it.
-  # The examples' schemas must parse, every job has a time limit, every llx step names its model,
+  # The examples' schemas must parse, every job has a time limit, every rig step names its model,
   # and each action is used at one version in all of them. The skill's frontmatter parses as YAML
   # and names it, and each skill the plugin's manifest lists is there. Then scripts/check's own tests
   # and the Markdown's relative links, and gitleaks on every commit (the whole history: a shallow

@@ -1,0 +1,43 @@
+{
+  "name": "@rig/rig",
+  "version": "@VERSION@",
+  "description": "rig, a lightweight, high-performance coding agent for the terminal, ACP editors and CI: any provider and model, one small binary.",
+  "keywords": [
+    "rig",
+    "coding-agent",
+    "agent",
+    "cli",
+    "acp",
+    "llm"
+  ],
+  "homepage": "https://github.com/DragonL57/rig",
+  "bugs": {
+    "url": "https://github.com/DragonL57/rig/issues"
+  },
+  "license": "MIT",
+  "author": "DragonL57",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DragonL57/rig.git",
+    "directory": "npm/rig"
+  },
+  "bin": {
+    "rig": "bin/rig.js"
+  },
+  "files": [
+    "bin/rig.js"
+  ],
+  "optionalDependencies": {
+    "@rig/rig-darwin-arm64": "@VERSION@",
+    "@rig/rig-darwin-x64": "@VERSION@",
+    "@rig/rig-linux-arm64": "@VERSION@",
+    "@rig/rig-linux-x64": "@VERSION@"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  }
+}

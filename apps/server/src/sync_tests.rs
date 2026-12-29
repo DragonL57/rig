@@ -54,7 +54,7 @@ fn a_lock_survives_a_panicked_holder() {
 fn work_spread_over_threads_comes_back_in_the_items_order() {
     let items: Vec<u64> = (0..50).collect();
     let names = Mutex::new(BTreeSet::new());
-    let done = each_at_once(&items, 4, "llx-test", |n| {
+    let done = each_at_once(&items, 4, "rig-test", |n| {
         names
             .lock()
             .unwrap()
@@ -68,10 +68,10 @@ fn work_spread_over_threads_comes_back_in_the_items_order() {
             .lock()
             .unwrap()
             .iter()
-            .all(|name| name.starts_with("llx-test-"))
+            .all(|name| name.starts_with("rig-test-"))
     );
     assert!(
-        each_at_once(&Vec::<u8>::new(), 4, "llx-test", |_| ())
+        each_at_once(&Vec::<u8>::new(), 4, "rig-test", |_| ())
             .unwrap()
             .is_empty()
     );

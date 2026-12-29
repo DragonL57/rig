@@ -159,7 +159,7 @@ fn a_command_the_person_stops_stays_listed_as_failed_with_its_output_until_let_g
         let key = crate::interrupt::job_key("ended", "job-1");
         std::thread::scope(|scope| {
             let _closing = Closing(jobs);
-            let ticking = std::thread::Builder::new().name("llx-test-tick".into());
+            let ticking = std::thread::Builder::new().name("rig-test-tick".into());
             ticking.spawn_scoped(scope, || jobs.tick()).unwrap();
             let shells = Shells { jobs, scope };
             let bash = BashTool {

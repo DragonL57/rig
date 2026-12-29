@@ -70,7 +70,7 @@ pub(crate) fn answer(summary: &Summary) -> (String, String) {
             (data.to_string(), String::new())
         }
         Some(Ok(data)) => (data.to_string(), line(prose)),
-        Some(Err(why)) => (String::new(), format!("{}llx: {why}\n", line(prose))),
+        Some(Err(why)) => (String::new(), format!("{}rig: {why}\n", line(prose))),
         None => (prose.to_string(), String::new()),
     }
 }

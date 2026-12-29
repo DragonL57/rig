@@ -1,5 +1,5 @@
-//! ACP v2's methods for how llx reaches its models: `auth/status` (whether a session can start,
-//! and each account llx holds, by where it comes from and never by its secret) and
+//! ACP v2's methods for how rig reaches its models: `auth/status` (whether a session can start,
+//! and each account rig holds, by where it comes from and never by its secret) and
 //! `auth/status_update` when that changes, stable since the schema's v2.0.0-beta.8, and the
 //! draft's `providers/list`, `providers/set` and `providers/disable` (where a provider's
 //! requests go and with what headers, for this process alone: `providers::Routing`).
@@ -73,7 +73,7 @@ impl Connection {
         json!({"state": state, "accounts": accounts})
     }
 
-    /// `providers/list`: each provider llx can call, the wire it speaks and where it goes now.
+    /// `providers/list`: each provider rig can call, the wire it speaks and where it goes now.
     pub(super) fn providers(&mut self, id: &Value) -> Served {
         let providers: Vec<Value> = (Provider::all().into_iter())
             .map(|provider| {

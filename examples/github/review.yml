@@ -1,7 +1,7 @@
-# llx reviews each pull request. The agent reads the change with gh and git, looks at the code
+# rig reviews each pull request. The agent reads the change with gh and git, looks at the code
 # around it, runs what it needs to be sure, and answers with data. A second job, which holds the
 # write token and no model key, posts it: one review of comments on lines the diff shows (never a
-# verdict), skipping what llx said before, and one summary comment that each push updates.
+# verdict), skipping what rig said before, and one summary comment that each push updates.
 #
 # Needs: the secret OPENROUTER_API_KEY. No labels, no settings.
 # Adapt: `model`, the prompt (what your reviewers care about), `allow` and `deny`.
@@ -11,14 +11,14 @@
 # committed, because no job with a model holds a token that can push. The provider key is hidden
 # from the commands the agent runs, but assume a command could read it: use a key with a spend
 # limit. AGENTS.md and CLAUDE.md come from the pull request. Pull requests from forks are skipped.
-name: llx review
+name: rig review
 
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
 
 concurrency:
-  group: llx-review-${{ github.event.pull_request.number }}
+  group: rig-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions: {}
@@ -35,14 +35,14 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      result: ${{ steps.llx.outputs.result }}
+      result: ${{ steps.rig.outputs.result }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # the merge of the pull request into its base, with the history
           persist-credentials: false
-      - id: llx
-        uses: localixai/localix-cli@v0
+      - id: rig
+        uses: DragonL57/rig@v0
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GH_TOKEN: ${{ github.token }}
@@ -58,7 +58,7 @@ jobs:
             Read the change and what was already said about it:
               gh pr view $PR --json title,body,author,comments,reviews
               gh pr diff $PR   (if GitHub finds it too large: git diff HEAD^1 HEAD)
-              gh api repos/$GH_REPO/pulls/$PR/comments   (inline comments; yours begin with <!-- llx:finding -->)
+              gh api repos/$GH_REPO/pulls/$PR/comments   (inline comments; yours begin with <!-- rig:finding -->)
             Then look at whatever else you need: the code around the change, its callers and tests,
             the project's own notes on how it is built and tested.
 
@@ -109,9 +109,9 @@ jobs:
             /^FILE / { path = substr($0, 6); next }
             /^@@/ { split($3, a, ","); line = substr(a[1], 2) + 0; next }
             /^[ +]/ { print path ":" line; line++ }' > shown.txt
-          # Where llx has commented before, outdated or not.
+          # Where rig has commented before, outdated or not.
           gh api "repos/$GH_REPO/pulls/$PR/comments" --paginate --jq '
-            .[] | select(.body | startswith("<!-- llx:finding -->")) | "\(.path):\(.line // .original_line)"' > said.txt
+            .[] | select(.body | startswith("<!-- rig:finding -->")) | "\(.path):\(.line // .original_line)"' > said.txt
 
           # New findings only: none on the line of an earlier comment (GitHub moves a comment's
           # line with the code; the agent read them and leaves out what they said), none within 3
@@ -130,15 +130,15 @@ jobs:
             jq -n --arg commit "$HEAD" --slurpfile f fresh.json '{
               commit_id: $commit, event: "COMMENT",
               comments: [$f[0][] | select(.inline) | {path, line, side: "RIGHT", body:
-                "<!-- llx:finding -->\n**\(.severity)**: \(.body)\n\n<details><summary>Evidence</summary>\n\n\(.evidence)\n\n</details>"}]}' |
+                "<!-- rig:finding -->\n**\(.severity)**: \(.body)\n\n<details><summary>Evidence</summary>\n\n\(.evidence)\n\n</details>"}]}' |
               gh api --method POST "repos/$GH_REPO/pulls/$PR/reviews" --input - > /dev/null
           fi
 
           # One summary comment, found by its marker and rewritten on each push.
-          marker='<!-- llx:review -->'
+          marker='<!-- rig:review -->'
           body=$(jq -r --arg marker "$marker" --arg head "${HEAD:0:7}" --arg run "$RUN" --slurpfile f fresh.json '
             ($f[0] | map(select(.inline)) | length) as $placed
-            | "\($marker)\n### llx review\n\n\(.summary)\n\n"
+            | "\($marker)\n### rig review\n\n\(.summary)\n\n"
             + (if ($f[0] | length) == 0 then "No new findings on this push."
                else "\($placed) new comment(s) on this push." end)
             + ([$f[0][] | select(.inline | not) | "\n- `\(.path):\(.line)` **\(.severity)**: \(.body)"] | join(""))

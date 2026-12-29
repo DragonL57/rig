@@ -37,7 +37,7 @@ fn a_task_from_question_to_end() {
     out.extend(user("one\ntwo", width));
     out.extend(note("model      haiku\nworkspace  ~/shop\n", width));
     insta::assert_snapshot!(shown(&out), @"
-    llx 0.1.0 · haiku-5.5 · ~/shop
+    rig 0.1.0 · haiku-5.5 · ~/shop
 
     ❯ make a landing page for a phone shop, with prices and a
     contact form
@@ -107,7 +107,7 @@ fn the_header_stays_one_row_and_cuts_the_folder_from_the_start() {
         ],
         40,
     );
-    assert_eq!(shown(&rows), "llx 0.1.0 · haiku-5.5 · …o/the/workspace");
+    assert_eq!(shown(&rows), "rig 0.1.0 · haiku-5.5 · …o/the/workspace");
 }
 
 #[test]
@@ -119,14 +119,14 @@ fn a_header_too_narrow_for_its_folder_leaves_it_out_and_never_passes_the_width()
         "/tmp/ws",
     ];
     // No room for the folder: a lone `…` would say nothing, and wrap onto a row of its own.
-    let rows = header("0.12.0", &facts, 64);
+    let rows = header("0.1.0", &facts, 64);
     assert_eq!(
         shown(&rows),
-        "llx 0.12.0 · openrouter · deepseek/deepseek-v4.1-flash · auto"
+        "rig 0.1.0 · openrouter · deepseek/deepseek-v4.1-flash · auto"
     );
     // Narrower than the facts before it: the row ends where the terminal does.
-    let rows = header("0.12.0", &facts, 40);
-    assert_eq!(shown(&rows), "llx 0.12.0 · openrouter · deepseek/deep…");
+    let rows = header("0.1.0", &facts, 40);
+    assert_eq!(shown(&rows), "rig 0.1.0 · openrouter · deepseek/deeps…");
 }
 
 #[test]

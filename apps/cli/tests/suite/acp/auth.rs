@@ -77,7 +77,7 @@ fn the_sign_in_methods_follow_the_clients_terminal_capability_on_both_versions()
         }
         agent.finish();
     }
-    // The terminal method's command is one llx takes.
+    // The terminal method's command is one rig takes.
     assert!(home.run(&["acp", "--login", "--help"]).status.success());
 }
 
@@ -86,7 +86,7 @@ fn a_browser_sign_in_saves_the_issued_key_and_signing_out_forgets_it() {
     let home = Home::new();
     let model = Model::start(vec![]);
     let opened = home.path().join("opened");
-    let mut command = home.llx(&["acp"]);
+    let mut command = home.rig(&["acp"]);
     command
         .env("PATH", with_opener(home.path()))
         .env("OPENED", &opened)
@@ -118,7 +118,7 @@ fn a_browser_sign_in_saves_the_issued_key_and_signing_out_forgets_it() {
 #[test]
 fn v1_authenticate_with_the_terminal_method_says_whether_the_sign_in_took() {
     let home = Home::new();
-    let mut agent = Client::spawn(home.llx(&["acp"]));
+    let mut agent = Client::spawn(home.rig(&["acp"]));
     agent.call(
         1,
         "initialize",
@@ -137,7 +137,7 @@ fn v2_login_with_the_terminal_method_is_refused_as_invalid_params() {
     // v2 authentication: "Clients MUST NOT pass a `terminal` method"; "If `methodId` is not an
     // advertised method whose type uses `auth/login`, the Agent responds with `-32602`".
     let home = Home::new();
-    let mut agent = Client::spawn(home.llx(&["acp"]));
+    let mut agent = Client::spawn(home.rig(&["acp"]));
     agent.call(
         1,
         "initialize",
@@ -157,7 +157,7 @@ fn a_browser_sign_in_cancelled_ends_with_request_cancelled_and_signs_nothing_in(
     let home = Home::new();
     let model = Model::start(vec![]);
     let opened = home.path().join("opened");
-    let mut command = home.llx(&["acp"]);
+    let mut command = home.rig(&["acp"]);
     command
         .env("PATH", with_opener(home.path()))
         .env("OPENED", &opened)
@@ -245,10 +245,10 @@ pub(super) fn get(url: &str) {
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
 }
 
-/// What `llx acp --login` waits for at most: a step of the sign-in, or its end.
+/// What `rig acp --login` waits for at most: a step of the sign-in, or its end.
 const STEP: Duration = Duration::from_secs(10);
 
-/// `llx acp --login` at a terminal, as an editor's terminal sign-in runs it, `env` over the
+/// `rig acp --login` at a terminal, as an editor's terminal sign-in runs it, `env` over the
 /// test's (which signs in to OpenRouter by a key).
 fn terminal_login(env: &[(&str, &str)]) -> crate::common::term::Term {
     let model = Model::start(vec![]);
@@ -268,9 +268,9 @@ fn terminal_sign_in_saves_the_key_and_model_then_ends_with_zero() {
     term.press(key::ENTER);
     // Back to the client that asked: the process ends instead of opening a session.
     assert_eq!(term.exited(STEP), Some(0), "{}", term.screen());
-    let key = std::fs::read_to_string(term.home().join("config/llx/key-deepseek")).unwrap();
+    let key = std::fs::read_to_string(term.home().join("config/rig/key-deepseek")).unwrap();
     assert_eq!(key.trim(), "sk-test-deepseek");
-    let settings = std::fs::read_to_string(term.home().join("config/llx/settings.json")).unwrap();
+    let settings = std::fs::read_to_string(term.home().join("config/rig/settings.json")).unwrap();
     assert!(settings.contains("deepseek"), "{settings}");
 }
 
@@ -278,7 +278,7 @@ fn terminal_sign_in_saves_the_key_and_model_then_ends_with_zero() {
 fn cancelling_the_terminal_sign_in_ends_it_with_three_when_still_signed_out() {
     use crate::common::term::key;
     // A provider with no key anywhere: cancelling leaves it signed out.
-    let mut term = terminal_login(&[("LLX_PROVIDER", "deepseek"), ("LLX_MODEL", "deepseek-chat")]);
+    let mut term = terminal_login(&[("RIG_PROVIDER", "deepseek"), ("RIG_MODEL", "deepseek-chat")]);
     term.press(key::ESC);
     assert_eq!(term.exited(STEP), Some(3), "{}", term.screen());
     // Already signed in (the test's OpenRouter key): cancelling changes nothing, and is 0.
@@ -291,13 +291,13 @@ fn cancelling_the_terminal_sign_in_ends_it_with_three_when_still_signed_out() {
 fn the_terminal_sign_in_without_a_terminal_says_how_to_sign_in() {
     let home = Home::new();
     let out = output(
-        home.llx(&["acp", "--login"])
+        home.rig(&["acp", "--login"])
             .stdin(std::process::Stdio::null()),
     );
     assert_eq!(out.status.code(), Some(3));
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(
-        said.contains("llx acp --login signs in at a terminal"),
+        said.contains("rig acp --login signs in at a terminal"),
         "{said}"
     );
 }
@@ -308,7 +308,7 @@ fn signing_out_names_a_host_whose_key_stays_in_the_settings_on_stderr() {
     let host = json!({"name": "work", "url": "https://llm.example/v1", "key": "sk-of-the-host"});
     home.with_settings(&json!({"hosts": [host]}));
     let said = home.path().join("said");
-    let mut command = home.llx(&["acp"]);
+    let mut command = home.rig(&["acp"]);
     command.stderr(std::fs::File::create(&said).unwrap());
     let mut agent = Client::spawn(command);
     agent.initialize(2);

@@ -74,7 +74,7 @@ fn a_failed_background_check_says_nothing() {
 fn the_update_directory_must_hold_the_running_binary() {
     let scratch = crate::test_support::Scratch::new();
     let dir = scratch.path().to_path_buf();
-    let binary = dir.join("llx");
+    let binary = dir.join("rig");
     let other = dir.join("other");
     std::fs::write(&other, "").unwrap();
     std::os::unix::fs::symlink(&other, &binary).unwrap();
@@ -91,10 +91,10 @@ fn an_update_that_fails_leaves_the_installers_reason_on_stderr() {
     let scratch = crate::test_support::Scratch::new();
     let said = scratch.path().join("said");
     let stderr = std::fs::File::create(&said).unwrap();
-    let script = "echo \"llx install: checksum mismatch for $LLX_VERSION\" >&2; exit 1";
+    let script = "echo \"rig install: checksum mismatch for $RIG_VERSION\" >&2; exit 1";
     let failed = installed(script, "9.9.9", scratch.path(), stderr.into()).unwrap_err();
     assert_eq!(failed.code(), exit::ENVIRONMENT);
     assert!(failed.to_string().starts_with("installer exited 1; see "));
     let said = std::fs::read_to_string(said).unwrap();
-    assert_eq!(said, "llx install: checksum mismatch for 9.9.9\n");
+    assert_eq!(said, "rig install: checksum mismatch for 9.9.9\n");
 }

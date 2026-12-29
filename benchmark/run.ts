@@ -4,7 +4,7 @@
 // (or mends one, or answers from an MCP server: tasks/<task>/task.json has its prompt.)
 //
 // Each run copies tasks/<task>/project into a fresh git repository outside this one and starts an
-// agent there (llx, or Codex to compare), then puts back the tests, package.json and tsconfig.json
+// agent there (rig, or Codex to compare), then puts back the tests, package.json and tsconfig.json
 // from the pristine copy (so an edit through the shell cannot help), runs `bun test`, and records
 // whether the task was solved, the time, the turns, the cost at the model's price, the cache, and
 // every log of the run. Several agents' runs are interleaved and run at the same time.
@@ -107,11 +107,11 @@ async function main(): Promise<number> {
   if (v.help) {
     console.log(`usage: bun benchmark/run.ts [options]  (see benchmark/README.md)
 ${`  --task ${tasks.join("|")}`.padEnd(29)}  the task (default evalkit)
-  --agent [label=]kind[:path]  an agent (${KINDS.join(", ")}); repeat to compare (default: llx, this
-                               repository's target/release/llx)
+  --agent [label=]kind[:path]  an agent (${KINDS.join(", ")}); repeat to compare (default: rig, this
+                               repository's target/release/rig)
   --repeat N                   the runs of each agent (default 1)
   --note TEXT                  a line for the summary: what this run is for
-  --warm                       each agent does the task once first, uncounted, so what llx learns of
+  --warm                       each agent does the task once first, uncounted, so what rig learns of
                                the task's MCP server is there for its runs, as it is after a day
   --far MS                     each call of the task's MCP server takes MS, as across the network
   --provider P, --model M      what the agents think with (default openai, gpt-6-luna; Codex
@@ -128,7 +128,7 @@ ${`  --task ${tasks.join("|")}`.padEnd(29)}  the task (default evalkit)
   const taskDir = path.join(HERE, "tasks", v.task!);
   if (v.check) return check(taskDir);
   const o: Options = { provider: v.provider!, model: v.model!, reasoning: v.reasoning!, timeout: Number(v.timeout) };
-  const agents = (v.agent ?? ["llx"]).map(agent);
+  const agents = (v.agent ?? ["rig"]).map(agent);
   if (new Set(agents.map((a) => a.label)).size < agents.length) throw new Error("--agent: two agents with one label");
   const repeat = Number(v.repeat), parallel = Number(v.parallel);
   const tests = score(path.join(taskDir, "ref")).pass; // the reference passes every test
@@ -145,7 +145,7 @@ ${`  --task ${tasks.join("|")}`.padEnd(29)}  the task (default evalkit)
   };
   console.log(`${run.when} ${run.task} (${tests} tests): ${agents.map((a) => a.label).join(", ")}; load ${run.load}; ${out}`);
   const jobs = Array.from({ length: repeat }, (_, i) => agents.map((a) => [a, i] as const)).flat();
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "llx-bench-"));
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "rig-bench-"));
   const known = new Set(learnt(taskDir));
   try {
     // One place for all the runs of an agent: what it learnt of a server is that server's alone.

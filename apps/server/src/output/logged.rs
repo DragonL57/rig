@@ -8,7 +8,7 @@ use log::{debug, error, info, warn};
 
 use super::{Start, Summary};
 
-const TARGET: &str = "llx::session";
+const TARGET: &str = "rig::session";
 
 pub(super) fn started(start: &Start) {
     info!(

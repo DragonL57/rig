@@ -3,7 +3,7 @@
 //! does. The binary's, the one crate that knows both the interface and the server
 //! (ARCHITECTURE.md L4, D7).
 
-use llx::test_support::{Gated, Link, MAX_LANES, Scratch, Server, served};
+use rig::test_support::{Gated, Link, MAX_LANES, Scratch, Server, served};
 use tui::testing::Person;
 
 /// A session at the desk, its first task `task`, its lanes thinking with `chats` in the order

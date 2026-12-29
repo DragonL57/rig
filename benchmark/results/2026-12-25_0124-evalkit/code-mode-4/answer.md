@@ -1,1 +1,0 @@
-Implemented the four modules in `src/`, but the acceptance suite is **not passing**. `bun test` reports **160 passed and 78 failed**; the query module currently returns empty results, and expression and diff behavior still has failing cases. Cron’s tests pass (**46/46**). I can’t claim the task is complete.

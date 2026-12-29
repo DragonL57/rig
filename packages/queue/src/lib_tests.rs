@@ -187,7 +187,7 @@ fn a_wait_wakes_when_something_joins() {
     queue.begin();
     let poster = Arc::clone(&queue);
     let thread = std::thread::Builder::new()
-        .name("llx-test-poster".into())
+        .name("rig-test-poster".into())
         .spawn(move || {
             late();
             poster.post(entry(REPORT, "agent_result", "s1", "done"));

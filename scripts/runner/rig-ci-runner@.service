@@ -1,0 +1,17 @@
+# Runner N of DragonL57/rig (README.md here): one job per fresh container, started again after it.
+[Unit]
+Description=DragonL57/rig CI runner %i: one job per fresh container
+After=docker.service network-online.target
+Requires=docker.service
+ConditionPathExists=/opt/rig-ci-runner/.env
+
+[Service]
+WorkingDirectory=/opt/rig-ci-runner
+ExecStartPre=-/usr/bin/docker rm -f rig-ci-runner-%i
+ExecStart=/usr/bin/docker compose run --rm --name rig-ci-runner-%i -e RUNNER_NAME=rig-ci-%i runner
+ExecStop=/usr/bin/docker rm -f rig-ci-runner-%i
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

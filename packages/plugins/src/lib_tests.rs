@@ -18,7 +18,7 @@ pub(crate) fn folder(name: &str) -> PathBuf {
     static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir =
-        std::env::temp_dir().join(format!("llx-plugins-{}-{made}-{name}", std::process::id()));
+        std::env::temp_dir().join(format!("rig-plugins-{}-{made}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dunce::canonicalize(dir).unwrap()

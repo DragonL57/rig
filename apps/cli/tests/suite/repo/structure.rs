@@ -47,7 +47,7 @@ fn baseline() -> Baseline {
     Baseline {
         file: root().join("apps/cli/tests/suite/repo/structure/baseline.toml"),
         committed,
-        record: "cargo test -p localix-cli --test all repo::structure::record -- --ignored",
+        record: "cargo test -p rig-cli --test all repo::structure::record -- --ignored",
     }
 }
 

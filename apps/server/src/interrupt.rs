@@ -194,7 +194,7 @@ pub(crate) fn install() {
 }
 
 /// What the person is told when a signal stops the task.
-const NOTE: &[u8] = b"\nllx: stopping the task (Ctrl-C again quits now)\n";
+const NOTE: &[u8] = b"\nrig: stopping the task (Ctrl-C again quits now)\n";
 
 #[cfg(test)]
 #[path = "interrupt_tests.rs"]

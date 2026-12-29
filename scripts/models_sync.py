@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Copy llx's part of models.dev into packages/providers/models/data (see MODELS.md).
+"""Copy rig's part of models.dev into packages/providers/models/data (see MODELS.md).
 
     git clone -b dev https://github.com/anomalyco/models.dev /tmp/models.dev
     python3 scripts/models_sync.py /tmp/models.dev
 
 It needs Python 3.11 or later (tomllib), or `pip install tomli` before that. The files are
 models.dev's own, copied verbatim with their source comments, a `:` in a name written `%3A`, since
-Windows takes no such file: for each provider llx lists first
+Windows takes no such file: for each provider rig lists first
 (packages/providers/models/popular.txt), its `provider.toml`, its newest
-`PER_PROVIDER` models llx can work with (type chat, tools supported, text out, not deprecated,
+`PER_PROVIDER` models rig can work with (type chat, tools supported, text out, not deprecated,
 not `v2_only`: read as build.rs resolves it from its base model), every decision model it serves
-that is not deprecated (`llx decide` takes one), any usable app default, and the lab files those
+that is not deprecated (`rig decide` takes one), any usable app default, and the lab files those
 name. Nothing in data/ is edited by hand: run this again, review the diff, commit.
 """
 import pathlib
@@ -24,7 +24,7 @@ DATA = CRATE / "data"
 
 
 def popular():
-    """The providers llx lists first: one list, so a provider added there is built in."""
+    """The providers rig lists first: one list, so a provider added there is built in."""
     return (CRATE / "popular.txt").read_text().split()
 
 

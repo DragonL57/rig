@@ -1,7 +1,7 @@
 //! What a sign-in asks the client through `elicitation/create`, built as ACP's own types (L11):
 //! a form for a provider's API key, or the browser sign-in's address for the client to open
-//! (so it opens where the person is, which may not be the machine llx runs on). Each is scoped
-//! to the `auth/login` request it serves, and goes out under an id of its own, `llx-sign-in-<n>`,
+//! (so it opens where the person is, which may not be the machine rig runs on). Each is scoped
+//! to the `auth/login` request it serves, and goes out under an id of its own, `rig-sign-in-<n>`,
 //! by which its answer comes back. `elicitation/complete` tells the client a link's sign-in ended.
 
 use std::collections::BTreeMap;
@@ -24,13 +24,13 @@ const FIELD: &str = "key";
 
 /// The id a sign-in's `elicitation/create` goes out under.
 pub(in super::super) fn wire_id(number: u64) -> String {
-    format!("llx-sign-in-{number}")
+    format!("rig-sign-in-{number}")
 }
 
 /// The sign-in an answer's id names, when it names one.
 pub(in super::super) fn number(id: &Value) -> Option<u64> {
     let id = id.as_str()?;
-    let parsed = id.strip_prefix("llx-sign-in-")?.parse().ok()?;
+    let parsed = id.strip_prefix("rig-sign-in-")?.parse().ok()?;
     (wire_id(parsed) == id).then_some(parsed)
 }
 
@@ -51,7 +51,7 @@ pub(in super::super) fn key_form(provider: &Provider, id: &Value) -> Option<Valu
     let field = ElicitationPropertySchemaAllOf {
         meta: None,
         default: None,
-        description: Some(Some("Kept in llx's config on this machine.".to_string())),
+        description: Some(Some("Kept in rig's config on this machine.".to_string())),
         r#enum: None,
         format: None,
         max_length: None,

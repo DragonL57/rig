@@ -1,4 +1,4 @@
-//! `llx acp` driven as an ACP v1 client drives it, for the cases that need a lane with sessions
+//! `rig acp` driven as an ACP v1 client drives it, for the cases that need a lane with sessions
 //! of its own: several sessions in one process, a session resumed, follow-up prompts, and the
 //! permission requests a client is sent.
 
@@ -21,7 +21,7 @@ pub(crate) struct Prompted {
     pub(crate) permissions: usize,
 }
 
-/// `llx acp` on its pipes.
+/// `rig acp` on its pipes.
 pub(crate) struct Acp {
     child: Child,
     input: Option<ChildStdin>,
@@ -31,7 +31,7 @@ pub(crate) struct Acp {
 }
 
 impl Acp {
-    /// `llx acp`, each plugin given by `--plugin-dir`, then `extra`; initialized (v1).
+    /// `rig acp`, each plugin given by `--plugin-dir`, then `extra`; initialized (v1).
     pub(crate) fn start(lab: &Lab, model: &Model, plugins: &[&Plugin], extra: &[&str]) -> Self {
         let mut args = vec!["acp"];
         for plugin in plugins {

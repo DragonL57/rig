@@ -66,9 +66,9 @@ pub(crate) fn made(root: &Path) -> Option<(PathBuf, File)> {
 /// Windows each has their own).
 fn name() -> String {
     #[cfg(unix)]
-    return format!("llx-output-{}", private::uid());
+    return format!("rig-output-{}", private::uid());
     #[cfg(windows)]
-    return "llx-output".into();
+    return "rig-output".into();
 }
 
 /// Remove what is older than [`KEEP_FOR`], then the oldest while the rest is over

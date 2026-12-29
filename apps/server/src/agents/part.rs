@@ -33,7 +33,7 @@ const SHORT: usize = 8_000;
 /// How the report of a command ended at its limit begins.
 const TIMED_OUT: &str = "Timed out";
 
-/// What a part has llx do, and asks of what its agent did.
+/// What a part has rig do, and asks of what its agent did.
 #[derive(Clone, Copy)]
 pub(super) struct Does<'a> {
     /// Runs a command as the part's own, for as many ms at most, and gives what the model reads of

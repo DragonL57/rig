@@ -1,9 +1,9 @@
 #!/bin/sh
-# The gallery: every screen of llx as a picture, on one page (apps/cli/tests/suite/gallery.rs).
+# The gallery: every screen of rig as a picture, on one page (apps/cli/tests/suite/gallery.rs).
 #   scripts/gallery            every scene
 #   scripts/gallery agents     the scenes whose name holds `agents`
-# The page is target/llx-gallery/index.html (LLX_GALLERY names another folder).
+# The page is target/rig-gallery/index.html (RIG_GALLERY names another folder).
 set -eu
 cd "$(dirname "$0")/.."
-cargo test -q -p localix-cli --test all -- --ignored "suite::gallery::${1:-}"
-echo "${LLX_GALLERY:-$PWD/target/llx-gallery}/index.html"
+cargo test -q -p rig-cli --test all -- --ignored "suite::gallery::${1:-}"
+echo "${RIG_GALLERY:-$PWD/target/rig-gallery}/index.html"

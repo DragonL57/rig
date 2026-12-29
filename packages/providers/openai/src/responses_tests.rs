@@ -54,10 +54,10 @@ fn request_body(selection: &Selection, request: Request, texts: Texts) -> Value 
 }
 
 const APP: App = App {
-    name: "llx",
-    slug: "llx",
+    name: "rig",
+    slug: "rig",
     version: "0",
-    site: "https://llx.sh",
+    site: "https://github.com/DragonL57/rig",
 };
 
 /// A store that keeps tokens in memory.
@@ -334,7 +334,7 @@ fn a_request_names_the_account_and_the_token() {
         sent.header("authorization"),
         Some(format!("Bearer {}", access("acct-1", LATER)).as_str())
     );
-    assert_eq!(sent.header("originator"), Some("llx"));
+    assert_eq!(sent.header("originator"), Some("rig"));
     assert_eq!(sent.header("accept"), Some("text/event-stream"));
 }
 

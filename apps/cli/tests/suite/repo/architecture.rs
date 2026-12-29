@@ -186,11 +186,11 @@ fn l6_the_protocol_is_a_leaf() {
     assert!(external.is_empty(), "the protocol uses {external:?}");
 }
 
-/// What the interface must not name (L7): the server (whose library is `llx`), and every
+/// What the interface must not name (L7): the server (whose library is `rig`), and every
 /// workspace package but the protocol. Inside the interface's crate, `crate::` is the interface
 /// itself, its client to the server too.
 const BEYOND_THE_INTERFACE: &[&str] = &[
-    "llx::",
+    "rig::",
     "contracts::",
     "tools::",
     "agent::",
@@ -261,7 +261,7 @@ fn named_beyond(line: &str) -> Option<&'static str> {
 }
 
 /// The binary (`apps/cli`), the one crate that may depend on an app (L4).
-const BINARY: &str = "localix-cli";
+const BINARY: &str = "rig-cli";
 /// The apps the binary composes (D7): the server and the interface.
 const COMPOSED: &[&str] = &["server", "tui"];
 

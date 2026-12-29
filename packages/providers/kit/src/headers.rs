@@ -46,7 +46,7 @@ fn session_header(address: &str, headers: &[(&str, &str)]) -> Option<(&'static s
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        format!("llx-{}-{now}", std::process::id())
+        format!("rig-{}-{now}", std::process::id())
     });
     Some(("x-opencode-session", value.as_str()))
 }

@@ -79,7 +79,7 @@ fn an_open_question_is_a_line_to_type_at_once() {
 }
 
 #[test]
-fn a_choice_of_llx_starts_on_the_option_marked() {
+fn a_choice_of_rig_starts_on_the_option_marked() {
     let now = Instant::now();
     let mut app = App::new(60, 20, vec![]);
     let options = vec![

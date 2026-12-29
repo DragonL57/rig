@@ -44,7 +44,7 @@ impl Scratch {
     pub(crate) fn under(base: &Path) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let name = format!(
-            "localix-cli-{}-{}-{}",
+            "rig-cli-{}-{}-{}",
             std::process::id(),
             crate::clock::now(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -157,7 +157,7 @@ pub(crate) fn setup(scratch: &Scratch, mode: Mode, asks: bool) -> (Shared, Seat)
     let session = history.start();
     let record = history.hold(&session).unwrap();
     let shared = Shared {
-        options: Cli::try_parse_from(["llx"]).unwrap().run,
+        options: Cli::try_parse_from(["rig"]).unwrap().run,
         workspace: Workspace::new(scratch.path()).unwrap(),
         history,
         fresh: crate::context::late::Late::said(String::new()),

@@ -136,7 +136,7 @@ fn input(event: Terminal) -> Option<Input> {
 }
 
 /// `during` with the terminal handed over: the reader reads no key meanwhile, the terminal is as
-/// it was before llx took it, and the interface's modes are set again after, with the keys given
+/// it was before rig took it, and the interface's modes are set again after, with the keys given
 /// back. Its result.
 fn handed_over<T>(during: impl FnOnce() -> T) -> T {
     KEYS.take(os::wake_reader);
@@ -181,7 +181,7 @@ pub(super) fn editor(text: &str) -> String {
 
 /// The name of the editor's draft, at its `attempt`.
 fn draft_name(attempt: u32) -> String {
-    format!("llx-prompt-{}-{attempt}.md", std::process::id())
+    format!("rig-prompt-{}-{attempt}.md", std::process::id())
 }
 
 /// `text` in a draft file in `dir`, for the editor; its path. The file is made new (`O_EXCL`,

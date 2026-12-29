@@ -4,7 +4,7 @@
 
 /// On Linux, the process becomes non-dumpable: `/proc/<pid>/environ` and `/proc/<pid>/mem` are
 /// then readable by root alone and `ptrace` is refused, so a command cannot read the key from
-/// llx. A program the process starts is its own process: exec makes it dumpable again, and it
+/// rig. A program the process starts is its own process: exec makes it dumpable again, and it
 /// reads its own environment as ever. Elsewhere nothing is set: there is no such flag (on macOS
 /// `ps -E` shows a process's environment to the same user whatever it does).
 #[cfg(target_os = "linux")]

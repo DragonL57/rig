@@ -1,5 +1,5 @@
 # A Jira work item becomes a draft pull request. A Jira automation flow sends the item to GitHub
-# as a `repository_dispatch` event; llx makes the change on its own branch and runs the tests; a
+# as a `repository_dispatch` event; rig makes the change on its own branch and runs the tests; a
 # second job opens a draft pull request, or pushes to the one an earlier request opened, and
 # comments on the work item with what was done and where. Three jobs:
 #   prepare (read, no model)   the item's key checked, its branch's open pull request found;
@@ -16,7 +16,7 @@
 #
 # In Jira (Project settings > Automation, or Settings > Automation), a flow:
 #   Trigger: "Manual trigger from work item", its "Groups that can run trigger" set to the people
-#     who may hand work to llx (or "Work item transitioned" to a status such as "Ready for llx").
+#     who may hand work to rig (or "Work item transitioned" to a status such as "Ready for rig").
 #   Action: "Send web request", method POST, to https://api.github.com/repos/OWNER/REPO/dispatches,
 #     with the headers
 #       Accept: application/vnd.github+json
@@ -31,7 +31,7 @@
 # The token in the flow can start this workflow: only people you trust should edit the flow.
 #
 # Note: the workflows a pull request made with the workflow's token starts wait for a person to
-# approve them. With a GitHub App (the variable LLX_APP_ID and the secret LLX_APP_KEY, docs/ci.md
+# approve them. With a GitHub App (the variable RIG_APP_ID and the secret RIG_APP_KEY, docs/ci.md
 # says how), the post job pushes and opens the pull request with its token, and they run at once.
 # Adapt: `model`, the prompt, `allow` and `deny`; `jira-task` here and in the flow.
 #
@@ -40,7 +40,7 @@
 # token and no model key, and runs git without running anything from the branch. A change that
 # touches .github/ is never applied. The key is hidden from commands, but assume a command could
 # read it: use a key with a spend limit.
-name: llx jira
+name: rig jira
 
 on:
   repository_dispatch:
@@ -71,7 +71,7 @@ jobs:
             echo "::error::client_payload.key is not a Jira work item key: '$KEY'"
             exit 1
           fi
-          branch="llx/$KEY"
+          branch="rig/$KEY"
           pr=$(gh pr list --head "$branch" --state open --json number,isCrossRepository \
             --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
           {
@@ -85,12 +85,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: llx-jira-${{ needs.prepare.outputs.key }}
+      group: rig-jira-${{ needs.prepare.outputs.key }}
       cancel-in-progress: false
     permissions:
       contents: read
     outputs:
-      status: ${{ steps.llx.outputs.status }}
+      status: ${{ steps.rig.outputs.status }}
       answered: ${{ steps.collect.outputs.answered }}
     steps:
       - uses: actions/checkout@v7
@@ -110,8 +110,8 @@ jobs:
           set -euo pipefail
           # Outside the tree, so it is no part of the change.
           printf '# %s: %s\n\n%s\n\n%s\n' "$KEY" "$SUMMARY" "$URL" "$DESCRIPTION" > "$RUNNER_TEMP/item.md"
-      - id: llx
-        uses: localixai/localix-cli@v0
+      - id: rig
+        uses: DragonL57/rig@v0
         continue-on-error: true # an answer that says why it could not be done is still posted
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -147,21 +147,21 @@ jobs:
       - id: collect
         name: Collect the reply and the change
         env:
-          RESULT_FILE: ${{ steps.llx.outputs.result-file }}
+          RESULT_FILE: ${{ steps.rig.outputs.result-file }}
         run: |
           set -euo pipefail
           [ -s "$RESULT_FILE" ] || exit 0
-          mkdir "$RUNNER_TEMP/llx-out"
-          cp "$RESULT_FILE" "$RUNNER_TEMP/llx-out/reply.json"
+          mkdir "$RUNNER_TEMP/rig-out"
+          cp "$RESULT_FILE" "$RUNNER_TEMP/rig-out/reply.json"
           # Every change in the tree, less what running things leaves behind (.gitignore's too).
           git add -A -- . ':!**/__pycache__/**' ':!**/node_modules/**'
-          git diff --cached --binary > "$RUNNER_TEMP/llx-out/change.patch"
+          git diff --cached --binary > "$RUNNER_TEMP/rig-out/change.patch"
           echo "answered=true" >> "$GITHUB_OUTPUT"
       - if: steps.collect.outputs.answered == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: llx-reply
-          path: ${{ runner.temp }}/llx-out
+          name: rig-reply
+          path: ${{ runner.temp }}/rig-out
           retention-days: 7
 
   post:
@@ -176,11 +176,11 @@ jobs:
       # A GitHub App's token, when one is set up: what it pushes and opens runs the workflows at
       # once, where the workflow's own token's waits for a person to approve them.
       - id: app
-        if: vars.LLX_APP_ID != ''
+        if: vars.RIG_APP_ID != ''
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.LLX_APP_ID }}
-          private-key: ${{ secrets.LLX_APP_KEY }}
+          app-id: ${{ vars.RIG_APP_ID }}
+          private-key: ${{ secrets.RIG_APP_KEY }}
           permission-contents: write
           permission-pull-requests: write
       - if: needs.work.outputs.answered == 'true'
@@ -193,8 +193,8 @@ jobs:
       - if: needs.work.outputs.answered == 'true'
         uses: actions/download-artifact@v8
         with:
-          name: llx-reply
-          path: ${{ runner.temp }}/llx
+          name: rig-reply
+          path: ${{ runner.temp }}/rig
       - name: Apply the change and tell Jira
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
@@ -212,7 +212,7 @@ jobs:
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
         run: |
           set -euo pipefail
-          out=$RUNNER_TEMP/llx
+          out=$RUNNER_TEMP/rig
           # A comment on the work item: the text, then a link (Jira's REST API v3 takes its
           # document format). Without the Jira settings, the job's summary alone.
           tell() {
@@ -226,25 +226,25 @@ jobs:
                 -H "Content-Type: application/json" -H "Accept: application/json" \
                 --data @- "${JIRA_API%/}/rest/api/3/issue/$KEY/comment"
           }
-          if [ "$ANSWERED" != true ]; then tell "llx could not finish (${STATUS:-failed})." "The run" "$RUN"; exit 0; fi
+          if [ "$ANSWERED" != true ]; then tell "rig could not finish (${STATUS:-failed})." "The run" "$RUN"; exit 0; fi
 
-          reply=$(jq -r '.reply | select(length > 0) // "llx returned no reply."' "$out/reply.json")
+          reply=$(jq -r '.reply | select(length > 0) // "rig returned no reply."' "$out/reply.json")
           title=$(jq -r '.title | .[0:60]' "$out/reply.json")
           if [ "$STATUS" != "done" ]; then
-            tell "llx did not finish ($STATUS), so nothing was applied." "The run" "$RUN"; exit 0
+            tell "rig did not finish ($STATUS), so nothing was applied." "The run" "$RUN"; exit 0
           fi
           if [ "$(jq -r .changed "$out/reply.json")" != true ] || [ ! -s "$out/change.patch" ]; then
             tell "$reply" "The run" "$RUN"; exit 0
           fi
           if ! why=$(git apply --index "$out/change.patch" 2>&1); then
-            tell "llx's change does not apply (${why%%$'\n'*}). The patch is in the run's artifact." "The run" "$RUN"
+            tell "rig's change does not apply (${why%%$'\n'*}). The patch is in the run's artifact." "The run" "$RUN"
             exit 0
           fi
           # Never a change to .github/, the workflows among it: judged by what the patch staged, as
           # its text is what the model's job wrote (a git setting there changes its headers). A
           # submodule counts too, whatever its .gitmodules says to ignore.
           if ! git diff --cached --ignore-submodules=none --quiet -- .github; then
-            tell "llx's change touches .github/, so it was not applied. The patch is in the run's artifact." "The run" "$RUN"
+            tell "rig's change touches .github/, so it was not applied. The patch is in the run's artifact." "The run" "$RUN"
             exit 0
           fi
 
@@ -255,17 +255,17 @@ jobs:
           if [ -n "$PR" ]; then
             # The open pull request's branch: on top, so every commit stays, a person's too.
             if ! git push -q origin "HEAD:refs/heads/$BRANCH"; then
-              tell "llx could not push to $BRANCH. The patch is in the run's artifact." "The run" "$RUN"
+              tell "rig could not push to $BRANCH. The patch is in the run's artifact." "The run" "$RUN"
               exit 0
             fi
-            gh pr comment "$PR" --body "$reply"$'\n\n'"<sub>llx · [run]($RUN)</sub>" > /dev/null
-            tell "llx pushed $(git rev-parse --short HEAD) to the pull request." "Pull request #$PR" \
+            gh pr comment "$PR" --body "$reply"$'\n\n'"<sub>rig · [run]($RUN)</sub>" > /dev/null
+            tell "rig pushed $(git rev-parse --short HEAD) to the pull request." "Pull request #$PR" \
               "$(gh pr view "$PR" --json url --jq .url)"
           else
             # No open pull request: a branch a closed one left is replaced (its pull request keeps
             # the commits), from the default branch.
             git push -q --force origin "HEAD:refs/heads/$BRANCH"
             url=$(gh pr create --draft --base "$BASE" --head "$BRANCH" --title "$KEY: ${title:-$KEY}" \
-              --body "$reply"$'\n\n'"Jira: [$KEY]($URL)"$'\n\n'"<sub>llx · [run]($RUN)</sub>")
-            tell "llx opened a draft pull request." "$KEY: ${title:-$KEY}" "$url"
+              --body "$reply"$'\n\n'"Jira: [$KEY]($URL)"$'\n\n'"<sub>rig · [run]($RUN)</sub>")
+            tell "rig opened a draft pull request." "$KEY: ${title:-$KEY}" "$url"
           fi

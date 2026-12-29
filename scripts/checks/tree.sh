@@ -4,12 +4,12 @@
 # hook on an unchanged tree costs nothing). Sourced by scripts/check and scripts/hooks/claude-stop;
 # both set $root, the repository's top, and run from it.
 
-stamp_file="${root:?}/target/llx-check/stamp"
+stamp_file="${root:?}/target/rig-check/stamp"
 
-# The commit a branch is measured from: its merge base with main ($LLX_CHECK_BASE, else main,
+# The commit a branch is measured from: its merge base with main ($RIG_CHECK_BASE, else main,
 # else origin/main); with none of them, HEAD, so only the working tree's changes count.
 merge_base() {
-  for tree_ref in ${LLX_CHECK_BASE:-} main origin/main; do
+  for tree_ref in ${RIG_CHECK_BASE:-} main origin/main; do
     if git rev-parse --verify --quiet "$tree_ref^{commit}" >/dev/null; then
       git merge-base HEAD "$tree_ref" && return 0
     fi

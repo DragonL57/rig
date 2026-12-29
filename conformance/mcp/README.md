@@ -1,9 +1,9 @@
 # MCP conformance
 
-llx's MCP client is held to the official MCP conformance suite,
+rig's MCP client is held to the official MCP conformance suite,
 [modelcontextprotocol/conformance](https://github.com/modelcontextprotocol/conformance), at the
-version `package-lock.json` pins. For each revision llx speaks the suite has a frozen requirement
-set, and every client scenario the set scores is run against llx.
+version `package-lock.json` pins. For each revision rig speaks the suite has a frozen requirement
+set, and every client scenario the set scores is run against rig.
 
 ```bash
 (cd conformance/mcp && npm ci)
@@ -31,6 +31,6 @@ list only shrinks. The check fails when a scenario fails and is not listed, when
 passes (until its line is taken out), and when a list names a scenario its copy at the branch's
 base did not. A broken stand fails it whatever the lists say: a scenario the suite did not run, a
 client whose end was not recorded, checks that do not parse. Scenarios the set does not score still
-run, and are counted but decide nothing. A run that fails is kept in `target/llx-check/mcp.*/`, a
+run, and are counted but decide nothing. A run that fails is kept in `target/rig-check/mcp.*/`, a
 folder per revision with the suite's log and each scenario's `checks.json`, `stdout.txt` and
 `stderr.txt`.

@@ -80,7 +80,7 @@ impl SignIn {
         outcome
     }
 
-    /// Fresh tokens for `held`: another llx's, when it refreshed first (ours were spent), else
+    /// Fresh tokens for `held`: another rig's, when it refreshed first (ours were spent), else
     /// the issuer's, kept before they are used.
     fn renew(
         &self,

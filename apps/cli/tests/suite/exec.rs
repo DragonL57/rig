@@ -1,4 +1,4 @@
-//! `llx exec` as a script runs it, thinking with the scripted model: the answer alone on stdout,
+//! `rig exec` as a script runs it, thinking with the scripted model: the answer alone on stdout,
 //! the trace on stderr, `--json` lines, and the exit codes of the public contract.
 
 use serde_json::{Value, json};
@@ -522,7 +522,7 @@ fn traced(env: &[(&str, &str)]) -> String {
 #[test]
 fn the_trace_on_stderr_shows_each_call_each_turn_and_how_the_task_ended() {
     insta::assert_snapshot!(traced(&[]), @"
-    llx: reading additional input from stdin (</dev/null to skip it)
+    rig: reading additional input from stdin (</dev/null to skip it)
       · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns · first word N.Ns
     • Ran echo hi
       └ hi
@@ -562,7 +562,7 @@ fn a_tab_a_command_prints_is_air_in_the_trace_and_a_tab_to_the_model() {
 fn the_trace_is_coloured_where_colour_is_forced() {
     let trace = traced(&[("CLICOLOR_FORCE", "1")]).replace('\x1b', "␛");
     insta::assert_snapshot!(trace, @"
-    llx: reading additional input from stdin (</dev/null to skip it)
+    rig: reading additional input from stdin (</dev/null to skip it)
     ␛[2m  · anthropic/claude-haiku-5.5 · 1,000 in · 20 out · $0.0001 · N.Ns · first word N.Ns␛[0m
     ␛[32m• ␛[0m␛[1mRan␛[0m echo hi
     ␛[2m  └ ␛[0m␛[2mhi␛[0m
@@ -611,7 +611,7 @@ fn a_server_on_this_machine_is_called_with_no_key_for_the_model_it_runs() {
     let (home, model) = (Home::new(), one_command());
     home.with_local(&model);
     // No key at all: the host asks for none.
-    let command = home.llx(&["exec", "-y", "--provider", "box", "check it"]);
+    let command = home.rig(&["exec", "-y", "--provider", "box", "check it"]);
     let out = home.exec_command(command, "");
     let stderr = text(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
@@ -630,14 +630,14 @@ fn a_server_on_this_machine_is_called_with_no_key_for_the_model_it_runs() {
 }
 
 #[test]
-fn localix_engine_thinks_or_does_not_and_takes_no_other_level() {
+fn rig_engine_thinks_or_does_not_and_takes_no_other_level() {
     let home = Home::new();
     let run = |level: &[&str]| {
         let model = one_command();
         // The well-known host, listening elsewhere.
         home.with_settings(&json!({"local": [{"name": "local", "url": model.base}]}));
         let args = [&["exec", "-y", "--provider", "local"], level, &["go"]].concat();
-        (home.exec_command(home.llx(&args), ""), model.requests())
+        (home.exec_command(home.rig(&args), ""), model.requests())
     };
     for (level, sent) in [(&[][..], "none"), (&["--reasoning", "high"], "high")] {
         let (out, requests) = run(level);
@@ -671,7 +671,7 @@ fn a_local_servers_pace_is_asked_for_and_told_in_the_trace_the_events_and_the_sp
     let home = Home::new();
     home.with_local(&model);
     let args = ["exec", "-v", "--json", "-y", "--provider", "box", "go"];
-    let out = home.exec_command(home.llx(&args), "");
+    let out = home.exec_command(home.rig(&args), "");
     let stderr = text(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
     let requests = model.requests();
@@ -706,7 +706,7 @@ fn a_local_servers_pace_is_asked_for_and_told_in_the_trace_the_events_and_the_sp
 fn a_host_anywhere_is_called_as_a_plain_host_of_chat_completions() {
     let (home, model) = (Home::new(), one_command());
     home.with_host(&model);
-    let command = home.llx(&["exec", "-y", "--provider", "box", "check it"]);
+    let command = home.rig(&["exec", "-y", "--provider", "box", "check it"]);
     let out = home.exec_command(command, "");
     let stderr = text(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
@@ -736,11 +736,11 @@ fn a_host_at_a_catalog_providers_address_is_called_as_that_provider() {
             "reasoning": {"supported": true, "effort": ["low", "medium", "high"]}},
           "limit": {"context": 200_000, "output": 20_000},
           "api": {"chat-completions": {"base_url": model.base}}}}}});
-    let config = home.path().join("config/llx");
+    let config = home.path().join("config/rig");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(config.join("catalog.json"), catalog.to_string()).unwrap();
     home.with_settings(&json!({"hosts": [{"name": "mine", "url": model.base, "key": "sk-mine"}]}));
-    let command = home.llx(&["exec", "-y", "--provider", "mine", "check it"]);
+    let command = home.rig(&["exec", "-y", "--provider", "mine", "check it"]);
     let out = home.exec_command(command, "");
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let first = &model.requests()[0];
@@ -759,13 +759,13 @@ fn a_hosts_model_the_catalog_knows_is_called_with_what_the_catalog_says_of_it() 
             "reasoning": {"supported": true, "effort": ["low", "medium", "high"]}},
           "limit": {"context": 200_000, "output": 20_000},
           "api": {"chat-completions": {"base_url": "https://api.vendor.test/v1"}}}}}});
-    let config = home.path().join("config/llx");
+    let config = home.path().join("config/rig");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(config.join("catalog.json"), catalog.to_string()).unwrap();
     let host = json!({"name": "proxy", "url": model.base, "models": ["anthropic/big", "own"]});
     home.with_settings(&json!({"hosts": [host]}));
     let run = |id: &str| {
-        let command = home.llx(&["exec", "-y", "--provider", "proxy", "-m", id, "go"]);
+        let command = home.rig(&["exec", "-y", "--provider", "proxy", "-m", id, "go"]);
         let out = home.exec_command(command, "");
         assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     };
@@ -803,14 +803,14 @@ fn a_host_that_says_no_cost_is_priced_from_the_catalog_where_it_knows_the_model(
           "limit": {"context": 200_000, "output": 20_000},
           "cost": {"text": {"input": {"price": 1.0}, "output": {"price": 5.0}}},
           "api": {"chat-completions": {"base_url": "https://api.vendor.test/v1"}}}}}});
-    let config = home.path().join("config/llx");
+    let config = home.path().join("config/rig");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(config.join("catalog.json"), catalog.to_string()).unwrap();
     let host = json!({"name": "proxy", "url": model.base, "models": ["anthropic/big", "own"]});
     home.with_settings(&json!({"hosts": [host]}));
     let run = |id: &str| {
         let args = ["exec", "-y", "--provider", "proxy", "-m", id, "go"];
-        let out = home.exec_command(home.llx(&args), "");
+        let out = home.exec_command(home.rig(&args), "");
         assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
         text(&out.stderr)
     };
@@ -827,7 +827,7 @@ fn a_host_whose_models_the_settings_list_is_called_for_the_one_named() {
     let host = json!({"name": "box", "url": model.base, "models": ["mine", "other"],
         "context": 100_000, "output": 5_000});
     home.with_settings(&json!({"hosts": [host]}));
-    let command = home.llx(&["exec", "-y", "--provider", "box", "-m", "other", "check it"]);
+    let command = home.rig(&["exec", "-y", "--provider", "box", "-m", "other", "check it"]);
     let out = home.exec_command(command, "");
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let first = &model.requests()[0];
@@ -866,7 +866,7 @@ fn a_host_anywhere_is_not_sent_openrouters_routing() {
     let host = json!({"name": "box", "url": model.base, "key": "sk-box"});
     let provider = json!({"only": ["deepinfra"]});
     home.with_settings(&json!({"hosts": [host], "openrouter": {"provider": provider}}));
-    let command = home.llx(&["exec", "-y", "--provider", "box", "check it"]);
+    let command = home.rig(&["exec", "-y", "--provider", "box", "check it"]);
     let out = home.exec_command(command, "");
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     assert_eq!(model.requests()[0].get("provider"), None);

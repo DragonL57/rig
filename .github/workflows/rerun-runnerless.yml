@@ -1,7 +1,7 @@
 # A job GitHub's hosted runners never took is cancelled after about 15 minutes in the queue, with
 # the annotation "The job was not acquired by Runner of type hosted even after multiple attempts":
 # nothing in it ran. It happens most to Macs when their pool is short (2026-12-15: five times in
-# one localixd release, each run again by hand). Such a run is run again here, its failed jobs only,
+# one rig release, each run again by hand). Such a run is run again here, its failed jobs only,
 # as soon as it ends, up to its fifth attempt. A run that has any job failed or timed out, or one
 # cancelled without that annotation (a person's cancel), is left as it is.
 #

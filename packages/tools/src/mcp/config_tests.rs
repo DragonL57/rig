@@ -139,7 +139,7 @@ fn headers_are_valid_and_unique_and_the_transports_own_are_its() {
         "Transfer-Encoding",
         "Connection",
     ] {
-        // Headers the MCP transport defines are owned by it (v2): llx's values go, the
+        // Headers the MCP transport defines are owned by it (v2): rig's values go, the
         // editor's of the same name are left out, and the server is taken.
         let servers = parse(
             vec![http("https://example.invalid/", &header(own, "x"))],

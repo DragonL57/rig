@@ -1,5 +1,5 @@
 // A visitor's answer to the usage statistics card, kept in a first-party cookie on the site's
-// registrable domain: one answer covers every site under it (localix.ai and its subdomains), as
+// registrable domain: one answer covers the site's subdomains, as
 // local storage, kept per origin, could not. The cookie only records the answer, which makes it
 // strictly necessary; nothing else is stored before a yes.
 
@@ -55,8 +55,8 @@ function write(pair: string, maxAge: number, domain: string | undefined): void {
   document.cookie = `${pair}; path=/; max-age=${maxAge}; samesite=lax${scope}${secure}`;
 }
 
-/** The shortest domain of this host a cookie can be set on: `localix.ai` for `docs.localix.ai`,
- *  the host itself under a public suffix (`llx.sh`, `*.pages.dev`), none for `localhost` or an
+/** The shortest domain of this host a cookie can be set on: the registrable domain of the host,
+ *  none for `localhost` or an
  *  address. A browser refuses a cookie on a public suffix, so trying from the shortest finds it
  *  without a list. */
 function registrableDomain(): string | undefined {

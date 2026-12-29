@@ -1,6 +1,6 @@
 # ARCHITECTURE.md
 
-The architecture of llx, as binding rules. Every change follows them, strictly; LAYOUT.md says
+The architecture of rig, as binding rules. Every change follows them, strictly; LAYOUT.md says
 what each file is, this says where a thing goes and what may know what. When a change does not
 fit, the change is wrong, not the rules: fix the design, or change this file first, in its own
 commit that says why. An exception is never made in code.
@@ -14,11 +14,11 @@ Sources: matklad's ARCHITECTURE.md and "Large Rust Workspaces", rust-analyzer's 
 style guides, the Rust Design Patterns' anti-patterns, corrode.dev, BurntSushi on unwrap,
 sans-IO (quinn-proto, Firezone), ports and adapters, the Rust API Guidelines, LSP and JSON-RPC
 2.0, the clippy configurations of ruff, uv, zed, tikv and rust-analyzer, an agent server's protocol crates, app-server client, TUI boundary check and workspace lints,
-and Localix (rule ids, ratchets, poke-then-pull sync).
+and Rig (rule ids, ratchets, poke-then-pull sync).
 
 ## Bird's-eye view
 
-llx is a model in a loop over five tools: `bash`, through which it reads, searches and runs the checks, `apply_patch`, through which it changes files (B1-B5), `ask`, `agents` and `jobs`; where a session has MCP servers it is offered a sixth, `mcp`, whose programs call their tools (B1, B12). Plugins in the Agent Plugins format add skills, MCP servers and hooks without adding a tool of their own (G1-G7). A model on the person's machine is asked with fewer of them (K10). The loop decides; it knows no technology. Tools, stores and providers are technology behind ports. One composition root wires
+rig is a model in a loop over five tools: `bash`, through which it reads, searches and runs the checks, `apply_patch`, through which it changes files (B1-B5), `ask`, `agents` and `jobs`; where a session has MCP servers it is offered a sixth, `mcp`, whose programs call their tools (B1, B12). Plugins in the Agent Plugins format add skills, MCP servers and hooks without adding a tool of their own (G1-G7). A model on the person's machine is asked with fewer of them (K10). The loop decides; it knows no technology. Tools, stores and providers are technology behind ports. One composition root wires
 them for a session. A session runs in a server, and an interface shows it through a protocol,
 in the same process: the server on its threads, the interface on its own, frames over channels
 between them. Nothing a person sees is known below the interface; nothing a model or a tool
@@ -41,8 +41,8 @@ does is known above the server.
           an editor's seam: ACP's types
 ```
 
-The server's package is `server`, its library `llx`: the log's targets (`llx::server::serve`) and
-`RUST_LOG=llx=debug` are its modules' paths.
+The server's package is `server`, its library `rig`: the log's targets (`rig::server::serve`) and
+`RUST_LOG=rig=debug` are its modules' paths.
 
 | Layer | Crates | Knows |
 |---|---|---|
@@ -52,7 +52,7 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
 | Core | `agent` | `contracts` |
 | Adapters | `tools`, `session`, `plugins` | `contracts` |
 | Adapters | `providers/{models,local,anthropic,openai,openrouter}` | `contracts`, `kit` |
-| Server | `apps/server` (library `llx`) | every package |
+| Server | `apps/server` (library `rig`) | every package |
 | Interface | `apps/tui` (its client to the server a module, `client.rs`) | `protocol` |
 | Binary | `apps/cli` | `server`, `tui`, `protocol` (the frames and the offer it hands over, P7) |
 
@@ -80,7 +80,7 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
   types them, v1 and v2, made by flowapi from the schemas copied unchanged with their hashes
   (`packages/acp/schema/`), with a type written by hand only where flowapi cannot make one yet,
   each held by a test to the same schema. It depends on no workspace crate and only the server
-  uses it: what llx sends an editor is built from these types, never from JSON written in place.
+  uses it: what rig sends an editor is built from these types, never from JSON written in place.
   A crate of its own so the server's builds do not compile the schemas' types again.
 - **L7** _checked_ on `apps/tui`'s manifest and sources: among the workspace's crates the
   interface depends only on `protocol`; what it draws is read by flowdown, the lab's library
@@ -220,7 +220,7 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
   inside the workspace, its patches of the workspace's files are made without asking, and what
   must reach further (B6) is asked; `plan`, read-only: its commands run without asking, in the
   read-only sandbox of B3, and its patches are refused (B5); `bypass`, everything allowed) and the
-  person's, from `~/.config/llx/settings.json`, where one may replace a built-in. `--allow` and `--deny` add
+  person's, from `~/.config/rig/settings.json`, where one may replace a built-in. `--allow` and `--deny` add
   to the mode's. A deny refuses in every mode; an allow runs without asking, as it is (in a
   read-only mode, still in its sandbox); what no rule settles and the reach does not cover
   is asked of the person, or refused when no one is there. Rules come from the command line and
@@ -230,7 +230,7 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
 
 - **K6**: one place maps failures to the exit-code contract (`exit.rs`); the `--json` events and
   exit codes change only with a schema bump and a CHANGELOG entry.
-- **K7**: (retired with `llx window`.)
+- **K7**: (retired.)
 - **K8**: a session has one writer. The store hands it out (`History::hold`, a `Record`) and
   keeps it the process's for as long as it lives, with a lock the operating system lets go when
   the process ends however it ends (on Windows a lock would shut readers out too, so the file is
@@ -241,7 +241,7 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
 - **K9** _checked_: pieces of a job that need nothing of each other's text are done at the same
   time. A model writes one word after another, so pieces written in one reply take as long as all
   of them together. Which pieces there are only the model can tell, and it names them in one call
-  (`agents`' `split`); what llx can do or know without it takes no turn of its own. Each part is a
+  (`agents`' `split`); what rig can do or know without it takes no turn of its own. Each part is a
   fork of the conversation, so the provider's cache holds its start and nothing above is read
   again. It begins with the text of its files and with what its check says, and is over once that
   check, seen to fail before, passes (`Inbox::over`: a run ends so without the model's word, and
@@ -265,7 +265,7 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
   and commands alone, in few words (`Tool::brief`: `bash`, `apply_patch`, `ask` where someone
   answers, `mcp` while there are servers), with no `agents` and no `jobs`, so a command past its time
   is killed as an agent's is (B9), none of the forms an answer is drawn with, and no request or
-  question of llx's own beside the task (a title, K9's). Aimed at 1,500 tokens before the person's
+  question of rig's own beside the task (a title, K9's). Aimed at 1,500 tokens before the person's
   words. What keeps a run safe is the same and said in the same words: the gate, the sandbox, the
   mode. `--lean` says when, else `lean` in the settings: `auto`, where the model runs on this
   machine, `always` or `never`. It is decided in one place (`lean.rs`), as a conversation begins,
@@ -313,7 +313,7 @@ command is cut.
   the editor's in an ACP lane and the plugins' (G4): they are `mcp`'s (`tools/src/mcp/`, B12),
   offered only while there are any. A local server (stdio) runs under the command's own gate,
   sandbox and process cleanup. One over Streamable HTTP (MCP 2025-11-25; owner, 2026-12-15,
-  CLI-019) is the network: llx itself is then on it, so each listing and each call of its tools
+  CLI-019) is the network: rig itself is then on it, so each listing and each call of its tools
   asks the gate as an effect beyond any sandbox (B6), and the exchange goes out through a port
   (`contracts`' `web`) the app implements on the provider kit's client (A7), on named workers the
   pool owns and joins (R2, R8). Only the main lane reaches these servers; the agent core and the
@@ -366,7 +366,7 @@ command is cut.
   answered unrun, with why, and reaches no hook, as nothing of it is dispatched. Replies are streamed (every host is asked to), so a cut
   call arrives with what was written of it; sent whole, it arrives empty.
 
-- **B8**: (retired with `grep`: a search the model builds from the shell, `llx decide` and its
+- **B8**: (retired with `grep`: a search the model builds from the shell, `rig decide` and its
   helpers, as any other agent does.)
 - **B9**: a command is waited for at most 120 s: a test that hangs costs minutes of nothing, and
   the model cannot see why while it waits. Where its session keeps jobs (the main agent's, in a
@@ -379,7 +379,7 @@ command is cut.
   end of its output, as `bash` reports a command), a task of its own when none runs; it ends
   with the session, and in `exec` the task waits for it. An agent's command, with no jobs, runs
   to its end or its `timeout_ms` (at most 600 s) and is killed there.
-- **B10**: a monitor waits for one thing, as Localix's does: its command is a check, run every
+- **B10**: a monitor waits for one thing, as Rig's does: its command is a check, run every
   `every` seconds (5 at least; each run held to that interval, 30 s at most) until it exits 0 or
   its time is up (`timeout_ms`, 5 minutes by default, 30 at most, 10 in `exec`). It wakes the
   model once, with how it ended (met, timed out, or a check that cannot run: 126 or 127, at
@@ -401,24 +401,24 @@ command is cut.
   is a turn for every step, and all a server gives goes through the conversation. The program is
   JavaScript, taken as free text (B5): each server is an object in it and each of its tools a
   function; it makes many calls at once, computes on what they give, and the model reads what it
-  prints. It runs in an engine (QuickJS) that is llx started again, a process of its own with
+  prints. It runs in an engine (QuickJS) that is rig started again, a process of its own with
   bounded memory, stack and time (R10), in the sandbox of a command that only reads (B3) where the
   system has one. A session's programs share one, each finding the variables the ones before it
   left: what one fetched, the next need not. The language there has no file, network or process in
-  it: what a program does it asks llx for, a line at a time, and llx does it as if the model had
+  it: what a program does it asks rig for, a line at a time, and rig does it as if the model had
   called for it, each call with its hooks (G5) and its gate (A1), a server's secrets taken out of
   what comes back; its `sh` is a command under `bash`'s rules, what it is handed to read judged with
   it. Its calls come many at once, so the person's answer to one settles what it can for the rest: a
   grant for the session those it covers, a no every call of that program. A program that awaits a
   call for each item of a list in turn would wait for every one: once two follow each other down a
-  list the server gave, llx makes the next ahead, and the program finds them answered. Only a tool
+  list the server gave, rig makes the next ahead, and the program finds them answered. Only a tool
   whose server says that it reads (`readOnlyHint`) is called so, with the values the server gave,
   through the same hooks and gate, and never where the person would be asked (`Gate::settled`);
   anything else the program does lets go of what came ahead, and the person is told how many calls
   it did not come to. Nothing goes wrong quietly: a command that fails throws, a call with no answer
   is told as one that may have been done, a number JavaScript would round comes as its text, and
   variables that are gone are said to be. What a tool takes its server says; what it gives most do
-  not, and a model that does not know spends a turn on each tool to see. So llx learns it from the
+  not, and a model that does not know spends a turn on each tool to see. So rig learns it from the
   answers: the names of fields and the kinds of values, never a value, kept between sessions beside
   the settings. The tool's description tells both from the first turn, in a bounded room, and stays
   the same for the session (C4). A program is given what a server gave whole: beside its data what else
@@ -445,7 +445,7 @@ command is cut.
 
 ## Plugin rules (Agent Plugins)
 
-llx is a client of Agent Plugins (`github.com/agentplugins/agent-plugins-spec`), the open format
+rig is a client of Agent Plugins (`github.com/agentplugins/agent-plugins-spec`), the open format
 for packaging skills, MCP servers and hooks (owner, 2026-12-03). It conforms to the whole of the
 core specification, version 1.1.0, as written, and is held to it by a conformance suite whose
 cases cite the specification's sections.
@@ -505,7 +505,7 @@ cases cite the specification's sections.
   backoff, and says so where it is (_checked_).
 - **R10** _checked_: a child process always has a deadline and a way to be stopped, with all it
   started: by its session on macOS and Linux, on Windows by the job object it is started in, which
-  also ends it when llx itself is killed. The
+  also ends it when rig itself is killed. The
   server's short local queries (`/diff`'s `git`, `doctor`'s shell) go through
   `tools::shell::query`, which kills one at its deadline with all it started; the interface's
   (the clipboard's tool, the pasted picture's, `@`'s `git`) through `apps/tui/src/within.rs`, as it may
@@ -574,14 +574,14 @@ cases cite the specification's sections.
   most 40 methods over all its `impl`s (past that it is split by what each part owns, not over more
   files), and no lint is set aside anew. What the code does not meet yet is counted in
   `apps/cli/tests/suite/repo/structure/baseline.toml`, which only shrinks: mend the code, then write
-  it anew with `cargo test -p localix-cli --test all repo::structure::record -- --ignored`. The files
+  it anew with `cargo test -p rig-cli --test all repo::structure::record -- --ignored`. The files
   under `structure/` are the lab's, the same in each of its Rust repositories.
 
 ## Adding things
 
 - **A provider:** an entry in the catalog (`providers/models`, from models.dev), a wire in a
   provider package if none fits, one arm in `providers.rs`.
-- **A model:** nothing in llx: it arrives with the catalog's refresh.
+- **A model:** nothing in rig: it arrives with the catalog's refresh.
 - **A local host:** where it listens by default in `providers/local`'s `hosts.rs`, and how it
   says a loaded model's context in `probe.rs`, when it has a dialect of its own; one that only
   speaks chat completions needs nothing: the person names it in `settings.json`, under `local`
@@ -593,7 +593,7 @@ cases cite the specification's sections.
 - **Something that reaches a run:** a kind in `arrivals.rs` and a post to the lane's queue (K4).
 - **A CI integration:** the GitHub Action is `action.yml` at the repository's root, composite
   shell steps only (no Node, no MCP server, no GitHub tool): it installs the release its own tag
-  names, runs `llx exec` once, and hands back the answer, the exit code and the spend. The
+  names, runs `rig exec` once, and hands back the answer, the exit code and the spend. The
   prompt, the rules and what is posted stay in the person's workflow, where they can read them
   (C7, K5); the agent reaches GitHub, as anything else, with `gh` and `git` through `bash`. It
   reads the exit codes and `--json` events (K6), so a schema bump updates it in the same commit.
@@ -610,7 +610,7 @@ cases cite the specification's sections.
 
 - **D1** (done): the seam as the protocol, in process: `protocol` exists, and the interface
   speaks only through it, with its own client. L6 and L7 are checked.
-- **D2**, **D3**, **D4**: (retired with the daemon, `llx serve`, by the owner's decision: a
+- **D2**, **D3**, **D4**: (retired with the daemon, `rig serve`, by the owner's decision: a
   session runs in the process of the terminal that shows it, so it carries no place of its own,
   no socket serves it, and nothing attaches to it later or keeps it in the background. It cost
   more code and bugs than it was worth, and no measured speed.)

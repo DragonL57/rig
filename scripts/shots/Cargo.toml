@@ -1,5 +1,5 @@
-# The README's pictures of a terminal: a text as llx's interface draws it, written as SVG.
-# A crate of its own, outside the workspace: it is a tool run by hand, and never reaches llx's
+# The README's pictures of a terminal: a text as rig's interface draws it, written as SVG.
+# A crate of its own, outside the workspace: it is a tool run by hand, and never reaches rig's
 # build or its checks.
 [package]
 name = "shots"
@@ -10,5 +10,5 @@ publish = false
 [workspace]
 
 [dependencies]
-# The interface: how llx draws what flowdown read.
+# The interface: how rig draws what flowdown read.
 tui = { path = "../../apps/tui", features = ["testing"] }

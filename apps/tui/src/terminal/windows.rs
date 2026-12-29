@@ -75,7 +75,7 @@ pub(crate) fn prepare() -> io::Result<()> {
     if mode(&io::stdin()).is_none() || mode(&io::stdout()).is_none() {
         return refused(
             "this window gives Windows programs no console: use Windows Terminal, or start it as \
-             `winpty llx`",
+             `winpty rig`",
         );
     }
     if !draws() {

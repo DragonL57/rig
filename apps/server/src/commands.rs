@@ -26,7 +26,7 @@ use run::{Front, Kind};
 /// The process's command line parsed and its command run, a session shown at this terminal
 /// through `front`, the binary's side; the process's exit code.
 pub fn main(front: &'static dyn Front) -> i32 {
-    // llx started by llx, to run the model's programs (B12): it reads and keeps nothing.
+    // rig started by rig, to run the model's programs (B12): it reads and keeps nothing.
     if std::env::args_os().nth(1).as_deref() == Some(tools::mcp::ENGINE.as_ref()) {
         return tools::mcp::engine();
     }
@@ -36,7 +36,7 @@ pub fn main(front: &'static dyn Front) -> i32 {
         #[cfg(windows)]
         if let Err(error) = tools::private::folder(&config) {
             error::note(&format!(
-                "llx: {} could not be made yours alone ({error}): others of this computer may \
+                "rig: {} could not be made yours alone ({error}): others of this computer may \
                  read the keys kept there\n",
                 config.display()
             ));
@@ -67,7 +67,7 @@ pub fn main(front: &'static dyn Front) -> i32 {
         Ok(code) => code,
         Err(failure) => {
             // The binary's own line, as it has always been logged.
-            log::warn!(target: "llx", "ended with exit {}: {failure}", failure.code());
+            log::warn!(target: "rig", "ended with exit {}: {failure}", failure.code());
             if let Some(message) = failure.message() {
                 error::note(&format!("{message}\n"));
             }

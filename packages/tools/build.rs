@@ -1,5 +1,5 @@
 //! MCP's types (CLI-020), made by flowapi from the specification's own `schema.json` of each
-//! revision llx speaks (`mcp/<revision>/`, copied unchanged with its hash): what llx sends is
+//! revision rig speaks (`mcp/<revision>/`, copied unchanged with its hash): what rig sends is
 //! typed by them, and the tests read a server's answers against them. A new revision is a new
 //! file and a build, never types kept by hand.
 

@@ -32,7 +32,7 @@ impl Unstarted {
         let mut lines = lock(&self.0);
         if lines.seen.insert((session.to_string(), hook.clone())) {
             let why = one_line(why);
-            let line = format!("llx: {hook} did not start ({why}): llx goes on without it\n");
+            let line = format!("rig: {hook} did not start ({why}): rig goes on without it\n");
             lines.waiting.push((session.to_string(), line));
         }
     }

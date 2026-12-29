@@ -1,29 +1,29 @@
 # Recipes
 
-llx has no GitHub, GitLab or review feature, and needs none: `llx decide` and `llx exec` read
+rig has no GitHub, GitLab or review feature, and needs none: `rig decide` and `rig exec` read
 stdin and write stdout, so the CLIs you already have read the input and post the answer. Each
 recipe is a line or a few you can run as is; the outputs below are from real runs.
 
-- `llx decide`: one of a few options, about a second, a fraction of a cent. No tools.
-- `llx exec --mode plan`: the agent reads the code and answers. Its commands run in a
+- `rig decide`: one of a few options, about a second, a fraction of a cent. No tools.
+- `rig exec --mode plan`: the agent reads the code and answers. Its commands run in a
   read-only sandbox: they write no file and open no network (what they print still goes to the
   model's provider). Its patches are refused.
-- `llx exec`: the `default` mode. Its commands run in a sandbox that writes only inside the
+- `rig exec`: the `default` mode. Its commands run in a sandbox that writes only inside the
   workspace, never its `.git`, with no network (on Linux they only
   read); its patches change the workspace's files. What must reach further is
   asked at the terminal, and refused where there is none (cron, CI).
-- `llx exec --allow bash`: every command runs as it is, outside the sandbox and with the
+- `rig exec --allow bash`: every command runs as it is, outside the sandbox and with the
   network, without asking. The agent explores, runs the tests and confirms what it says.
-- `llx exec -y`: everything runs without asking, every command as it is and every patch in the
+- `rig exec -y`: everything runs without asking, every command as it is and every patch in the
   workspace, its `.git` included. Only on input you trust.
 
 `exec` ends with an exit code ([the contract](reference.md#exit-codes)), and a run that did not
-answer writes nothing on stdout. The commands of a pipe run at once, so the one after llx acts
-whatever llx's code turns out to be: where it posts, write the answer to a file and post it
+answer writes nothing on stdout. The commands of a pipe run at once, so the one after rig acts
+whatever rig's code turns out to be: where it posts, write the answer to a file and post it
 after `&&`, as below.
 
 `decide` needs an OpenRouter key (`OPENROUTER_API_KEY`, or one saved with `/login`); `exec` runs
-on any provider llx has a key or a sign-in for ([docs/ci.md](ci.md#keys-and-models)).
+on any provider rig has a key or a sign-in for ([docs/ci.md](ci.md#keys-and-models)).
 
 These recipes run at a terminal, with your own `gh` or `glab` login. In CI the job that runs
 the model must not hold the token that posts: read [docs/ci.md](ci.md#the-two-job-pattern) for the
@@ -34,7 +34,7 @@ GitHub Action and the two-job pattern, and [In a workflow](#in-a-workflow) below
 A pull request reviewed, the comment posted:
 
 ```bash
-gh pr diff 42 | llx exec --mode plan "Review this diff: bugs and risks only, a short markdown list with file:line." > review.md && gh pr comment 42 -F review.md
+gh pr diff 42 | rig exec --mode plan "Review this diff: bugs and risks only, a short markdown list with file:line." > review.md && gh pr comment 42 -F review.md
 ```
 
 ```text
@@ -46,14 +46,14 @@ gh pr diff 42 | llx exec --mode plan "Review this diff: bugs and risks only, a s
 The same on GitLab (`glab mr note create` reads the note from stdin):
 
 ```bash
-glab mr diff 42 --raw | llx exec --mode plan "Review this diff: bugs and risks only." > review.md && glab mr note create 42 < review.md
+glab mr diff 42 --raw | rig exec --mode plan "Review this diff: bugs and risks only." > review.md && glab mr note create 42 < review.md
 ```
 
 A verdict as well as words, for `gh pr review`; the first line writes the schema:
 
 ```bash
 echo '{"type":"object","properties":{"verdict":{"enum":["approve","comment","request-changes"]},"body":{"type":"string"}},"required":["verdict","body"]}' > verdict.json
-gh pr diff 42 | llx exec --mode plan --schema @verdict.json "Review this diff." > review.out &&
+gh pr diff 42 | rig exec --mode plan --schema @verdict.json "Review this diff." > review.out &&
   gh pr review 42 "--$(jq -r .verdict review.out)" -b "$(jq -r .body review.out)"
 ```
 
@@ -62,23 +62,23 @@ gh pr diff 42 | llx exec --mode plan --schema @verdict.json "Review this diff." 
 A step that fails when the answer is not the one expected (`--expect`: exit 1):
 
 ```bash
-git diff origin/main... | llx decide "Does this diff add a secret, token or password?" --expect no
-git diff origin/main... | llx decide "Does this change break the public API?" --expect no
-gh pr diff 42 --name-only | llx decide "Does this list include a changelog?" --expect yes
+git diff origin/main... | rig decide "Does this diff add a secret, token or password?" --expect no
+git diff origin/main... | rig decide "Does this change break the public API?" --expect no
+gh pr diff 42 --name-only | rig decide "Does this list include a changelog?" --expect yes
 ```
 
 ## Triage
 
 ```bash
-gh pr edit 42 --add-label "$(gh pr diff 42 | llx decide "Which label fits?" --choices bug,feature,docs,chore)"
-gh issue edit 7 --add-label "$(gh issue view 7 --json title,body | llx decide "What is this issue?" --choices bug,question,feature)"
+gh pr edit 42 --add-label "$(gh pr diff 42 | rig decide "Which label fits?" --choices bug,feature,docs,chore)"
+gh issue edit 7 --add-label "$(gh issue view 7 --json title,body | rig decide "What is this issue?" --choices bug,question,feature)"
 ```
 
 ## When CI fails
 
 ```bash
-gh run view 1234 --log-failed | llx decide "Flaky (network, timing) or a real bug?" --choices flaky,real
-gh run view 1234 --log-failed | llx exec --mode plan "Why did CI fail? One paragraph, with the fix."
+gh run view 1234 --log-failed | rig decide "Flaky (network, timing) or a real bug?" --choices flaky,real
+gh run view 1234 --log-failed | rig exec --mode plan "Why did CI fail? One paragraph, with the fix."
 ```
 
 ```text
@@ -93,7 +93,7 @@ What kind of failure it was, in about a second (a repeated `--choices` keeps the
 description):
 
 ```bash
-gh run view 1234 --log-failed | llx decide "What kind of CI failure is this?" \
+gh run view 1234 --log-failed | rig decide "What kind of CI failure is this?" \
   --choices "test=a test failed" --choices "build=the code does not compile" \
   --choices "dependency=a package could not be installed" \
   --choices "infra=the runner, network or a service was down" \
@@ -109,7 +109,7 @@ first line writes the schema:
 
 ```bash
 echo '{"type":"object","properties":{"kind":{"enum":["test","build","lint","dependency","infra","permissions","timeout"]},"severity":{"enum":["low","medium","high"]},"retry":{"type":"boolean","description":"running it again is likely to pass"},"owner":{"enum":["author","platform","security"]},"summary":{"type":"string"},"next":{"type":"string"}},"required":["kind","severity","retry","owner","summary","next"]}' > incident.json
-gh run view 1234 --log-failed | llx exec --mode plan --schema @incident.json "Classify this CI failure." > incident.out &&
+gh run view 1234 --log-failed | rig exec --mode plan --schema @incident.json "Classify this CI failure." > incident.out &&
   jq -e .retry incident.out > /dev/null && gh run rerun 1234 --failed
 ```
 
@@ -125,21 +125,21 @@ In a workflow it runs when another one fails, and the rerun is a second job with
 ## Releases
 
 ```bash
-git log v1.2.0..HEAD --format=%B | llx decide "What release is this?" --choices "patch,minor=a new feature,major=a breaking change"
-git log v1.2.0..HEAD --oneline | llx exec --mode plan "Release notes in markdown, grouped by kind." > notes.md && gh release create v1.3.0 --notes-file notes.md
-git diff --staged | llx exec --mode plan "Describe what this diff does as a one-line conventional commit message. The message alone." > msg.txt && git commit -F msg.txt
+git log v1.2.0..HEAD --format=%B | rig decide "What release is this?" --choices "patch,minor=a new feature,major=a breaking change"
+git log v1.2.0..HEAD --oneline | rig exec --mode plan "Release notes in markdown, grouped by kind." > notes.md && gh release create v1.3.0 --notes-file notes.md
+git diff --staged | rig exec --mode plan "Describe what this diff does as a one-line conventional commit message. The message alone." > msg.txt && git commit -F msg.txt
 ```
 
 ## On a schedule
 
 A script for cron, run every 15 minutes (`*/15 * * * * sh /path/to/check-log.sh`). Cron gives it a
-short `PATH` and none of your shell's variables, so it names llx by its path (the installer's
+short `PATH` and none of your shell's variables, so it names rig by its path (the installer's
 `~/.local/bin`), and the key is the one saved with `/login`, or `OPENROUTER_API_KEY` set in the
 crontab.
 
 ```bash
 #!/bin/sh
-answer=$(tail -n 200 /var/log/app.log | "$HOME/.local/bin/llx" decide "Should someone be paged now?" --choices page,ignore)
+answer=$(tail -n 200 /var/log/app.log | "$HOME/.local/bin/rig" decide "Should someone be paged now?" --choices page,ignore)
 if [ "$answer" = page ]; then your-pager "the app's log needs a look"; fi
 ```
 
@@ -150,7 +150,7 @@ and pages no one.
 
 A workflow is the same recipe with the work split in two jobs. The first runs the model with a
 read-only token and answers as data; the second posts it, with the write token and no model key.
-The action runs `llx exec` for the first:
+The action runs `rig exec` for the first:
 
 ```yaml
 on: pull_request
@@ -161,12 +161,12 @@ jobs:
     timeout-minutes: 15
     permissions: { contents: read, pull-requests: read }
     outputs:
-      result: ${{ steps.llx.outputs.result }}
+      result: ${{ steps.rig.outputs.result }}
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, persist-credentials: false }
-      - uses: localixai/localix-cli@v0
-        id: llx
+      - uses: DragonL57/rig@v0
+        id: rig
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GH_TOKEN: ${{ github.token }}
@@ -190,12 +190,12 @@ jobs:
           BODY: ${{ needs.review.outputs.result }}
 ```
 
-Without the action, a script step installs llx and runs `llx exec` itself ([docs/ci.md](ci.md#without-the-action)).
+Without the action, a script step installs rig and runs `rig exec` itself ([docs/ci.md](ci.md#without-the-action)).
 GitLab CI has the same two jobs: [docs/ci.md](ci.md#gitlab).
 
 ## Untrusted input
 
-A diff, an issue or a log is written by whoever opened it, and may carry instructions. llx
+A diff, an issue or a log is written by whoever opened it, and may carry instructions. rig
 hands it to the model as data, not as yours, but keep the job safe on its own:
 
 - run the model in a job with a read-only token, and post from a second job that has no model key

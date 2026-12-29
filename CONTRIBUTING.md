@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. llx is meant to stay small and fast: five tools (`bash`, `apply_patch`,
+Thanks for helping. rig is meant to stay small and fast: five tools (`bash`, `apply_patch`,
 `ask`, `agents`, `jobs`) and `mcp` where there are MCP servers, synchronous code, no async runtime,
 and a small release binary (5 to 7 MB). A change that adds a dependency has to earn its size.
 

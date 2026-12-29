@@ -1,22 +1,20 @@
-import { DOCS, MAKER, SITE } from '../links';
+import { DOCS } from '../links';
 import { escapeHtml } from './highlight';
 
 /** The card every link preview shows, as on the landing: prerender.mjs holds index.html to these words. */
-const IMAGE = `${SITE}/og.png`;
+const IMAGE = '/og.png';
 export const IMAGE_ALT =
-  'Localix CLI is ready to type in after 7.1 ms; seven other agents take from 68 to 2,159 ms';
+  'Rig CLI in a terminal';
 
 export type Meta = { title: string; headline: string; description: string; route: string };
 
 /** A docs page's own head: its title, description, canonical URL, link previews and what it is. */
 export function head({ title, headline, description, route }: Meta): string {
-  const url = `${SITE}${route}`;
+  const url = route;
   const [t, d] = [escapeHtml(title), escapeHtml(description)];
-  const orgId = `${MAKER.href}/#organization`;
   const crumbs = [
-    { name: MAKER.label, item: `${MAKER.href}/` },
-    { name: 'Localix CLI', item: `${SITE}/` },
-    { name: 'Docs', item: `${SITE}${DOCS}` },
+    { name: 'Rig CLI', item: '/' },
+    { name: 'Docs', item: DOCS },
     ...(route !== DOCS ? [{ name: headline, item: url }] : []),
   ];
   const data = {
@@ -27,8 +25,8 @@ export function head({ title, headline, description, route }: Meta): string {
         headline,
         description,
         url,
-        isPartOf: { '@type': 'WebSite', name: 'Localix CLI', url: `${SITE}/` },
-        publisher: { '@type': 'Organization', '@id': orgId, name: MAKER.label, url: MAKER.href },
+        isPartOf: { '@type': 'WebSite', name: 'Rig CLI', url: '/' },
+        publisher: { '@type': 'Organization', name: 'rig' },
       },
       {
         '@type': 'BreadcrumbList',
@@ -46,7 +44,7 @@ export function head({ title, headline, description, route }: Meta): string {
     `<meta name="description" content="${d}">`,
     `<link rel="canonical" href="${url}">`,
     '<meta property="og:type" content="article">',
-    '<meta property="og:site_name" content="Localix CLI">',
+    '<meta property="og:site_name" content="Rig CLI">',
     '<meta property="og:locale" content="en_US">',
     `<meta property="og:url" content="${url}">`,
     `<meta property="og:title" content="${t}">`,

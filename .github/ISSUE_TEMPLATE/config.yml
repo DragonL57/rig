@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security issue
-    url: https://github.com/localixai/localix-cli/security/advisories/new
+    url: https://github.com/DragonL57/rig/security/advisories/new
     about: Privately, never in a public issue (SECURITY.md).

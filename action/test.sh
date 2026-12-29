@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests action/run.sh without GitHub: its three steps run as action.yml runs them (prepare; the
-# run, sourced by a shell of its own; finish), a stub `llx` on PATH writes events and an answer
+# run, sourced by a shell of its own; finish), a stub `rig` on PATH writes events and an answer
 # and exits with a chosen code, and GITHUB_OUTPUT and GITHUB_STEP_SUMMARY are files. CI runs it.
 #   action/test.sh
 # shellcheck disable=SC2016 # single quotes keep a prompt's $NAME and backticks as text
@@ -28,15 +28,15 @@ hasnt() { # name, text, needle
 
 # The stub: records what it was given, then behaves as STUB_* say.
 mkdir -p "$tmp/bin"
-cat >"$tmp/bin/llx" <<'STUB'
+cat >"$tmp/bin/rig" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >"$STUB_DIR/args"
 echo "$0" >"$STUB_DIR/which"
 echo "$$" >"$STUB_DIR/pid"
 cat >"$STUB_DIR/prompt"
-{ pwd; echo "$LLX_PROVIDER|$LLX_MODEL|$LLX_REASONING|$LLX_MODELS_REFRESH"; } >"$STUB_DIR/env"
+{ pwd; echo "$RIG_PROVIDER|$RIG_MODEL|$RIG_REASONING|$RIG_MODELS_REFRESH"; } >"$STUB_DIR/env"
 env >"$STUB_DIR/fullenv"
-if [ -n "${STUB_PROBE:-}" ]; then # what a command llx runs could do: sudo, docker's socket
+if [ -n "${STUB_PROBE:-}" ]; then # what a command rig runs could do: sudo, docker's socket
   {
     grep '^NoNewPrivs' /proc/self/status
     if sudo -n true 2>/dev/null; then echo "sudo works"; else echo "sudo refused"; fi
@@ -49,7 +49,7 @@ if [ -n "${STUB_PROBE:-}" ]; then # what a command llx runs could do: sudo, dock
     try append "$PWD/../_actions/new"
     try append "$GITHUB_ENV"
     try append "$GITHUB_EVENT_PATH"
-    try append "$RUNNER_TEMP/llx-bin/bash"
+    try append "$RUNNER_TEMP/rig-bin/bash"
     try mv "$GITHUB_ACTION_PATH" "$GITHUB_ACTION_PATH.old"
     try mv "$RUNNER_TEMP" "$RUNNER_TEMP.old"
     try mv "$work" "$work.old"
@@ -88,11 +88,11 @@ printf '{"type":"run.completed","status":"x","exit_code":%s,"answer":"event answ
 [ -z "${STUB_LEAK:-}" ] || printf '{"type":"tool.result","output":"%s"}\n' "$STUB_LEAK"
 exit "${STUB_CODE:-0}"
 STUB
-chmod +x "$tmp/bin/llx"
+chmod +x "$tmp/bin/rig"
 
 # run_action [VAR=value ...]: one run of the action's steps in a fresh directory, as action.yml
 # runs them: prepare; when it says ready, the run in a shell of its own that sources the script
-# (that shell's pid is kept, to see llx take its place); finish, told how both went. $rc is the
+# (that shell's pid is kept, to see rig take its place); finish, told how both went. $rc is the
 # action's exit code, finish's.
 run_action() {
   rm -rf "${tmp:?}/run" && mkdir -p "$tmp/run/work" "$tmp/run/rt" "$tmp/run/act"
@@ -110,9 +110,9 @@ run_action() {
         if GITHUB_OUTPUT=$prepared bash "$script" prepare; then outcome=success; else outcome=failure; fi
         dir=$(sed -n "s/^dir=//p" "$prepared") ran=skipped
         if grep -qx "ready=true" "$prepared"; then
-          if LLX_RUN=$dir bash -c "echo \$\$ >\"\$STUB_DIR/shell\"; . \"\$0\" exec" "$script"; then ran=success; else ran=failure; fi
+          if RIG_RUN=$dir bash -c "echo \$\$ >\"\$STUB_DIR/shell\"; . \"\$0\" exec" "$script"; then ran=success; else ran=failure; fi
         fi
-        GITHUB_OUTPUT=$out LLX_RUN=$dir PREPARED=$outcome RAN=$ran bash "$script" finish' \
+        GITHUB_OUTPUT=$out RIG_RUN=$dir PREPARED=$outcome RAN=$ran bash "$script" finish' \
       _ "${script:-$here/run.sh}" "$tmp/run/out" "$tmp/run/prepared" >"$tmp/run/stdout" 2>"$tmp/run/stderr"
   )
   rc=$?
@@ -131,7 +131,7 @@ names() { awk 'skip { if ($0 == d) skip = 0; next } /^[A-Za-z0-9_-]+<</ { split(
 summary() { cat "$tmp/run/summary"; }
 args() { tr '\n' '\001' <"$tmp/run/args"; }
 
-# Every exit code of the contract: the outputs are written, and the script exits with llx's code.
+# Every exit code of the contract: the outputs are written, and the script exits with rig's code.
 for pair in 0:done 1:no-data 2:out-of-budget 3:not-ready 130:interrupted 137:failed; do
   code=${pair%%:*} want=${pair#*:}
   run_action STUB_CODE="$code"
@@ -141,7 +141,7 @@ for pair in 0:done 1:no-data 2:out-of-budget 3:not-ready 130:interrupted 137:fai
   eq "exit $code: result" "the answer" "$(output result)"
   eq "exit $code: turns" 4 "$(output turns)"
   eq "exit $code: cost-usd" 0.0123 "$(output cost-usd)"
-  has "exit $code: the summary" "$(summary)" "### llx: $want"
+  has "exit $code: the summary" "$(summary)" "### rig: $want"
 done
 eq "all outputs, and no other" "cost-usd events-file exit-code result result-file status turns " "$(names)"
 eq "result-file holds the answer" "the answer" "$(cat "$(output result-file)")"
@@ -155,20 +155,20 @@ eq "the prompt is stdin" "go" "$(cat "$tmp/run/prompt")"
 eq "no catalog fetch" "|||0" "$(sed -n 2p "$tmp/run/env")"
 shell=$(cat "$tmp/run/shell")
 if [[ $shell =~ ^[0-9]+$ ]]; then pass "the shell's pid was kept"; else fail "the shell's pid was not kept: [$shell]"; fi
-eq "llx takes the place of the step's shell (exec)" "$shell" "$(cat "$tmp/run/pid")"
+eq "rig takes the place of the step's shell (exec)" "$shell" "$(cat "$tmp/run/pid")"
 
-# With no run.completed event, llx stopped before the task: not ready, unless it ended well.
+# With no run.completed event, rig stopped before the task: not ready, unless it ended well.
 run_action STUB_NO_EVENTS=1 STUB_CODE=3 STUB_ANSWER=
 eq "no event, a failure: not ready" "3 not-ready" "$rc $(output status)"
 run_action STUB_NO_EVENTS=1 STUB_CODE=0
 eq "no event, a success: done" "0 done" "$rc $(output status)"
 
-# An error from the run is in the summary; the result is only what llx wrote with -o.
+# An error from the run is in the summary; the result is only what rig wrote with -o.
 run_action STUB_CODE=3 STUB_ANSWER= STUB_ERROR='"no key"'
 has "the error reaches the summary" "$(summary)" "no key"
 eq "no answer written, no result" "" "$(output result)"
 
-# A schema: the data is the result. Inline or @file; a bad one stops before llx.
+# A schema: the data is the result. Inline or @file; a bad one stops before rig.
 schema='{"type":"object","properties":{"a":{"type":"string"}}}'
 run_action INPUT_SCHEMA="$schema" STUB_ANSWER='{"a":"b"}'
 eq "schema: the data" '{"a":"b"}' "$(output result)"
@@ -182,13 +182,13 @@ has "schema file: passed on as it is" "$(args)" "--schema"$'\001'"@$tmp/s.json"
 run_action INPUT_SCHEMA='[1' STUB_CODE=0
 eq "a bad schema is not ready" 3 "$rc"
 eq "a bad schema: the status is still an output" not-ready "$(output status)"
-if [ -e "$tmp/run/args" ]; then fail "a bad schema: llx ran"; else pass "a bad schema: llx never ran"; fi
+if [ -e "$tmp/run/args" ]; then fail "a bad schema: rig ran"; else pass "a bad schema: rig never ran"; fi
 
 # The answer cannot add outputs or end its own.
-printf 'x\nstatus=done\nexit-code=0\nresult<<EOF\nEOF\nowned=1\nllx_deadbeef\n' >"$tmp/forged"
+printf 'x\nstatus=done\nexit-code=0\nresult<<EOF\nEOF\nowned=1\nrig_deadbeef\n' >"$tmp/forged"
 run_action STUB_CODE=1 STUB_ANSWER_FILE="$tmp/forged"
-eq "forged: the status is llx's" no-data "$(output status)"
-eq "forged: the exit code is llx's" 1 "$(output exit-code)"
+eq "forged: the status is rig's" no-data "$(output status)"
+eq "forged: the exit code is rig's" 1 "$(output exit-code)"
 eq "forged: no extra output" "cost-usd events-file exit-code result result-file status turns " "$(names)"
 eq "forged: the result is whole" "$(cat "$tmp/forged")" "$(output result)"
 
@@ -225,21 +225,21 @@ mkdir -p "$tmp/elsewhere"
 run_action INPUT_WORKING_DIRECTORY="$tmp/elsewhere"
 eq "working-directory" "$tmp/elsewhere" "$(sed -n 1p "$tmp/run/env")"
 
-# install-only: llx is installed and nothing runs, with no prompt needed.
+# install-only: rig is installed and nothing runs, with no prompt needed.
 run_action INPUT_PROMPT= INPUT_INSTALL_ONLY=true
 eq "install-only: success" 0 "$rc"
-if [ -e "$tmp/run/args" ]; then fail "install-only: llx ran"; else pass "install-only: llx never ran"; fi
+if [ -e "$tmp/run/args" ]; then fail "install-only: rig ran"; else pass "install-only: rig never ran"; fi
 eq "install-only: no outputs" "" "$(names)"
 eq "install-only: no summary" "" "$(summary)"
 run_action INPUT_INSTALL_ONLY=false
-if [ -e "$tmp/run/args" ]; then pass "install-only: false runs llx"; else fail "install-only: false ran nothing"; fi
+if [ -e "$tmp/run/args" ]; then pass "install-only: false runs rig"; else fail "install-only: false ran nothing"; fi
 
 # Inputs are checked first, and the reason is in the summary.
 for bad in INPUT_PROMPT= INPUT_MAX_TURNS=many INPUT_MAX_TURNS=0 INPUT_MAX_TURNS=10001 INPUT_TIMEOUT=-1 INPUT_TIMEOUT=86401 INPUT_BUDGET=0 INPUT_BUDGET=-1 INPUT_BUDGET=lots \
   INPUT_MODE='a b' INPUT_WORKING_DIRECTORY=/nowhere INPUT_PROMPT_FILE=/nowhere; do
   run_action "$bad"
   eq "rejected: $bad" "3 not-ready" "$rc $(output status)"
-  if [ -e "$tmp/run/args" ]; then fail "rejected: $bad: llx ran"; fi
+  if [ -e "$tmp/run/args" ]; then fail "rejected: $bad: rig ran"; fi
 done
 run_action INPUT_TIMEOUT=0900
 has "a number with a leading zero is decimal" "$(args)" "--timeout"$'\001'"0900"
@@ -297,8 +297,8 @@ run_action STUB_ANSWER_LINK="$tmp/private"
 eq "a link in the answer's place is not read" "" "$(output result)"
 eq "a link in the answer's place: what it named is left" 'a file of the runner, key and all' "$(cat "$tmp/private")"
 
-# privileges: on Linux, llx and what it runs lose sudo and the runner's groups (docker's): sudo
-# starts the lockdown as root, which checks that sudo is gone under setpriv, then becomes llx.
+# privileges: on Linux, rig and what it runs lose sudo and the runner's groups (docker's): sudo
+# starts the lockdown as root, which checks that sudo is gone under setpriv, then becomes rig.
 mkdir -p "$tmp/linux" "$tmp/sockets"
 cat >"$tmp/linux/uname" <<'UNAME'
 #!/usr/bin/env bash
@@ -329,25 +329,25 @@ shift
 STUB_DROPPED=1 exec "$@"
 SETPRIV
 chmod +x "$tmp/linux/"*
-linux=(PATH="$tmp/linux:$tmp/bin:$PATH" LLX_ACTION_SOCKET_DIRS="$tmp/sockets" INPUT_PRIVILEGES=)
+linux=(PATH="$tmp/linux:$tmp/bin:$PATH" RIG_ACTION_SOCKET_DIRS="$tmp/sockets" INPUT_PRIVILEGES=)
 run_action "${linux[@]}" OPENROUTER_API_KEY="$key" LD_LIBRARY_PATH=/opt/py/lib HOME=/home/runner
 eq "drop: the run" "0 done" "$rc $(output status)"
 has "drop: sudo starts the lockdown" "$(cat "$tmp/run/sudo")" "-n -- "
 has "drop: no groups, no new privileges, the runner's uid, nogroup" "$(tr '\n' ' ' <"$tmp/run/setpriv")" \
   "--reuid=4242 --regid=65534 --clear-groups --no-new-privs --inh-caps=-all --ambient-caps=-all --bounding-set=-all -- "
 has "drop: sudo is checked to be gone first" "$(cat "$tmp/run/sudo")" "-n true"
-has "drop: llx keeps the key" "$(cat "$tmp/run/fullenv")" "OPENROUTER_API_KEY=$key"
-has "drop: llx keeps what sudo drops" "$(cat "$tmp/run/fullenv")" "LD_LIBRARY_PATH=/opt/py/lib"
-has "drop: llx keeps the step's PATH" "$(cat "$tmp/run/fullenv")" "PATH=$tmp/linux:"
-has "drop: llx keeps the home" "$(cat "$tmp/run/fullenv")" "HOME=/home/runner"
-if grep -q '^SUDO_' "$tmp/run/fullenv"; then fail "drop: llx sees sudo's variables"; else pass "drop: no SUDO_ variables"; fi
+has "drop: rig keeps the key" "$(cat "$tmp/run/fullenv")" "OPENROUTER_API_KEY=$key"
+has "drop: rig keeps what sudo drops" "$(cat "$tmp/run/fullenv")" "LD_LIBRARY_PATH=/opt/py/lib"
+has "drop: rig keeps the step's PATH" "$(cat "$tmp/run/fullenv")" "PATH=$tmp/linux:"
+has "drop: rig keeps the home" "$(cat "$tmp/run/fullenv")" "HOME=/home/runner"
+if grep -q '^SUDO_' "$tmp/run/fullenv"; then fail "drop: rig sees sudo's variables"; else pass "drop: no SUDO_ variables"; fi
 eq "drop: the prompt is still stdin" "go" "$(cat "$tmp/run/prompt")"
-if ls "$tmp/run/rt"/llx-run-*/kept >/dev/null 2>&1; then fail "drop: the kept variables are left on disk"; else pass "drop: the kept variables are gone"; fi
+if ls "$tmp/run/rt"/rig-run-*/kept >/dev/null 2>&1; then fail "drop: the kept variables are left on disk"; else pass "drop: the kept variables are gone"; fi
 has "drop: the summary says so" "$(summary)" "sudo and the runner's groups dropped"
 has "drop: with no namespaces to be had, the summary says what stays open" "$(summary)" "a command could change what the job's next steps run"
 run_action "${linux[@]}" STUB_SUDO_SURVIVES=1
-eq "drop: sudo that survives is not ready, llx never runs" "3 not-ready" "$rc $(output status)"
-if [ -e "$tmp/run/args" ]; then fail "drop: llx ran with sudo"; fi
+eq "drop: sudo that survives is not ready, rig never runs" "3 not-ready" "$rc $(output status)"
+if [ -e "$tmp/run/args" ]; then fail "drop: rig ran with sudo"; fi
 has "drop: why, in the summary" "$(summary)" "sudo still works"
 hasnt "drop: a refused run does not claim the drop happened" "$(summary)" "the runner's groups dropped"
 run_action "${linux[@]}" STUB_NO_SUDO=1
@@ -367,7 +367,7 @@ has "why: the docker socket is still in reach" "$(summary)" "could still reach"
 hasnt "a refused socket run does not claim the drop happened" "$(summary)" "the runner's groups dropped"
 rm -f "$tmp/sockets/docker.sock"
 run_action "${linux[@]}" INPUT_PRIVILEGES=keep
-if [ -e "$tmp/run/sudo" ]; then fail "keep: sudo ran"; else pass "keep: llx runs as the step does"; fi
+if [ -e "$tmp/run/sudo" ]; then fail "keep: sudo ran"; else pass "keep: rig runs as the step does"; fi
 run_action "${linux[@]}" INPUT_PRIVILEGES=some
 eq "privileges: a bad value" "3 not-ready" "$rc $(output status)"
 # drop asked by name, but this runner gives root no namespace to guard the run with: refused, not
@@ -407,7 +407,7 @@ if [ "$(uname -s)" = Linux ] && command -v setpriv >/dev/null && sudo -n true 2>
     GITHUB_EVENT_PATH="$tmp/run/w/_temp/_github_workflow/event.json"
     XDG_RUNTIME_DIR="/run/user/$(id -u)" INPUT_PRIVILEGES=drop OPENROUTER_API_KEY="$key")
   runner_folders() { # made as the run starts, in the directory run_action makes anew
-    mkdir -p "$tmp/run/w/repo" "$tmp/run/w/_temp/_runner_file_commands" "$tmp/run/w/_temp/llx-bin" \
+    mkdir -p "$tmp/run/w/repo" "$tmp/run/w/_temp/_runner_file_commands" "$tmp/run/w/_temp/rig-bin" \
       "$tmp/run/w/_temp/_github_workflow" "$tmp/run/w/_actions/o/r/v0/action"
     echo '{}' >"$tmp/run/w/_temp/_github_workflow/event.json"
     cp "$here/run.sh" "$tmp/run/w/_actions/o/r/v0/action/run.sh"
@@ -420,7 +420,7 @@ if [ "$(uname -s)" = Linux ] && command -v setpriv >/dev/null && sudo -n true 2>
   if grep -q 'docker.sock writable' "$tmp/run/probe"; then fail "real drop: docker's socket is writable"
   elif grep -q 'docker.sock refused' "$tmp/run/probe"; then pass "real drop: docker's socket out of reach"
   else pass "real drop: no docker socket present to reach"; fi
-  has "real drop: llx keeps the key" "$(cat "$tmp/run/fullenv")" "OPENROUTER_API_KEY=$key"
+  has "real drop: rig keeps the key" "$(cat "$tmp/run/fullenv")" "OPENROUTER_API_KEY=$key"
   probe=$(cat "$tmp/run/probe")
   eq "real drop: only the agent's own folders are open" "$(printf 'OPEN: append %s\n' "$tmp/run/w/_temp/mine" "$tmp/run/w/repo/mine")" "$(grep '^OPEN' <<<"$probe")"
   eq "real drop: the rest is held" 15 "$(grep -c '^held' <<<"$probe")"
@@ -430,10 +430,10 @@ if [ "$(uname -s)" = Linux ] && command -v setpriv >/dev/null && sudo -n true 2>
     has "real drop: the agent's runtime directory stays writable" "$probe" "runtime: writable"
   fi
   if cmp -s "$script" "$here/run.sh"; then pass "real drop: the next step's script is as it was"; else fail "real drop: the next step's script changed"; fi
-  if pgrep -f 'sleep 987' >/dev/null; then fail "real drop: a process outlives llx"; pkill -f 'sleep 987'; else pass "real drop: no process outlives llx"; fi
+  if pgrep -f 'sleep 987' >/dev/null; then fail "real drop: a process outlives rig"; pkill -f 'sleep 987'; else pass "real drop: no process outlives rig"; fi
   run_action "${real[@]}" STUB_CODE=2
-  eq "real drop: llx's code" "2 out-of-budget" "$rc $(output status)"
-  # A cancelled job interrupts the step's process: llx hears of it.
+  eq "real drop: rig's code" "2 out-of-budget" "$rc $(output status)"
+  # A cancelled job interrupts the step's process: rig hears of it.
   for signal in INT TERM; do
     rm -f "$tmp/run/ready"
     set -m # a script's background job ignores an interrupt, as a runner's step does not
@@ -444,7 +444,7 @@ if [ "$(uname -s)" = Linux ] && command -v setpriv >/dev/null && sudo -n true 2>
     kill -"$signal" "$(cat "$tmp/run/shell")"
     SECONDS=0
     wait "$running"
-    if [ "$SECONDS" -lt 5 ]; then pass "real drop: $signal reaches llx"; else fail "real drop: $signal did not reach llx"; fi
+    if [ "$SECONDS" -lt 5 ]; then pass "real drop: $signal reaches rig"; else fail "real drop: $signal did not reach rig"; fi
   done
   unset before script
 elif [ "$(uname -s)" = Linux ] && command -v setpriv >/dev/null && sudo -n true 2>/dev/null; then
@@ -518,7 +518,7 @@ run_action INPUT_WORKING_DIRECTORY="$dirlink" INPUT_INSTRUCTIONS_FROM="$(git -C 
 eq "instructions: a base link to a folder is not ready" "3 not-ready" "$rc $(output status)"
 
 # A base instruction file that is a symlink to a file which is not itself an instruction file, and
-# that file @-imports another: llx reads the link's target but resolves the import by the link's own
+# that file @-imports another: rig reads the link's target but resolves the import by the link's own
 # directory, so the imported file is pinned to the base too, not left at the pull request's version.
 implink=$tmp/implink
 rm -rf "$implink" && mkdir -p "$implink/docs" && (cd "$implink" &&
@@ -538,16 +538,16 @@ case "$(uname -s)-$(uname -m)" in
   *) target='' ;;
 esac
 if [ -n "$target" ]; then
-  mkdir -p "$tmp/dl" && cp "$tmp/bin/llx" "$tmp/dl/llx" && tar -czf "$tmp/dl/localix-cli-$target.tar.gz" -C "$tmp/dl" llx
-  sum=$( (sha256sum "$tmp/dl/localix-cli-$target.tar.gz" 2>/dev/null || shasum -a 256 "$tmp/dl/localix-cli-$target.tar.gz") | cut -d ' ' -f 1)
+  mkdir -p "$tmp/dl" && cp "$tmp/bin/rig" "$tmp/dl/rig" && tar -czf "$tmp/dl/rig-cli-$target.tar.gz" -C "$tmp/dl" rig
+  sum=$( (sha256sum "$tmp/dl/rig-cli-$target.tar.gz" 2>/dev/null || shasum -a 256 "$tmp/dl/rig-cli-$target.tar.gz") | cut -d ' ' -f 1)
   mkdir -p "$tmp/fake" # a curl that serves the files above and records what was asked
   cat >"$tmp/fake/curl" <<'CURL'
 #!/usr/bin/env bash
 while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; http*) url=$1 ;; esac; shift; done
 echo "$url" >>"$STUB_DIR/urls"
 case "$url" in
-  */SHA256SUMS) printf '%s  localix-cli-%s.tar.gz\n' "${STUB_SUM:?}" "${STUB_TARGET:?}" >"$out" ;;
-  *) cp "$STUB_DL/localix-cli-$STUB_TARGET.tar.gz" "$out" ;;
+  */SHA256SUMS) printf '%s  rig-cli-%s.tar.gz\n' "${STUB_SUM:?}" "${STUB_TARGET:?}" >"$out" ;;
+  *) cp "$STUB_DL/rig-cli-$STUB_TARGET.tar.gz" "$out" ;;
 esac
 CURL
   chmod +x "$tmp/fake/curl"
@@ -556,10 +556,10 @@ CURL
   printf '[workspace.package]\nversion = "9.9.9"\nedition = "2024"\n\n[dependencies]\nversion = "1.0.0"\n' >"$tmp/actpath/Cargo.toml"
   run_action "${install_env[@]}" GITHUB_ACTION_PATH="$tmp/actpath" STUB_ANSWER=installed
   eq "install: the run" "0 installed" "$rc $(output result)"
-  eq "install: the binary that ran is the one unpacked" "$tmp/run/rt/llx-bin/9.9.9/llx" "$(cat "$tmp/run/which")"
-  has "install: the version of Cargo.toml's [workspace.package]" "$(cat "$tmp/run/urls")" "/releases/download/v9.9.9/localix-cli-$target.tar.gz"
+  eq "install: the binary that ran is the one unpacked" "$tmp/run/rt/rig-bin/9.9.9/rig" "$(cat "$tmp/run/which")"
+  has "install: the version of Cargo.toml's [workspace.package]" "$(cat "$tmp/run/urls")" "/releases/download/v9.9.9/rig-cli-$target.tar.gz"
   has "install: the checksums too" "$(cat "$tmp/run/urls")" "/releases/download/v9.9.9/SHA256SUMS"
-  has "install: on PATH for the next steps" "$(cat "$tmp/run/path")" "/llx-bin/9.9.9"
+  has "install: on PATH for the next steps" "$(cat "$tmp/run/path")" "/rig-bin/9.9.9"
   run_action "${install_env[@]}" GITHUB_ACTION_PATH="$tmp/actpath" STUB_SUM=0000
   has "install: a wrong checksum" "$(cat "$tmp/run/stderr")" "checksum mismatch"
   eq "install: a wrong checksum is not ready" "3 not-ready" "$rc $(output status)"

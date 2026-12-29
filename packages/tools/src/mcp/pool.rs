@@ -122,7 +122,7 @@ fn end(entries: Vec<Arc<Entry>>) {
             let Some(peer) = entry.ending() else {
                 continue;
             };
-            let ending = std::thread::Builder::new().name("llx-mcp-end".into());
+            let ending = std::thread::Builder::new().name("rig-mcp-end".into());
             // A thread refused, the closure is dropped and the peer in it ends here, in turn.
             let _ = ending.spawn_scoped(scope, move || drop(peer));
         }

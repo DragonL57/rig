@@ -231,9 +231,9 @@ fn schedule<'scope>(
     base: &'scope Base,
     lane: &'scope Lane,
 ) {
-    let thread = std::thread::Builder::new().name("llx-scheduler".into());
+    let thread = std::thread::Builder::new().name("rig-scheduler".into());
     if let Err(why) = thread.spawn_scoped(scope, || lane.jobs.tick()) {
-        let said = format!("llx: schedules will not run in this session (no thread: {why})");
+        let said = format!("rig: schedules will not run in this session (no thread: {why})");
         base.output.note(&said);
     }
 }
