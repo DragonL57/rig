@@ -11,7 +11,8 @@ measured four ways:
 - memory: the resident memory of every process the start left running, three seconds after
   ready: the process itself, its children, and any process it detached (a server, a helper)
   whose executable is the agent's own;
-- size: the agent's files on disk (a binary, or its npm package; Node.js itself not counted).
+- size: the agent's files on disk (a binary, or its npm or Python package with what it depends on;
+  Node.js and Python themselves not counted).
 
 No model is called and nothing is typed but the probe. Run it in a directory each agent already
 trusts, or a folder-trust question will hold the probe back (the run then reports no ready time).
@@ -66,7 +67,7 @@ REPLIES = [
     (b"\x1b[?u", b"\x1b[?0u"),
 ]
 
-AGENTS = ["llx", "claude", "codex", "opencode", "pi", "gemini", "copilot"]
+AGENTS = ["llx", "claude", "codex", "opencode", "pi", "gemini", "copilot", "freehand"]
 
 
 class Screen(pyte.Screen):
@@ -189,9 +190,14 @@ def run_once(argv: list[str], marks: list[str], timeout: float) -> dict:
 
 
 def on_disk(executable: str) -> tuple[float, str]:
-    """MB of the agent's own files: its npm package when it is one, else its binary."""
+    """MB of the agent's own files: its npm package or its uv tool when it is one, else its binary."""
     real = os.path.realpath(executable)
     parts = real.split(os.sep)
+    if parts[-5:-3] == ["uv", "tools"]:
+        # What Python compiled when it first ran was not installed.
+        files = (os.path.join(d, f) for d, _, names in os.walk(os.sep.join(parts[:-2]))
+                 if "__pycache__" not in d for f in names)
+        return round(sum(os.path.getsize(f) for f in files if not os.path.islink(f)) / 1e6, 1), "Python package"
     if "node_modules" in parts:
         i = parts.index("node_modules") + 1
         root = os.sep.join(parts[: i + (2 if parts[i].startswith("@") else 1)])

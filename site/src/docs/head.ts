@@ -4,7 +4,7 @@ import { escapeHtml } from './highlight';
 /** The card every link preview shows, as on the landing: prerender.mjs holds index.html to these words. */
 const IMAGE = `${SITE}/og.png`;
 export const IMAGE_ALT =
-  'Localix CLI is ready to type in after 7.1 ms; six other agents take from 68 to 2,159 ms';
+  'Localix CLI is ready to type in after 7.1 ms; seven other agents take from 68 to 2,159 ms';
 
 export type Meta = { title: string; headline: string; description: string; route: string };
 

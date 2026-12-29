@@ -35,9 +35,15 @@
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 
+<p align="center">
+  <a href="https://cli.localix.ai">
+    <img src="docs/assets/race.gif" alt="Two races of coding agents: llx is ready to type in after 7.1 ms and does three jobs in 41 s; the others take from 68 to 2,159 ms and from 92 to 189 s" width="880">
+  </a>
+</p>
+
 ## The same jobs on one model
 
-Six agents did three jobs on DeepSeek V4.1 Flash (the December 14 release), on DeepSeek's own host and at low effort. The median time of a run, 2026-12-25:
+Seven agents did three jobs on DeepSeek V4.1 Flash (the December 14 release), on DeepSeek's own host and at low effort. The median time of a run, 2026-12-25 (Freehand 2026-12-29):
 
 | Agent | 74 calls to an MCP server | Nine bugs to mend | Six modules to write | Price of the three |
 | :-- | --: | --: | --: | --: |
@@ -45,18 +51,19 @@ Six agents did three jobs on DeepSeek V4.1 Flash (the December 14 release), on D
 | OpenCode 2.6.7 | 10 s · 1.3× | 33 s · 1.8× | 48 s · 3.4× | 2.8¢ · 1.3× |
 | Claude Code 2.1.358 | 23 s · 2.8× | 39 s · 2.1× | 45 s · 3.1× | 3.3¢ · 1.5× |
 | pi 1.11.0 | 30 s · 3.7× | 29 s · 1.6× | 51 s · 3.6× | 2.3¢ · 1.0× |
+| Freehand 0.2.1 | 46 s · 5.8× | 37 s · 2.0× | 38 s · 2.6× | **2.2¢** · 1.0× |
 | Copilot CLI 1.0.129 | 24 s · 3.0× | 64 s · 3.5× | 55 s · 3.8× | 3.9¢ · 1.8× |
 | Codex CLI 0.180.0 | 20 s · 2.5× | 48 s · 2.6× | 122 s · 8.5× | 4.7¢ · 2.1× |
 
-Every run was solved. A model writes one word after another, so six modules written in one reply take as long as all six together. llx has the model name the parts that need nothing of each other and does them [at the same time](docs/tools.md#split). Each part reads its own files at the full price, but a session starts [from the cache](docs/usage.md#the-prompt-cache) of the one before it, so llx did the three jobs for about what pi did, the cheapest of the others. `"split": false` in `settings.json` turns the parts off.
+Every run was solved. A model writes one word after another, so six modules written in one reply take as long as all six together. llx has the model name the parts that need nothing of each other and does them [at the same time](docs/tools.md#split). Each part reads its own files at the full price, but a session starts [from the cache](docs/usage.md#the-prompt-cache) of the one before it, so llx did the three jobs for what Freehand did, the cheapest of the others. `"split": false` in `settings.json` turns the parts off.
 
-llx ran nine hours after the others. An older build of it, which had run beside them, was run again beside 0.16.0 and took 82 s for the three jobs, where it had taken 78 s: the six modules went faster (42 s after 47 s), the other two jobs slower (8.1 s after 6.7 s, 31 s after 24 s).
+llx ran nine hours after the others, and Freehand four days after llx, with no llx beside it to tell how fast the host was then. An older build of llx, which had run beside the first five, was run again beside 0.16.0 and took 82 s for the three jobs, where it had taken 78 s: the six modules went faster (42 s after 47 s), the other two jobs slower (8.1 s after 6.7 s, 31 s after 24 s).
 
-<sub>Ten runs of each job for llx, three for the others, but two of the MCP job for OpenCode and five for pi, which took 9 to 38 s. Every agent had a clean home with the settings it comes with. The MCP server took 200 ms a call, as one across the network does. The price is the host's. On its own GPT models Codex calls MCP servers from a program, as llx, OpenCode and pi do here; on this one it does not. Every run: [benchmark/compare](benchmark/compare/2026-12-25.json), and the older llx's [beside the others](benchmark/compare/2026-12-25-before-split-0530.json) and [beside 0.16.0](benchmark/compare/2026-12-25-before-split-1448.json); the script and how it is kept fair: [benchmark](benchmark/README.md#popular-agents-one-model).</sub>
+<sub>Ten runs of each job for llx, three for the others, but two of the MCP job for OpenCode and five for pi, which took 9 to 38 s. Every agent had a clean home with the settings it comes with. The MCP server took 200 ms a call, as one across the network does. The price is the host's. Freehand has one tool, bash: there the model wrote a script that made the calls one after another, each starting the server anew ([its runs](benchmark/compare/2026-12-29-freehand.json)). On its own GPT models Codex calls MCP servers from a program, as llx, OpenCode and pi do here; on this one it does not. Every run: [benchmark/compare](benchmark/compare/2026-12-25.json), and the older llx's [beside the others](benchmark/compare/2026-12-25-before-split-0530.json) and [beside 0.16.0](benchmark/compare/2026-12-25-before-split-1448.json); the script and how it is kept fair: [benchmark](benchmark/README.md#popular-agents-one-model).</sub>
 
 ## Measured
 
-Median of ten launches on Apple M5 (macOS 26), no model call: llx on 2026-12-26, the others on 2026-12-21. Linux isn't measured yet.
+Median of ten launches on Apple M5 (macOS 26), no model call: llx on 2026-12-26, Freehand on 2026-12-29, the others on 2026-12-21. Linux isn't measured yet.
 
 | Agent | Ready to type | Memory at rest | On disk |
 | :-- | --: | --: | --: |
@@ -64,13 +71,14 @@ Median of ten launches on Apple M5 (macOS 26), no model call: llx on 2026-12-26,
 | Codex CLI 0.179.0 | 68 ms · 9.6× | 74 MB¹ · 5.3× | 385 MB · 82× |
 | jcode 1.11.7 | 154 ms³ · 22× | 98 MB³ · 7.1× | 182 MB · 39× |
 | Claude Code 2.1.353 | 180 ms · 25× | 187 MB · 13× | 337 MB · 72× |
+| Freehand 0.2.1 | 186 ms · 26× | 75 MB · 5.4× | 44 MB⁵ · 9.4× |
 | pi 1.10.0 | 193 ms · 27× | 185 MB · 13× | 125 MB² · 26× |
 | GitHub Copilot CLI 1.0.129 | 461 ms⁴ · 65× | 325 MB · 23× | 192 MB · 41× |
 | OpenCode 1.19.5 | 2,159 ms · 304× | 873 MB · 63× | 361 MB · 77× |
 
-<sub>¹ Plus its `app-server` daemon, which was already running and is not counted. ² Plus Node.js. ³ In four processes, its background server started again at each launch; 48 ms with the server already up. ⁴ Measured 2026-12-19. Raw runs and script (`uv run --with pyte benchmark/weight/footprint.py`): [benchmark/weight](benchmark/weight/README.md).</sub>
+<sub>¹ Plus its `app-server` daemon, which was already running and is not counted. ² Plus Node.js. ³ In four processes, its background server started again at each launch; 48 ms with the server already up. ⁴ Measured 2026-12-19. ⁵ Plus Python. Raw runs and script (`uv run --with pyte benchmark/weight/footprint.py`): [benchmark/weight](benchmark/weight/README.md).</sub>
 
-These are seven agents out of many: at least one smaller one, not in the table, starts faster and uses less memory than llx.
+These are eight agents out of many: at least one smaller one, not in the table, starts faster and uses less memory than llx.
 
 <p align="center">
   <a href="https://cli.localix.ai">

@@ -4,7 +4,7 @@
 > Rust with dedicated agent libraries (flowdown, flowschema, flowapi): one binary of 5 to 7 MB, ready to
 > type in 7.1 ms with 14 MB of memory at rest (0.16.0 on an Apple M5, 2026-12-26).
 > It does the independent parts of a job at the same time: three jobs on DeepSeek V4.1 Flash (74 calls to
-> an MCP server, nine bugs, six modules) took it 41 s in all, and five other agents 92 to 189 s (2026-12-25).
+> an MCP server, nine bugs, six modules) took it 41 s in all, and six other agents 92 to 189 s (2026-12-25, Freehand 2026-12-29).
 > `llx exec` runs one task and ends with the model's answer, and with `--schema` data matching
 > your JSON Schema, with an exit code and `--json` events as a contract. The same binary is a
 > minimal agent at the terminal (`llx`, five tools: `bash`, `apply_patch`, `ask`, `agents`,

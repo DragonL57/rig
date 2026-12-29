@@ -86,7 +86,7 @@ OPENROUTER_API_KEY=... bun benchmark/compare.ts                         # every 
 OPENROUTER_API_KEY=... bun benchmark/compare.ts --agent llx=target/release/llx --keep benchmark/compare/<date>.json
 ```
 
-llx, Codex CLI, Claude Code, OpenCode, pi and Copilot CLI on the MCP job (`--far 200`), `debugkit` and
+llx, Codex CLI, Claude Code, OpenCode, pi, Copilot CLI and Freehand on the MCP job (`--far 200`), `debugkit` and
 `shopkit`, all with one model of OpenRouter's on one host at one level of thought. Their calls go
 through a meter on this machine (`lib/meter.ts`), which puts the same model, host and level into
 each, counts the tokens by the host's own word, and keeps the key: no agent is given it. Each agent

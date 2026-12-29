@@ -65,9 +65,15 @@ llx exec --provider deepseek -m deepseek-flash "找出 src/ 中没有测试的�
 
 使用本机模型时不需要密钥：llx 会找到正在运行的 Ollama、LM Studio 和 `llama-server`。
 
+<p align="center">
+  <a href="https://cli.localix.ai">
+    <img src="docs/assets/race.gif" alt="编程智能体的两场比赛：llx 启动 7.1 ms，三项任务共 41 秒；其他智能体启动 68 至 2,159 ms，任务 92 至 189 秒" width="880">
+  </a>
+</p>
+
 ## 同一模型，同样的任务
 
-六个智能体用 DeepSeek V4.1 Flash（12 月 14 日版）完成三项任务，服务商为 DeepSeek 官方，推理强度为 low。单次运行时间的中位数，2026-12-25：
+七个智能体用 DeepSeek V4.1 Flash（12 月 14 日版）完成三项任务，服务商为 DeepSeek 官方，推理强度为 low。单次运行时间的中位数，2026-12-25（Freehand 为 2026-12-29）：
 
 | 智能体 | 74 次 MCP 服务器调用 | 修复九个错误 | 编写六个模块 | 三项费用 |
 | :-- | --: | --: | --: | --: |
@@ -75,18 +81,19 @@ llx exec --provider deepseek -m deepseek-flash "找出 src/ 中没有测试的�
 | OpenCode 2.6.7 | 10 s · 1.3× | 33 s · 1.8× | 48 s · 3.4× | 2.8¢ · 1.3× |
 | Claude Code 2.1.358 | 23 s · 2.8× | 39 s · 2.1× | 45 s · 3.1× | 3.3¢ · 1.5× |
 | pi 1.11.0 | 30 s · 3.7× | 29 s · 1.6× | 51 s · 3.6× | 2.3¢ · 1.0× |
+| Freehand 0.2.1 | 46 s · 5.8× | 37 s · 2.0× | 38 s · 2.6× | **2.2¢** · 1.0× |
 | Copilot CLI 1.0.129 | 24 s · 3.0× | 64 s · 3.5× | 55 s · 3.8× | 3.9¢ · 1.8× |
 | Codex CLI 0.180.0 | 20 s · 2.5× | 48 s · 2.6× | 122 s · 8.5× | 4.7¢ · 2.1× |
 
-所有运行都成功完成。模型逐词输出，在一次回复里写六个模块，所需时间等于六个模块之和。llx 让模型列出互不依赖的部分，然后[同时完成](docs/tools.md#split)。每个部分都要自己读取文件，按全价计费；但新会话会从上一个会话的[缓存](docs/usage.md#the-prompt-cache)开始，因此 llx 完成三项任务的费用与其他智能体中最便宜的 pi 大致相同。在 `settings.json` 中设置 `"split": false` 可以关闭拆分。
+所有运行都成功完成。模型逐词输出，在一次回复里写六个模块，所需时间等于六个模块之和。llx 让模型列出互不依赖的部分，然后[同时完成](docs/tools.md#split)。每个部分都要自己读取文件，按全价计费；但新会话会从上一个会话的[缓存](docs/usage.md#the-prompt-cache)开始，因此 llx 完成三项任务的费用与其他智能体中最便宜的 Freehand 相同。在 `settings.json` 中设置 `"split": false` 可以关闭拆分。
 
-llx 比其他智能体晚九小时测试。先前与它们一起测试的旧版 llx，又与 0.16.0 一起重测了一次：三项任务共 82 秒，先前为 78 秒。六个模块变快（47 秒到 42 秒），另外两项变慢（6.7 秒到 8.1 秒，24 秒到 31 秒）。
+llx 比其他智能体晚九小时测试；Freehand 又比 llx 晚四天，当时没有同时运行 llx，因此无法得知服务商那时的速度。先前与前五个智能体一起测试的旧版 llx，又与 0.16.0 一起重测了一次：三项任务共 82 秒，先前为 78 秒。六个模块变快（47 秒到 42 秒），另外两项变慢（6.7 秒到 8.1 秒，24 秒到 31 秒）。
 
-<sub>每个智能体都使用全新目录和自带的默认设置。MCP 服务器每次调用需要 200 毫秒。运行次数、方法和全部原始数据见 [benchmark/compare](benchmark/compare/2026-12-25.json) 和 [benchmark](benchmark/README.md#popular-agents-one-model)。</sub>
+<sub>每个智能体都使用全新目录和自带的默认设置。MCP 服务器每次调用需要 200 毫秒。Freehand 只有 bash 一个工具：模型编写脚本逐个调用，每次调用都会重新启动服务器（[运行记录](benchmark/compare/2026-12-29-freehand.json)）。运行次数、方法和全部原始数据见 [benchmark/compare](benchmark/compare/2026-12-25.json) 和 [benchmark](benchmark/README.md#popular-agents-one-model)。</sub>
 
 ## 实测数据
 
-Apple M5（macOS 26），启动十次取中位数，不调用模型：llx 测于 2026-12-26，其他测于 2026-12-21。Linux 尚未测量。
+Apple M5（macOS 26），启动十次取中位数，不调用模型：llx 测于 2026-12-26，Freehand 测于 2026-12-29，其他测于 2026-12-21。Linux 尚未测量。
 
 | 智能体 | 可以输入 | 空闲内存 | 磁盘占用 |
 | :-- | --: | --: | --: |
@@ -94,13 +101,14 @@ Apple M5（macOS 26），启动十次取中位数，不调用模型：llx 测于
 | Codex CLI 0.179.0 | 68 ms | 74 MB¹ | 385 MB |
 | jcode 1.11.7 | 154 ms² | 98 MB² | 182 MB |
 | Claude Code 2.1.353 | 180 ms | 187 MB | 337 MB |
+| Freehand 0.2.1 | 186 ms | 75 MB | 44 MB⁵ |
 | pi 1.10.0 | 193 ms | 185 MB | 125 MB³ |
 | GitHub Copilot CLI 1.0.129 | 461 ms⁴ | 325 MB | 192 MB |
 | OpenCode 1.19.5 | 2,159 ms | 873 MB | 361 MB |
 
-<sub>¹ 不含已在运行的 `app-server` 守护进程。² 共四个进程，每次启动都重启后台服务；服务已运行时为 48 ms。³ 不含 Node.js。⁴ 测于 2026-12-19。原始数据和脚本见 [benchmark/weight](benchmark/weight/README.md)。</sub>
+<sub>¹ 不含已在运行的 `app-server` 守护进程。² 共四个进程，每次启动都重启后台服务；服务已运行时为 48 ms。³ 不含 Node.js。⁴ 测于 2026-12-19。⁵ 不含 Python。原始数据和脚本见 [benchmark/weight](benchmark/weight/README.md)。</sub>
 
-表中只有七个智能体。至少有一个未列出的更小的智能体，启动比 llx 更快，内存也更少。
+表中只有八个智能体。至少有一个未列出的更小的智能体，启动比 llx 更快，内存也更少。
 
 ## 它如何工作
 
