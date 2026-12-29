@@ -36,10 +36,8 @@ export const THEME: ITheme = {
 
 /** A hard reset, in band, so it lands after anything still being parsed. */
 const RESET = '\x1bc';
-/** Playback multiplier so the demo moves briskly while remaining readable. */
-const SPEED = 2.5;
-/** Frames closer than this (in playback seconds) are written together. */
-const TOGETHER = 0.015 * SPEED;
+/** Frames closer than this, in seconds, are written together. */
+const TOGETHER = 0.015;
 
 export class Player {
   private next = 0;
@@ -95,7 +93,7 @@ export class Player {
       this.told('ended', this.next);
       return;
     }
-    const wait = (first.at - (frames[this.next - 1]?.at ?? first.at)) / SPEED;
+    const wait = first.at - (frames[this.next - 1]?.at ?? first.at);
     this.timer = window.setTimeout(() => {
       let data = '';
       for (let frame = frames[this.next]; frame && frame.at - first.at < TOGETHER; frame = frames[this.next]) {

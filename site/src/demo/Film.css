@@ -2,16 +2,16 @@
    is player.ts's THEME. */
 /* On a phone the smallest font still leaves the recording wider than the frame: it scrolls
    sideways rather than losing its last columns. */
-/* Its room is kept before it comes, so nothing under it moves: thirty rows of a hundred columns at
+/* Its room is kept before it comes, so nothing under it moves: thirty-six rows of a hundred columns at
    the size Film.tsx fits, never under nine pixels, and the frame's own padding. A row is the
-   size by the face's own height (1.32) by Film.tsx's line height (1.15): thirty take 45.6. */
+   face's own height (1.32 of the size), as Film.tsx adds none: thirty-six take 47.5. */
 .film-room {
   position: relative;
   container-type: inline-size;
 }
 .film {
   box-sizing: border-box;
-  height: calc(max(9px, (100cqw - 34px) / 60) * 45.6 + 30px);
+  height: calc(max(9px, (100cqw - 34px) / 60) * 47.5 + 30px);
   overflow: hidden;
   overflow-x: auto;
   padding: 14px 16px;

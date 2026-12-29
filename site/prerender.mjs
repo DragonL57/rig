@@ -68,7 +68,7 @@ await writeFile(`${dist}404.html`, ssr.renderNotFound(template));
 // The installer at llx.sh/install, as main has it: `curl -fsSL https://llx.sh/install | sh`. Its
 // type is text, so a browser shows the script instead of downloading it (Cloudflare's _headers).
 await cp(`${repo}scripts/install.sh`, `${dist}install`);
-// The film's recording is text too: Pages compresses that type (421 KB to about 21), and sends one
+// The film's recording is text too: Pages compresses that type (923 KB to about 37), and sends one
 // it does not know as it is.
 // The build's assets are named by their content's hash, so a browser keeps them for good; the
 // fonts and the favicon keep their names, so they are kept a week. Everything else Pages

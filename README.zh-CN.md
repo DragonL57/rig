@@ -22,12 +22,12 @@
 
 <p align="center">
   <a href="https://cli.localix.ai">
-    <img src="docs/assets/demo.gif" alt="终端里的 llx：同时写好六个模块；一张带滑块的卡片，按下按钮就修改项目；随后是公式、柱状图和表格" width="880">
+    <img src="docs/assets/demo.gif" alt="终端里的 llx：六个智能体同时写六个模块；调用 MCP 服务器 253 次后给出带滑块和实时图表的卡片，按下按钮就修改项目；随后是带公式和表格的总结，以及 llx exec 输出的 JSON" width="880">
   </a>
 </p>
 
 <p align="center">
-  <sub>llx 0.18.0 的真实会话，1.5 倍速播放，等待时间已缩短</sub>
+  <sub>llx 0.18.0 与 gpt-6.1-terra 的一次真实会话，等待模型的时间已加速</sub>
 </p>
 
 > 本文由维护者借助 AI 翻译，内容以[英文 README](README.md) 为准，详细文档目前只有英文。译文有不通顺的地方，欢迎提 issue 或 PR。

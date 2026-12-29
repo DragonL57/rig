@@ -43,7 +43,7 @@ export function Film({ src, label }: { src: string; label: string }) {
         cursorBlink: true,
         scrollback: 2000,
         fontFamily: 'Mono, ui-monospace, monospace',
-        lineHeight: 1.15,
+        lineHeight: 1,
         theme: THEME,
       });
       term.open(node);

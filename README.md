@@ -34,12 +34,12 @@
 
 <p align="center">
   <a href="https://cli.localix.ai">
-    <img src="docs/assets/demo.gif" alt="llx in a terminal: six modules written at the same time, a card with sliders whose button changes the project, then a formula, a bar chart and a table" width="880">
+    <img src="docs/assets/demo.gif" alt="llx in a terminal: six agents write six modules at once, a card with a slider and a live chart made from 253 calls to an MCP server changes the project at a press, then a summary with a formula and a table, and llx exec answering in JSON" width="880">
   </a>
 </p>
 
 <p align="center">
-  <sub>Real sessions of llx 0.18.0, played 1.5 times faster with the waits cut short</sub>
+  <sub>One real session of llx 0.18.0 on gpt-6.1-terra, the model's waits sped up</sub>
 </p>
 
 ## Quick start

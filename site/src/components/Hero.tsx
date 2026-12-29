@@ -5,7 +5,7 @@ import './Hero.css';
 
 /** What the film shows, for whoever does not see it. */
 const SHOWN =
-  "Two llx sessions. First, /model shows the providers signed in to, OpenAI, Anthropic, Google, OpenRouter with its 300 models, DeepSeek, Moonshot AI and Z.AI, a tab each, and Claude Haiku 5.5 is picked from Anthropic's; its thought shows as it thinks, and its answer, drawn as it writes it, holds a cluster planner: Tab goes into it, the arrows move its slider and the totals follow, Space ticks yearly billing, and its button sends the plan back as the next message. Then the agent fixes a failing test in its sandbox; two questions are answered with steps, tabs, a table and a formula drawn in the terminal; two agents work in parallel and their work is checked; then, from the shell, llx decide answers a question about the diff in under a second and llx exec checks the change as CI would, answering with data";
+  "One llx session on gpt-6.1-terra, the model's waits sped up. Asked to write six modules, it splits into six agents that work at the same time; one is opened and patches its file, and 69 tests pass. Asked where free shipping should start, it calls a shop's MCP server 253 times from short programs and answers with a card: as its slider moves, the orders that ship free, their cost and a bar chart by country follow. The card's button sends the choice back, src/config.ts is patched and the tests run again. A summary follows with three figures, a formula, a table and steps. Then, from the shell, git diff is piped to llx exec, which answers in JSON";
 
 /** What llx is in its line, how to have it, and a real run of it as large as the page. */
 export function Hero() {
