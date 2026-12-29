@@ -6,6 +6,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::App;
+use crate::headers::with;
 use crate::waiting::Wait;
 
 /// What a server answered: its status, its headers (names in lower case) and its body.
@@ -164,7 +165,7 @@ impl Web {
     /// answer is sent whole (the catalog): no silence limit.
     pub fn get(&self, address: &str, headers: &[(&str, &str)]) -> Result<Reply, HttpError> {
         self.on_agent(Wait::until(None), |agent| {
-            let request = with(agent.get(address), headers);
+            let request = with(agent.get(address), address, headers);
             read(
                 request.call().map_err(|error| sent_or_not(&error))?,
                 &mut |_| {},
@@ -205,7 +206,7 @@ impl Http for Web {
             }
         };
         self.on_agent(wait, |agent| {
-            let request = with(agent.post(address), headers);
+            let request = with(agent.post(address), address, headers);
             let request = (request.config())
                 .timeout_global(Some(timeout))
                 .timeout_per_read(self.idle)
@@ -214,16 +215,6 @@ impl Http for Web {
             read(response, arrived)
         })
     }
-}
-
-/// `request` with `headers`, each as it is given.
-pub(crate) fn with<B>(
-    request: ureq::RequestBuilder<B>,
-    headers: &[(&str, &str)],
-) -> ureq::RequestBuilder<B> {
-    (headers.iter()).fold(request, |request, (name, value)| {
-        request.header(*name, *value)
-    })
 }
 
 /// A response read to its end, each piece handed to `arrived` as it is read: its status, its

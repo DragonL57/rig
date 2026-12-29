@@ -16,6 +16,7 @@ pub mod cache;
 pub mod cut;
 pub mod exchange;
 pub mod failure;
+mod headers;
 pub mod http;
 #[cfg(any(windows, test))]
 mod looking;

@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use ureq::RequestBuilder;
 
-use crate::http::{HttpError, OUT_OF_TIME, Web, pieces, sent_or_not, with};
+use crate::headers::with;
+use crate::http::{HttpError, OUT_OF_TIME, Web, pieces, sent_or_not};
 use crate::waiting::Wait;
 
 /// What a request asks of its address.
@@ -56,7 +57,7 @@ impl Web {
                     // Its length said, the body is framed as it is, read from what tells when it
                     // went.
                     let length = body.len().to_string();
-                    let request = once(agent.post(address), headers, timeout);
+                    let request = once(agent.post(address), address, headers, timeout);
                     let mut telling = Telling {
                         body,
                         each: &mut *each,
@@ -67,8 +68,8 @@ impl Web {
                     (request.header("Content-Length", &length))
                         .send(ureq::SendBody::from_reader(&mut telling))
                 }
-                Verb::Get => once(agent.get(address), headers, timeout).call(),
-                Verb::Delete => once(agent.delete(address), headers, timeout).call(),
+                Verb::Get => once(agent.get(address), address, headers, timeout).call(),
+                Verb::Delete => once(agent.delete(address), address, headers, timeout).call(),
             };
             let mut response = sent.map_err(|error| sent_or_not(&error))?;
             let headers: Vec<_> = (response.headers().iter())
@@ -94,10 +95,11 @@ impl Web {
 /// `request` with `headers`, given up after `timeout` and never redirected.
 fn once<B>(
     request: RequestBuilder<B>,
+    address: &str,
     headers: &[(&str, &str)],
     timeout: Duration,
 ) -> RequestBuilder<B> {
-    (with(request, headers).config())
+    (with(request, address, headers).config())
         .timeout_global(Some(timeout))
         .max_redirects(0)
         .build()
