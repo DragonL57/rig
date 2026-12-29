@@ -23,7 +23,7 @@ jobs:
   # Fails before any build when the tag and Cargo.toml disagree or CHANGELOG.md has no section.
   check:
     name: check the tag
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -58,8 +58,7 @@ jobs:
         include:
           - os: windows-latest
             checks: windows
-    # The Mac: the lab's own while the variable MAC_RUNNER names it (RELEASING.md, "The Macs").
-    runs-on: ${{ (matrix.os == 'ubuntu-latest') && fromJSON('["self-hosted", "Linux", "X64"]') || (matrix.os == 'macos-latest') && vars.MAC_RUNNER || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -99,7 +98,7 @@ jobs:
             os: windows-latest
             targets: x86_64-pc-windows-msvc aarch64-pc-windows-msvc
             smoke: target/x86_64-pc-windows-msvc/release/rig.exe
-    runs-on: ${{ (matrix.name == 'macos') && vars.MAC_RUNNER || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -149,7 +148,7 @@ jobs:
   publish:
     name: publish
     needs: [check, build]
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
@@ -224,7 +223,7 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            os: [self-hosted, docker]
+            os: ubuntu-latest
             dist: linux
             target: x86_64-unknown-linux-gnu
           - arch: arm64
@@ -262,7 +261,7 @@ jobs:
   image:
     name: image
     needs: [check, image-arch]
-    runs-on: [self-hosted, docker]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -291,7 +290,7 @@ jobs:
     name: move the major tag
     needs: [check, publish]
     if: ${{ !contains(needs.check.outputs.version, '-') }}
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write

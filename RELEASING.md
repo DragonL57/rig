@@ -92,11 +92,8 @@ Locally, with the release's archives and `SHA256SUMS` in a folder:
 ## The Macs
 
 A release takes a Mac three times: for the tests, the build and the install of the npm packages.
-They run on GitHub's `macos-latest` and `macos-15`, or, while the repository's variable `MAC_RUNNER`
-is set, on the runner it names: a virtual Mac on the lab's own machine, made new for that one job and
-deleted after it (the workspace's `lab-mac-ci`), for the days GitHub has none to give. While it is
-set, `lab-mac-ci run <run-id>` has to go beside the release, or its Mac jobs wait. The runner is
-registered only while a job of our own push waits, since the repository is public.
+All release jobs run on GitHub-hosted runners (`ubuntu-latest`, `macos-15`, `ubuntu-22.04`,
+`ubuntu-22.04-arm`, `windows-latest`); no self-hosted runner or `MAC_RUNNER` variable is needed.
 
 ## The GitHub Marketplace
 

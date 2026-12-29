@@ -45,7 +45,7 @@ permissions:
 jobs:
   pack:
     name: pack
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -106,7 +106,7 @@ jobs:
     strategy:
       matrix:
         os: [macos-15, ubuntu-latest]
-    runs-on: ${{ (matrix.os == 'ubuntu-latest') && fromJSON('["self-hosted", "Linux", "X64"]') || (matrix.os == 'macos-15') && vars.MAC_RUNNER || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

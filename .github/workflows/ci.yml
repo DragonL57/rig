@@ -6,16 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Where the jobs run: check, size and site on the project's own runners (`self-hosted`, `rig`:
-# scripts/runner/, one job per fresh container, the compiler's cache sccache kept between them), a
-# pull request from a fork on GitHub's: its code never reaches a machine of ours. A fork's pull
-# request can rewrite this file, so the repository also asks a maintainer to approve the runs of
-# every outside contributor (Settings, Actions, "Require approval for all external
-# contributors"): read the change to the workflows before approving. The action job always runs on
-# GitHub's runner (`ubuntu-latest`), a full virtual machine: there action/test.sh drops privileges
-# for real, in the mount namespace root can make and against a real docker socket. The lab's own
-# runners are containers that give root no such namespace (`scripts/runner/compose.yml` adds no
-# capability), so the lockdown's own test cannot run on them.
+# Where the jobs run: all on GitHub-hosted runners (`ubuntu-latest`, `ubuntu-24.04` for the
+# action job). Third-party actions are pinned to a commit: a moved tag or branch cannot change
+# what runs.
 #
 # Third-party actions are pinned to a commit: a moved tag or branch cannot change what runs.
 #
@@ -48,7 +41,7 @@ jobs:
   # the binary's size by the size job.
   check:
     name: check
-    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON('["self-hosted", "rig"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       # The whole history: the MCP suite's lists are compared with their copies at the base.
@@ -98,7 +91,7 @@ jobs:
   # (AGENTS.md's goal).
   size:
     name: size
-    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON('["self-hosted", "rig"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,10 +107,7 @@ jobs:
   # The site's types, build and prerender, as the site workflow builds it before it publishes.
   site:
     name: site
-    # Any of the lab's runners: the `rig` set is two, which `check` and `size` take at once, and
-    # this job waited for one of them (up to two minutes for sixteen seconds of work) while ten
-    # others stood free. It needs nothing of the set's own (no Rust, no warm cache).
-    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
