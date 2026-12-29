@@ -1,9 +1,9 @@
 # Tools
 
-rig has five tools; where a session has MCP servers (a plugin's, an editor's) also `mcp`, and with `--schema` also `result`, offered with every request and called once the work is done. A model on your own machine is offered
+rig has six tools; where a session has MCP servers (a plugin's, an editor's) also `mcp`, and with `--schema` also `result`, offered with every request and called once the work is done. A model on your own machine is offered
 `bash`, `apply_patch` and `ask` alone ([the lean way](usage.md#the-lean-way)). The
 set is deliberately minimal: a new capability goes into one of them (as an `action`), or is left
-to the shell. The model works as you do at a terminal: it reads with `cat`,
+to the shell; `web_search` is a recorded tool decision (ARCHITECTURE.md B1a). The model works as you do at a terminal: it reads with `cat`,
 `sed -n` and `rg` and runs the checks in the shell, and changes files with a patch, as free text with
 nothing to escape. Its context names the script runtimes found on the session's `PATH` (`python3`, `node`, `bun`, only
 those present) in a `Runtimes:` line, whether `rg` is installed in a `Search:` line, and, in a git repository, its branch, what changed in the
@@ -16,6 +16,7 @@ working tree (`git status --short`, 20 rows at most) and its last five commits, 
 | [`ask`](#ask) | A question to you |
 | [`agents`](#agents) | Pieces of a job done at the same time; other agents, in parallel |
 | [`jobs`](#jobs) | Monitors, schedules, and the commands `bash` runs in the background |
+| [`web_search`](#web_search) | Exa web search for ranked results and page excerpts |
 | [`mcp`](#mcp) | Only with MCP servers: a program that calls their tools |
 | [`result`](#result) | Only with `--schema`, once the work is done: the data in your shape |
 
@@ -122,6 +123,19 @@ A model that takes pictures sees them wherever they stand in what comes to it: i
 - A model that takes no pictures reads the words. Which take what is the [catalog's](../MODELS.md) to say; Ollama, LM Studio and llama.cpp's server say it of their own models.
 - A conversation holds at most 48 of them, or 8 MB: past that the older half goes, and the model is told it may take them again. When a host refuses a request with them, rig asks again without.
 - An editor shows the pictures with the call; the terminal shows their words.
+
+## web_search
+
+Searches the web with the Exa Search API and returns ranked results with highlights or page
+text. It needs `EXA_API_KEY` in the environment, hidden from commands and MCP programs.
+Each call asks the gate to send the query to `https://api.exa.ai/search` as an effect beyond any sandbox, so
+`--allow bash` or `-y` authorizes it and a read-only mode refuses it; the approval line shows the
+address and the query. Results are treated as untrusted data: control and bidi characters are stripped, non-http(s)
+URLs dropped, `EXA_API_KEY` redacted from output and errors, and the report capped at 12,000
+characters; a call has a 20 s deadline and a 1 MB answer cap. Arguments: `query` (required),
+`type` (`auto`, `lite`, `deep-lite`, `deep`), `numResults` (1–100, default 10),
+`includeDomains`, `excludeDomains`, `userLocation`, `highlights` (default true),
+`maxCharacters` (100–10000), `maxAgeHours` (`-1` cached only, `0` live, 1–720 hours).
 
 ## result
 

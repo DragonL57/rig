@@ -1,4 +1,4 @@
-# rig: a lightweight, high-performance coding agent for your terminal, editor and CI: five tools (bash, apply_patch, ask, agents, jobs)
+# rig: a lightweight, high-performance coding agent for your terminal, editor and CI: six tools (bash, apply_patch, ask, agents, jobs, web_search)
 # on any model.
 #
 # Packages and apps, dependencies pointing inward only (ARCHITECTURE.md, rules L1-L10):
@@ -41,7 +41,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"

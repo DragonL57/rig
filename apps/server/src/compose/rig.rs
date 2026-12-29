@@ -144,7 +144,8 @@ pub(super) fn drive(
             inner: base.brake,
             forks: &lane.kit.forks,
         };
-        let rest: [&dyn Tool; 2] = [&agents, &jobs_tool];
+        let websearch = tools::websearch::WebSearchTool::new(base.shared.web.as_ref(), base.gate);
+        let rest: [&dyn Tool; 3] = [&agents, &jobs_tool, &websearch];
         lane.tools.with_jobs(&shells, |own| {
             offers.with([own, &rest], |offer| {
                 let agent = Agent {

@@ -55,7 +55,7 @@ Type `/login` to pick a model, then ask: `the median test fails, fix it`. [Windo
 
 ## Benchmarks
 
-No benchmarks are recorded yet for rig 0.1.0; see [Benchmark](benchmark/README.md) to run them.
+No benchmarks are recorded yet for rig 0.2.0; see [Benchmark](benchmark/README.md) to run them.
 
 ## At your terminal
 

@@ -5,8 +5,8 @@
 > terminal, ACP editors and CI. It does the independent parts of a job at the same time.
 > `rig exec` runs one task and ends with the model's answer, and with `--schema` data matching
 > your JSON Schema, with an exit code and `--json` events as a contract. The same binary is a
-> minimal agent at the terminal (`rig`, five tools: `bash`, `apply_patch`, `ask`, `agents`,
-> `jobs`; with MCP servers also `mcp`, programs that call theirs), and for other agents a helper on a compatible model (`rig exec`) and a quick choice
+> minimal agent at the terminal (`rig`, six tools: `bash`, `apply_patch`, `ask`, `agents`,
+> `jobs`, `web_search`; with MCP servers also `mcp`, programs that call theirs), and for other agents a helper on a compatible model (`rig exec`) and a quick choice
 > about stdin or each of many files (`rig decide`). It works with compatible models from the
 > models.dev catalog or a local server and runs on macOS, Linux and, in beta, Windows.
 

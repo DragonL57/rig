@@ -128,9 +128,11 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         asks,
         ..
     } = shared;
-    // What commands never see: the variables of the key the models are called with, and of a
-    // provider chosen later with `/login` (hiding is no barrier anyway).
-    let hidden_names = Mutex::new(shared.choice.provider.hidden());
+    // What commands and MCP programs never see: the active provider's key variables and
+    // EXA_API_KEY (hiding is no barrier anyway).
+    let mut hidden = shared.choice.provider.hidden();
+    hidden.push("EXA_API_KEY".to_owned());
+    let hidden_names = Mutex::new(hidden);
     let hidden = || lock(&hidden_names).clone();
     // The lane's queue: what reaches its run from outside its calls.
     let idle_ui = output.ui().filter(|ui| ui.opens_idle_work());

@@ -62,11 +62,11 @@ rig exec --provider deepseek -m deepseek-flash "找出 src/ 中没有测试的�
 
 使用本机模型时不需要密钥：rig 会找到正在运行的 Ollama、LM Studio 和 `llama-server`。
 
-rig 0.1.0 尚无基准测试记录；运行方法见 [Benchmark](benchmark/README.md)。
+rig 0.2.0 尚无基准测试记录；运行方法见 [Benchmark](benchmark/README.md)。
 
 ## 它如何工作
 
-rig 让模型循环使用五个工具：`bash`、`apply_patch`、`ask`、`agents` 和 `jobs`；有 MCP 服务器时还有 `mcp`。它通过 shell 阅读、搜索代码和运行检查，用补丁修改文件。
+rig 让模型循环使用六个工具：`bash`、`apply_patch`、`ask`、`agents`、`jobs` 和 `web_search`（Exa 网络搜索，需要 `EXA_API_KEY`）；有 MCP 服务器时还有 `mcp`。它通过 shell 阅读、搜索代码和运行检查，用补丁修改文件。
 
 - 如果任务由几个互不依赖的部分组成（模块、失败的测试文件、文档页面），rig 会让对话的多个副本同时完成它们，每个副本由自己的测试检验，最后再检查整体。详见 [split](docs/tools.md#split)。
 - 长对话不会因为窗口用完而中断：对话接近上限时，rig 先移走最不需要的内容，并保存在模型可以搜索的文件里，不额外调用模型；也可以让模型自己写摘要。用 `/autocompact` 选择。详见[长对话](docs/usage.md#a-long-conversation)。

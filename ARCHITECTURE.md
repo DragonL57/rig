@@ -18,7 +18,7 @@ and Rig (rule ids, ratchets, poke-then-pull sync).
 
 ## Bird's-eye view
 
-rig is a model in a loop over five tools: `bash`, through which it reads, searches and runs the checks, `apply_patch`, through which it changes files (B1-B5), `ask`, `agents` and `jobs`; where a session has MCP servers it is offered a sixth, `mcp`, whose programs call their tools (B1, B12). Plugins in the Agent Plugins format add skills, MCP servers and hooks without adding a tool of their own (G1-G7). A model on the person's machine is asked with fewer of them (K10). The loop decides; it knows no technology. Tools, stores and providers are technology behind ports. One composition root wires
+rig is a model in a loop over six tools: `bash`, through which it reads, searches and runs the checks, `apply_patch`, through which it changes files (B1-B5), `ask`, `agents`, `jobs` and `web_search`, Exa web search (B1, B6); where a session has MCP servers it is offered a seventh, `mcp`, whose programs call their tools (B1, B12). Plugins in the Agent Plugins format add skills, MCP servers and hooks without adding a tool of their own (G1-G7). A model on the person's machine is asked with fewer of them (K10). The loop decides; it knows no technology. Tools, stores and providers are technology behind ports. One composition root wires
 them for a session. A session runs in a server, and an interface shows it through a protocol,
 in the same process: the server on its threads, the interface on its own, frames over channels
 between them. Nothing a person sees is known below the interface; nothing a model or a tool
@@ -318,6 +318,15 @@ command is cut.
   (`contracts`' `web`) the app implements on the provider kit's client (A7), on named workers the
   pool owns and joins (R2, R8). Only the main lane reaches these servers; the agent core and the
   commands know no MCP.
+- **B1a** (owner decision, a new tool): `web_search` (`tools/src/websearch/`), Exa web search on
+  `EXA_API_KEY`, is the one capability other than HTTP MCP that reaches the network: it sends a
+  query to `https://api.exa.ai/search` through `contracts`' `web` port (A7), asks the gate as an
+  effect beyond any sandbox (B6) with `tool: "bash"` and `Subject::Address` — so `--allow bash`
+  and `-y` authorize it and `--deny bash` blocks it — and only `Verdict::Allow` lets it go out.
+  Every returned page is untrusted data (C5): control and bidi characters are stripped, non-http(s)
+  URLs dropped, `EXA_API_KEY` redacted from output and errors, and answers held to 12,000 chars.
+  A 20 s deadline, a 1 MB answer cap and a full one-line query in the approval summary bound each
+  call. `EXA_API_KEY` is hidden from commands and MCP programs.
 - **B2**: what the shell offers is the app's context to say, found on the process's `PATH`
   without running anything: the runtimes a script can be written in
   (`python3`, `node`, `bun`), named only when present. How to change a file well is the tools'
@@ -340,8 +349,9 @@ command is cut.
   there is no sandbox, never that there is one.
 - **B6**: a command or a patch that must reach beyond its sandbox says so in its `Effect`
   (`Needs::Open`): the model asks for it (`escalate` on `bash` and a monitor), a patch does for a
-  path inside `.git`, and every listing or call of an editor's HTTP MCP server does (B1), which
-  only an allow lets through. The gate asks the person for it, as for any effect no rule settles;
+  path inside `.git`, every listing or call of an editor's HTTP MCP server does (B1), and every
+  `web_search` call does (B1a): only an allow lets them through. The gate asks the person for it,
+  as for any effect no rule settles;
   a read-only mode refuses it. An effect's subject says how a rule reads it (`Subject`): a
   command part by part, as the shell splits it; a path, or an HTTP MCP server's whole address
   (its query too) with the operation, as one text never split. What the person reads, and the
@@ -588,6 +598,11 @@ cases cite the specification's sections.
   when it is a server on their machine, under `hosts` when it is any other.
 - **A tool capability:** an `action` of an existing tool, or the shell (B1), or a function a program
   of `mcp` finds (B12). A new tool is a decision recorded here.
+- **A new tool (owner decision): `web_search`**, Exa search on `EXA_API_KEY` (B1a, B6): it asks
+  the gate before the query leaves the machine, shares `--allow bash` / `-y` with HTTP MCP, hides
+  `EXA_API_KEY` from commands and MCP programs, and strips control and bidi characters, drops
+  non-http(s) URLs, redacts the key and enforces the 20 s / 1 MB / 12,000-character bounds (C5).
+  It is offered in the full tool set only; the lean set stays `bash` and `apply_patch` (K10).
 - **A plugin capability:** what the Agent Plugins specification defines, in `packages/plugins`
   (G1-G7), with the conformance cases it answers.
 - **Something that reaches a run:** a kind in `arrivals.rs` and a post to the lane's queue (K4).

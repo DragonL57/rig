@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "properties": {
+    "query": { "type": "string", "description": "Natural-language web search query" },
+    "type": { "type": "string", "enum": ["auto", "lite", "deep-lite", "deep"], "description": "Search mode, default auto" },
+    "numResults": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Number of results, default 10" },
+    "includeDomains": { "type": "array", "items": { "type": "string" }, "maxItems": 1200, "description": "Only return results from these domains" },
+    "excludeDomains": { "type": "array", "items": { "type": "string" }, "maxItems": 1200, "description": "Omit results from these domains" },
+    "userLocation": { "type": "string", "description": "Two-letter ISO 3166-1 country code" },
+    "highlights": { "type": "boolean", "description": "Include up to two highlights per result, default true" },
+    "maxCharacters": { "type": "integer", "minimum": 100, "maximum": 10000, "description": "Characters of page text per result when highlights are off" },
+    "maxAgeHours": { "type": "integer", "description": "Positive hours, 0 live, -1 cached only" }
+  },
+  "required": ["query"],
+  "additionalProperties": false
+}

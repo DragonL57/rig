@@ -7,7 +7,7 @@ body:
     attributes:
       label: Version
       description: The output of `rig --version`.
-      placeholder: rig 0.1.0
+      placeholder: rig 0.2.0
     validations:
       required: true
   - type: input

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.2.0
+
+- Add native `web_search` (Exa Search API) on `EXA_API_KEY` (ARCHITECTURE.md B1a, B6): gated
+  `Needs::Open` effect sharing `--allow bash` / `-y` with HTTP MCP, summary naming the address and
+  query, 20 s deadline, 1 MB response and 12,000 character output caps, key redaction from output
+  and errors, control/bidi stripping, and non-http(s) URL dropping; `EXA_API_KEY` is hidden from
+  commands and MCP programs.
+
 ## 0.1.0
 
 - **rig, from scratch.** The agent, its terminal interface, ACP server, npm launcher, GitHub Action,

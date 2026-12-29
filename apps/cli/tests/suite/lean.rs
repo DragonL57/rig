@@ -78,7 +78,7 @@ fn a_model_on_this_machine_is_asked_the_lean_way_and_any_other_in_full() {
     assert_eq!(tools(&lean[0]), ["bash", "apply_patch"]);
     assert_eq!(
         tools(&full[0]),
-        ["bash", "apply_patch", "agents", "jobs"],
+        ["bash", "apply_patch", "agents", "jobs", "web_search"],
         "the hosted one"
     );
     let (small, whole) = (before_the_goal(&lean[0]), before_the_goal(&full[0]));

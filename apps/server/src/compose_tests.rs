@@ -33,11 +33,17 @@ fn ask_is_offered_in_a_session_only() {
     };
     // After what every session has: up to there all of them read one prompt from the cache (C4).
     composed(crate::modes::built("default"), true, vec![], |rig| {
-        assert_eq!(names(rig), ["bash", "apply_patch", "agents", "jobs", "ask"]);
+        assert_eq!(
+            names(rig),
+            ["bash", "apply_patch", "agents", "jobs", "web_search", "ask"]
+        );
         0
     });
     composed(crate::modes::built("bypass"), false, vec![], |rig| {
-        assert_eq!(names(rig), ["bash", "apply_patch", "agents", "jobs"]);
+        assert_eq!(
+            names(rig),
+            ["bash", "apply_patch", "agents", "jobs", "web_search"]
+        );
         0
     });
 }
@@ -81,6 +87,7 @@ fn commands_never_see_the_key_of_the_provider_in_use() {
         let hidden = lock(rig.hidden).clone();
         assert!(hidden.contains(&"DEEPSEEK_API_KEY".into()), "{hidden:?}");
         assert!(hidden.contains(&"OPENROUTER_API_KEY".into()), "{hidden:?}");
+        assert!(hidden.contains(&"EXA_API_KEY".into()), "{hidden:?}");
         0
     });
 }
@@ -176,7 +183,10 @@ fn two_lanes_over_one_shared_share_the_workspace_but_keep_their_own() {
             assert!(!std::ptr::eq(a.jobs, b.jobs));
             assert_ne!(a.session.id, b.session.id);
             assert_eq!(names(a), names(b));
-            assert_eq!(names(b), ["bash", "apply_patch", "agents", "jobs", "ask"]);
+            assert_eq!(
+                names(b),
+                ["bash", "apply_patch", "agents", "jobs", "web_search", "ask"]
+            );
             0
         })
     });

@@ -14,6 +14,7 @@
 //! - [`shelf`]: long texts kept for the model to read again, for a day.
 //! - [`seen`]: what a model sees of what the others give it: pictures and PDFs, known by their bytes.
 //! - [`ask`]: questions to the person (`contracts::person::Person`), who answers in the app.
+//! - [`websearch`]: `web_search`, Exa web search through the web port and gate (B1a, B6).
 
 use contracts::tool::ToolError;
 
@@ -24,6 +25,7 @@ pub mod private;
 pub mod seen;
 pub mod shelf;
 pub mod shell;
+pub mod websearch;
 pub mod workspace;
 
 #[cfg(test)]
