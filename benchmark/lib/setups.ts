@@ -5,10 +5,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-export const RIVALS = ["llx", "codex", "claude", "opencode", "pi", "copilot", "freehand"] as const;
+export const RIVALS = ["llx", "codex", "claude", "opencode", "pi", "copilot", "freehand", "jcode"] as const;
 export type Rival = (typeof RIVALS)[number];
 export const NAMES: Record<Rival, string> = {
-  llx: "llx", codex: "Codex CLI", claude: "Claude Code", opencode: "OpenCode", pi: "pi", copilot: "Copilot CLI", freehand: "Freehand",
+  llx: "llx", codex: "Codex CLI", claude: "Claude Code", opencode: "OpenCode", pi: "pi", copilot: "Copilot CLI", freehand: "Freehand", jcode: "jcode",
 };
 
 export type Given = {
@@ -109,6 +109,15 @@ export function setup(rival: Rival, g: Given): { argv: string[]; env: Record<str
         argv: [g.binary, "-p", g.prompt, "--json", "--provider", "openai-chat", "--api-base", `${g.door}/v1`, "--api-key-env", "METER_KEY",
           "--model", g.model, "--effort", g.effort],
         env: { FREEHAND_HOME: at(".freehand"), METER_KEY: KEY },
+      };
+    case "jcode":
+      write(at(".jcode/mcp.json"), { mcpServers: given });
+      return {
+        argv: [g.binary, "run", "--ndjson", "--no-update", "--provider", "openai-compatible", "--model", g.model, "--effort", g.effort, "-C", g.work, g.prompt],
+        env: {
+          JCODE_HOME: at(".jcode"), JCODE_OPENAI_COMPAT_API_BASE: `${g.door}/v1`, JCODE_OPENAI_COMPAT_API_KEY_NAME: "METER_KEY", METER_KEY: KEY,
+          JCODE_NO_TELEMETRY: "1",
+        },
       };
   }
 }

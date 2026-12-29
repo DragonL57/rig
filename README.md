@@ -37,19 +37,20 @@
 
 <p align="center">
   <a href="https://cli.localix.ai">
-    <img src="docs/assets/race.gif" alt="Two races of coding agents: llx is ready to type in after 7.1 ms and does three jobs in 41 s; the others take from 68 to 2,159 ms and from 92 to 189 s" width="880">
+    <img src="docs/assets/benchmarks.png" alt="llx beside seven other coding agents: ready to type in after 7.1 ms with 14 MB of memory and 4.7 MB on disk, and three jobs done in 41 s for 2.2 cents. The tables below have every figure" width="880">
   </a>
 </p>
 
 ## The same jobs on one model
 
-Seven agents did three jobs on DeepSeek V4.1 Flash (the December 14 release), on DeepSeek's own host and at low effort. The median time of a run, 2026-12-25 (Freehand 2026-12-29):
+Eight agents did three jobs on DeepSeek V4.1 Flash (the December 14 release), on DeepSeek's own host and at low effort. The median time of a run, 2026-12-25 (Freehand and jcode 2026-12-29):
 
 | Agent | 74 calls to an MCP server | Nine bugs to mend | Six modules to write | Price of the three |
 | :-- | --: | --: | --: | --: |
 | **llx 0.16.0** | **8.0 s** | **18 s** | **14 s** | **2.2¢** |
 | OpenCode 2.6.7 | 10 s · 1.3× | 33 s · 1.8× | 48 s · 3.4× | 2.8¢ · 1.3× |
 | Claude Code 2.1.358 | 23 s · 2.8× | 39 s · 2.1× | 45 s · 3.1× | 3.3¢ · 1.5× |
+| jcode 1.12.0 | 21 s · 2.6× | 44 s · 2.4× | 42 s · 2.9× | 2.9¢ · 1.3× |
 | pi 1.11.0 | 30 s · 3.7× | 29 s · 1.6× | 51 s · 3.6× | 2.3¢ · 1.0× |
 | Freehand 0.2.1 | 46 s · 5.8× | 37 s · 2.0× | 38 s · 2.6× | **2.2¢** · 1.0× |
 | Copilot CLI 1.0.129 | 24 s · 3.0× | 64 s · 3.5× | 55 s · 3.8× | 3.9¢ · 1.8× |
@@ -57,9 +58,9 @@ Seven agents did three jobs on DeepSeek V4.1 Flash (the December 14 release), on
 
 Every run was solved. A model writes one word after another, so six modules written in one reply take as long as all six together. llx has the model name the parts that need nothing of each other and does them [at the same time](docs/tools.md#split). Each part reads its own files at the full price, but a session starts [from the cache](docs/usage.md#the-prompt-cache) of the one before it, so llx did the three jobs for what Freehand did, the cheapest of the others. `"split": false` in `settings.json` turns the parts off.
 
-llx ran nine hours after the others, and Freehand four days after llx, with no llx beside it to tell how fast the host was then. An older build of llx, which had run beside the first five, was run again beside 0.16.0 and took 82 s for the three jobs, where it had taken 78 s: the six modules went faster (42 s after 47 s), the other two jobs slower (8.1 s after 6.7 s, 31 s after 24 s).
+llx ran nine hours after the others, and Freehand and jcode four days after llx, with no llx beside them to tell how fast the host was then. An older build of llx, which had run beside the first five, was run again beside 0.16.0 and took 82 s for the three jobs, where it had taken 78 s: the six modules went faster (42 s after 47 s), the other two jobs slower (8.1 s after 6.7 s, 31 s after 24 s).
 
-<sub>Ten runs of each job for llx, three for the others, but two of the MCP job for OpenCode and five for pi, which took 9 to 38 s. Every agent had a clean home with the settings it comes with. The MCP server took 200 ms a call, as one across the network does. The price is the host's. Freehand has one tool, bash: there the model wrote a script that made the calls one after another, each starting the server anew ([its runs](benchmark/compare/2026-12-29-freehand.json)). On its own GPT models Codex calls MCP servers from a program, as llx, OpenCode and pi do here; on this one it does not. Every run: [benchmark/compare](benchmark/compare/2026-12-25.json), and the older llx's [beside the others](benchmark/compare/2026-12-25-before-split-0530.json) and [beside 0.16.0](benchmark/compare/2026-12-25-before-split-1448.json); the script and how it is kept fair: [benchmark](benchmark/README.md#popular-agents-one-model).</sub>
+<sub>Ten runs of each job for llx, three for the others, but two of the MCP job for OpenCode and five for pi, which took 9 to 38 s. Every agent had a clean home with the settings it comes with. The MCP server took 200 ms a call, as one across the network does. The price is the host's. Freehand has one tool, bash: there the model wrote a script that made the calls one after another, each starting the server anew ([its runs](benchmark/compare/2026-12-29-freehand.json), and [jcode's](benchmark/compare/2026-12-29-jcode.json)). On its own GPT models Codex calls MCP servers from a program, as llx, OpenCode and pi do here; on this one it does not. Every run: [benchmark/compare](benchmark/compare/2026-12-25.json), and the older llx's [beside the others](benchmark/compare/2026-12-25-before-split-0530.json) and [beside 0.16.0](benchmark/compare/2026-12-25-before-split-1448.json); the script and how it is kept fair: [benchmark](benchmark/README.md#popular-agents-one-model).</sub>
 
 ## Measured
 
