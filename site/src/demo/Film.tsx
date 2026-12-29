@@ -52,6 +52,10 @@ export function Film({ src, label }: { src: string; label: string }) {
       const fit = () => {
         const size = (node.clientWidth - PADDING) / (cast.cols * CELL);
         term.options.fontSize = Math.max(9, Math.min(24, Math.floor(size * 2) / 2));
+        // Film.css keeps the room its rows should take; where the face came late or the frame has a
+        // scrollbar they take more, and the frame grows rather than cutting the last of them.
+        const rows = node.querySelector<HTMLElement>('.xterm-screen')?.offsetHeight ?? 0;
+        node.style.minHeight = `${rows + PADDING + node.offsetHeight - node.clientHeight}px`;
       };
       fit();
       const resized = new ResizeObserver(fit);
