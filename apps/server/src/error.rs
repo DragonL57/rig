@@ -68,7 +68,7 @@ pub(crate) fn print(text: &str) -> Result<(), Failure> {
 }
 
 /// Write `text` to stderr, for the person; if even that fails, no one is left to tell.
-pub(crate) fn note(text: &str) {
+pub fn note(text: &str) {
     use io::Write;
     let mut err = io::stderr();
     let _ = err.write_all(text.as_bytes()).and_then(|()| err.flush());

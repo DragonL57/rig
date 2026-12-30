@@ -131,3 +131,26 @@ fn context_fill() {
         scene.shot(&term, name);
     }
 }
+
+#[test]
+#[ignore = "the gallery: scripts/gallery"]
+fn selection() {
+    let mut scene = Scene::new("selection");
+    let model = Model::start(vec![Reply::done(
+        "**Hash maps** hash each key.\n\n| Key | Bucket |\n| --- | --- |\n| `a` | 3 |\n",
+    )]);
+    let mut term = Term::start(&model, &[]);
+    term.type_text("explain hash maps").press(key::ENTER);
+    let screen = term.wait_for("Bucket", LONG);
+    let row = screen
+        .lines()
+        .position(|line| line.contains("Hash maps hash each key."))
+        .unwrap()
+        + 1;
+    let drag = format!("\x1b[<0;1;{row}M\x1b[<32;24;{row}M\x1b[<0;24;{row}m");
+    term.press(&drag);
+    scene.shot(&term, "selected");
+    term.press(key::CTRL_C);
+    term.wait_for("Copied the selection", LONG);
+    scene.shot(&term, "copied");
+}

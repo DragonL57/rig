@@ -93,6 +93,10 @@ The server's package is `server`, its library `rig`: the log's targets (`rig::se
   depends on the agent, tools, providers, the session store or the server, nor on the app's
   other modules.
   What it needs to show, the protocol carries.
+  The interface owns text selection in an alternate-screen transcript viewport (K2): it captures
+  SGR mouse events (1006 with button-motion 1002), holds the transcript as logical lines, renders
+  reverse-video highlights over content rows alone, and copies clean plain text plus optional rich
+  HTML through the clipboard. Finished blocks are no longer left in the terminal's scrollback.
 - **L8**: the server is the only crate that serves the protocol and the only one that knows
   every package; the interface's client (`apps/tui`'s `client.rs`) is the only code that calls
   it.
@@ -208,7 +212,7 @@ The server's package is `server`, its library `rig`: the log's targets (`rig::se
 - **K1**: the app composes, it does not know. No catalog data, wire format or provider rule in
   an app; if it needs a fact, a package exposes it.
 - **K2**: sessions, approvals, the person, modes, agents and jobs are the server's; keys, the
-  composer, drawing, `$EDITOR` and the clipboard the interface's.
+  composer, drawing, transcript selection and copy, `$EDITOR` and the clipboard the interface's.
 - **K3**: one person, one question at a time: every approval and `ask` goes through
   `gate::one_question`, whichever thread asks, on the one lock of the person the run has
   (`Shared::asking`), whether the gate asks at the terminal or through the interface.

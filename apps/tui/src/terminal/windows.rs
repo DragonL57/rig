@@ -25,8 +25,9 @@ pub(super) const EDITOR: &str = "notepad";
 
 /// Nothing is asked of the console: it tells Shift+Enter from Enter by itself, and marks around a
 /// paste would arrive as keys, an Esc first.
-pub(crate) const ENTER: &str = "";
-pub(super) const LEAVE: &str = "\x1b[?25h";
+/// Alternate screen and SGR mouse reporting with button motion, once VT output is enabled.
+pub(crate) const ENTER: &str = "\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1006h";
+pub(super) const LEAVE: &str = "\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1049l\x1b[?25h";
 
 /// A writer to `handle` that keeps nothing back.
 pub(super) fn unbuffered(handle: impl AsHandle) -> io::Result<File> {

@@ -2,7 +2,7 @@
 //! (`protocol::Event`); the interface's thread takes them, the questions and the terminal's keys
 //! as one [`Input`], and sends commands and replies as [`Out`].
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyEvent, MouseEvent};
 use protocol::{Command, Reply, ToClient};
 
 /// What the interface's thread takes: a frame from the server, the terminal's, or the
@@ -11,6 +11,7 @@ use protocol::{Command, Reply, ToClient};
 pub(crate) enum Input {
     Frame(ToClient),
     Key(KeyEvent),
+    Mouse(MouseEvent),
     Paste(String),
     Resize(u16, u16),
     Files(Vec<String>),

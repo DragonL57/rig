@@ -159,7 +159,7 @@ pub(crate) fn resume(
     let here = root.root().display().to_string();
     let session = chosen(id, &here)?;
     if !session.workspace.is_empty() && session.workspace != here {
-        error::note(&format!(
+        front.note(&format!(
             "rig: session {} ran in {}; this one runs in {here}\n",
             session.id,
             printable(&session.workspace)

@@ -35,6 +35,7 @@ mod route;
 mod screen;
 mod search;
 mod select;
+mod selection;
 mod sessions;
 mod spend;
 mod steer;
@@ -86,6 +87,8 @@ pub struct Start<'a> {
     pub offer: Offer,
     pub root: &'a std::path::Path,
     pub quit_now: fn() -> !,
+    /// Notes to show in the transcript before the first frame.
+    pub notes: Vec<String>,
 }
 
 /// Takes the terminal, connects to the server and starts drawing.
@@ -140,6 +143,10 @@ fn attach(start: Start, width: u16, height: u16) -> io::Result<Running> {
         motion,
     } = start.offer;
     let mut app = App::new(usize::from(width), usize::from(height), commands);
+    let now = std::time::Instant::now();
+    for note in start.notes {
+        app.event(Event::Note(note), now);
+    }
     app.motion = motion::Motion::of(motion);
     let files = inbox.clone();
     let arrive = move |list| {

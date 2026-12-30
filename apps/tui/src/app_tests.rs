@@ -7,8 +7,9 @@ use protocol::{Approval, Command, End, Reply, ToClient};
 use super::*;
 use crate::style;
 use crate::test_support::{
-    approve as approve_asked, call, commands, ctrl, done, failed, history, in_session as from, key,
-    lane_started, live_area, modes, queue, ran, render, replies, result, sent, sent_texts, typed,
+    approve as approve_asked, call, commands, ctrl, ctrl_shift, done, failed, history,
+    in_session as from, key, lane_started, live_area, modes, mouse, queue, ran, render, replies,
+    result, select, sent, sent_texts, typed,
 };
 use protocol::Event;
 
@@ -67,6 +68,384 @@ fn a_task_leaves_its_blocks_in_order() {
     ─ Worked for 3.0s · 2 turns · $0.0010 ──────────────────────
     ");
     assert!(app.busy().is_none() && app.shown().running.is_empty());
+}
+
+/// A running task with an answer on the screen; `Term` draws into a vt100 screen.
+fn working_with_answer(now: Instant) -> (App, crate::testing::Term) {
+    let mut app = app();
+    app.event(Event::TaskStarted("check the files".into()), now);
+    app.event(
+        Event::Answer("The quick brown fox jumps over the lazy dog.".into()),
+        now,
+    );
+    let term = crate::testing::Term::new(&app);
+    (app, term)
+}
+
+#[test]
+fn a_selection_is_highlighted_and_ctrl_c_copies_without_stopping_the_task() {
+    let now = Instant::now();
+    let (mut app, mut term) = working_with_answer(now);
+    let shown = term.draw(&mut app, now);
+    assert!(shown.contains("The quick brown fox"), "{shown}");
+    let rows: Vec<&str> = shown.lines().collect();
+    let row = rows
+        .iter()
+        .position(|r| r.contains("The quick brown fox"))
+        .and_then(|r| u16::try_from(r).ok())
+        .unwrap_or(0);
+    let start = rows[usize::from(row)]
+        .find("quick")
+        .and_then(|c| u16::try_from(c).ok())
+        .unwrap_or(0);
+    assert!(
+        app.transcript
+            .iter()
+            .any(|line| line.text == "The quick brown fox jumps over the lazy dog.")
+    );
+    for input in select((start, row), (start + 11, row)) {
+        app.input(input, now);
+    }
+    let shown = term.draw(&mut app, now);
+    assert!(
+        term.inverse(row, start),
+        "the selection starts here: {shown}"
+    );
+    assert!(
+        term.inverse(row, start + 10),
+        "the selection ends here: {shown}"
+    );
+    assert!(
+        !term.inverse(row, start - 1),
+        "nothing outside is highlighted: {shown}"
+    );
+    assert!(
+        !term.inverse(row, start + 11),
+        "nothing outside is highlighted: {shown}"
+    );
+    assert!(app.busy().is_some());
+    match app.input(ctrl('c'), now) {
+        Some(Action::CopySelection { plain, html }) => {
+            assert_eq!(plain, "quick brown");
+            assert!(html.is_none(), "plain text has no markup");
+        }
+        other => panic!("expected a selection copy, got {other:?}"),
+    }
+    assert!(app.busy().is_some(), "Ctrl-C did not stop the task");
+    assert!(commands(&mut app).is_empty(), "no interrupt was sent");
+}
+
+#[test]
+fn ctrl_c_with_a_selection_copies_even_while_a_question_is_open() {
+    let now = Instant::now();
+    let (mut app, mut term) = working_with_answer(now);
+    let shown = term.draw(&mut app, now);
+    let rows: Vec<&str> = shown.lines().collect();
+    let row = rows
+        .iter()
+        .position(|r| r.contains("The quick brown fox"))
+        .and_then(|r| u16::try_from(r).ok())
+        .unwrap_or(0);
+    let start = rows[usize::from(row)]
+        .find("quick")
+        .and_then(|c| u16::try_from(c).ok())
+        .unwrap_or(0);
+    for input in select((start, row), (start + 11, row)) {
+        app.input(input, now);
+    }
+    app.asked(1, "", approve_asked("bash", "run cargo test"), opened(now));
+    assert!(
+        matches!(
+            app.input(ctrl('c'), now),
+            Some(Action::CopySelection { plain, .. }) if plain == "quick brown"
+        ),
+        "a selection owns Ctrl-C even when a question is open"
+    );
+    assert_eq!(replies(&mut app), [], "the approval was not answered");
+    assert!(commands(&mut app).is_empty(), "no interrupt was sent");
+    assert!(app.busy().is_some(), "the task keeps running");
+}
+
+/// Red-first reproduction: dragging over several paragraphs of an answer while idle highlights
+/// only occasional rows and fragments, even though Ctrl-C copies the whole selected text.
+#[test]
+fn a_selection_highlights_every_selected_row_and_word_when_idle() {
+    let now = Instant::now();
+    let mut app = app();
+    let mut paragraphs = vec![];
+    for n in 1..=12 {
+        paragraphs.push(format!("**Paragraph {n}.** This sentence is long enough to wrap onto another row of the transcript."));
+    }
+    let answer = paragraphs.join("\n\n");
+    app.event(Event::Answer(answer), now);
+    let mut term = crate::testing::Term::new(&app);
+    let shown = term.draw(&mut app, now);
+    assert!(shown.contains("Paragraph 8."), "{shown}");
+    let rows: Vec<&str> = shown.lines().collect();
+    let start = rows
+        .iter()
+        .position(|r| r.contains("Paragraph 8."))
+        .and_then(|r| u16::try_from(r).ok())
+        .unwrap_or(0);
+    let end = rows
+        .iter()
+        .rposition(|r| r.contains("Paragraph 12."))
+        .and_then(|r| u16::try_from(r).ok())
+        .unwrap_or(start);
+    for input in select((0, start), (59, end)) {
+        app.input(input, now);
+    }
+    let _shown = term.draw(&mut app, now);
+    let mut unhighlighted = vec![];
+    for row in start..=end {
+        let line = rows[usize::from(row)];
+        let last = line.len().min(59);
+        let missing: Vec<usize> = (0..last)
+            .filter(|&col| !line.chars().nth(col).is_some_and(char::is_whitespace))
+            .filter(|&col| !term.inverse(row, u16::try_from(col).unwrap_or(0)))
+            .collect();
+        if !missing.is_empty() {
+            unhighlighted.push((row, missing.len(), line));
+        }
+    }
+    assert!(
+        unhighlighted.is_empty(),
+        "every selected word must be highlighted; missing on {} rows: {unhighlighted:?}",
+        unhighlighted.len()
+    );
+    assert!(
+        matches!(
+            app.input(ctrl('c'), now),
+            Some(Action::CopySelection { .. })
+        ),
+        "the selection is valid and copies"
+    );
+}
+
+/// Every highlighted word and the copied text come from the same rows while idle.
+#[test]
+fn highlight_and_copy_agree_on_a_full_multi_paragraph_selection_while_idle() {
+    let now = Instant::now();
+    let mut app = app();
+    let paragraphs: Vec<String> = (1..=12)
+        .map(|n| {
+            format!(
+                "Paragraph {n}. This sentence is long enough to wrap onto another row of the transcript."
+            )
+        })
+        .collect();
+    app.event(Event::Answer(paragraphs.join("\n\n")), now);
+    let mut term = crate::testing::Term::new(&app);
+    let shown = term.draw(&mut app, now);
+    let rows: Vec<&str> = shown.lines().collect();
+    let start = rows
+        .iter()
+        .position(|r| r.contains("Paragraph 1."))
+        .and_then(|r| u16::try_from(r).ok())
+        .unwrap_or(0);
+    let end = rows
+        .iter()
+        .rposition(|r| r.contains("Paragraph 12."))
+        .and_then(|r| u16::try_from(r).ok())
+        .unwrap_or(start);
+    assert!(end > start, "{shown}");
+    for input in select((0, start), (59, end)) {
+        app.input(input, now);
+    }
+    let _shown = term.draw(&mut app, now);
+    for row in start..=end {
+        let line = rows[usize::from(row)];
+        let mut col = 0;
+        for c in line.chars() {
+            let width = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+            if !c.is_whitespace() && col < 59 {
+                assert!(
+                    term.inverse(row, u16::try_from(col).unwrap_or(0)),
+                    "row {row} col {col}: {line}"
+                );
+            }
+            col += width;
+        }
+    }
+    let copied = app.input(ctrl('c'), now);
+    assert!(
+        matches!(copied, Some(Action::CopySelection { .. })),
+        "expected a selection copy, got {copied:?}"
+    );
+    if let Some(Action::CopySelection { plain, .. }) = copied {
+        assert!(plain.contains("Paragraph 8."), "{plain}");
+        assert!(plain.contains("Paragraph 12."), "{plain}");
+        assert_eq!(
+            plain.matches("\n\n").count(),
+            4,
+            "every hard break between paragraphs is kept: {plain}"
+        );
+    }
+}
+
+/// A click (or a short drag) selects at the row the person pointed at, not two rows off.
+#[test]
+fn a_mouse_click_anchors_on_the_row_the_person_clicked_while_idle() {
+    let now = Instant::now();
+    let mut app = app();
+    let paragraphs: Vec<String> = (1..=12)
+        .map(|n| {
+            format!(
+                "Paragraph {n}. This sentence is long enough to wrap onto another row of the transcript."
+            )
+        })
+        .collect();
+    app.event(Event::Answer(paragraphs.join("\n\n")), now);
+    let mut term = crate::testing::Term::new(&app);
+    let shown = term.draw(&mut app, now);
+    assert!(shown.contains("Paragraph 8."), "{shown}");
+    let rows: Vec<&str> = shown.lines().collect();
+    let row = rows
+        .iter()
+        .position(|r| r.contains("Paragraph 8."))
+        .and_then(|r| u16::try_from(r).ok())
+        .unwrap_or(0);
+    let start = rows[usize::from(row)]
+        .find("Paragraph 8.")
+        .and_then(|c| u16::try_from(c).ok())
+        .unwrap_or(0);
+    for input in select((start, row), (start + 12, row)) {
+        app.input(input, now);
+    }
+    let _shown = term.draw(&mut app, now);
+    assert!(term.inverse(row, start), "the click anchors here: {shown}");
+    assert!(term.inverse(row, start + 11), "the drag ends here: {shown}");
+    assert!(
+        matches!(
+            app.input(ctrl('c'), now),
+            Some(Action::CopySelection {
+                plain,
+                html: None
+            }) if plain == "Paragraph 8."
+        ),
+        "the clicked row is what gets copied"
+    );
+}
+
+#[test]
+fn scrolling_back_down_replays_the_bottom_of_the_transcript() {
+    let now = Instant::now();
+    let mut app = app();
+    app.event(Event::TaskStarted("read files".into()), now);
+    for n in 1..=30 {
+        app.event(Event::Answer(format!("paragraph {n} of the answer")), now);
+    }
+    let mut term = crate::testing::Term::new(&app);
+    let shown = term.draw(&mut app, now);
+    assert!(!shown.contains("paragraph 1 of"), "{shown}");
+    use crossterm::event::MouseEventKind;
+    for _ in 0..60 {
+        app.input(mouse(MouseEventKind::ScrollUp, 0, 0), now);
+    }
+    let shown = term.draw(&mut app, now);
+    assert!(shown.contains("paragraph 1 of"), "{shown}");
+    assert!(app.scrolled());
+    for _ in 0..60 {
+        app.input(mouse(MouseEventKind::ScrollDown, 0, 0), now);
+    }
+    assert!(!app.scrolled());
+    let shown = term.draw(&mut app, now);
+    assert!(
+        shown.contains("paragraph 30 of"),
+        "the bottom is back: {shown}"
+    );
+    assert!(
+        !shown.contains("paragraph 1 of"),
+        "the scrolled-up window is gone: {shown}"
+    );
+}
+
+#[test]
+fn copy_keys_and_esc_with_a_selection() {
+    let now = Instant::now();
+    let (mut app, mut term) = working_with_answer(now);
+    let shown = term.draw(&mut app, now);
+    let rows: Vec<&str> = shown.lines().collect();
+    let row = rows
+        .iter()
+        .position(|r| r.contains("The quick brown fox"))
+        .and_then(|r| u16::try_from(r).ok())
+        .unwrap_or(0);
+    let start = rows[usize::from(row)]
+        .find("quick")
+        .and_then(|c| u16::try_from(c).ok())
+        .unwrap_or(0);
+    for input in select((start, row), (start + 11, row)) {
+        app.input(input, now);
+    }
+    assert!(matches!(
+        app.input(ctrl_shift('c'), now),
+        Some(Action::CopySelection { .. })
+    ));
+    assert!(app.busy().is_some());
+    assert!(matches!(
+        app.input(ctrl('y'), now),
+        Some(Action::CopySelection { .. })
+    ));
+    assert!(app.busy().is_some());
+    // Esc clears the selection first; only a second Esc stops the task.
+    assert_eq!(app.input(key(KeyCode::Esc), now), None);
+    assert_eq!(
+        app.input(key(KeyCode::Esc), now),
+        Some(Action::Stop(String::new()))
+    );
+    // Any other key clears the selection without stopping: Ctrl-C now stops as before.
+    for input in select((start, row), (start + 11, row)) {
+        app.input(input, now);
+    }
+    app.input(key(KeyCode::Char('a')), now);
+    assert_eq!(app.input(ctrl('c'), now), Some(Action::Stop(String::new())));
+}
+
+#[test]
+fn scroll_up_and_highlight_a_range_above_the_live_area() {
+    let now = Instant::now();
+    let mut app = app();
+    app.event(Event::TaskStarted("read files".into()), now);
+    let answers: Vec<String> = (1..=24)
+        .map(|n| format!("paragraph {n} of the answer"))
+        .collect();
+    for answer in answers {
+        app.event(Event::Answer(answer), now);
+    }
+    let mut term = crate::testing::Term::new(&app);
+    let shown = term.draw(&mut app, now);
+    assert!(app.transcript.len() > app.height);
+    assert!(!shown.contains("paragraph 1 of"), "{shown}");
+    use crossterm::event::MouseEventKind;
+    for _ in 0..60 {
+        app.input(mouse(MouseEventKind::ScrollUp, 0, 0), now);
+    }
+    let shown = term.draw(&mut app, now);
+    assert!(shown.contains("paragraph 1 of"), "{shown}");
+    assert_eq!(app.scroll, 0);
+    let rows: Vec<&str> = shown.lines().collect();
+    let row = rows
+        .iter()
+        .position(|r| r.contains("paragraph 1 of"))
+        .and_then(|r| u16::try_from(r).ok())
+        .unwrap_or(0);
+    let start = rows[usize::from(row)]
+        .find("paragraph")
+        .and_then(|c| u16::try_from(c).ok())
+        .unwrap_or(0);
+    for input in select((start, row), (start + 9, row)) {
+        app.input(input, now);
+    }
+    term.draw(&mut app, now);
+    assert!(term.inverse(row, start), "{shown}");
+    assert_eq!(
+        app.input(ctrl('c'), now),
+        Some(Action::CopySelection {
+            plain: "paragraph".into(),
+            html: None
+        })
+    );
 }
 
 #[test]

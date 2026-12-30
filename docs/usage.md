@@ -87,7 +87,12 @@ interface cannot start) it is a usage error pointing to `rig exec`, which prints
 
 ### The screen
 
-- What finished goes into the terminal's own scrollback, so scrolling, selecting and copying are the terminal's. When the window's width changes, on Ctrl-O and when another session is shown, rig clears the terminal, its scrollback too (what was there before rig with it), and prints the session again from the top. Only the bottom is redrawn: the call running, `Working (12s · esc stop)`, the messages you queued meanwhile, and the prompt `❯`.
+- The transcript is drawn in the alternate screen, so rig owns scrolling, selecting and copying. When the window's width changes, on Ctrl-O and when another session is shown, rig clears the terminal, its scrollback too (what was there before rig with it), and prints the session again from the top. Only the bottom is redrawn: the call running, `Working (12s · esc stop)`, the messages you queued meanwhile, and the prompt `❯`.
+
+### Selecting and copying
+
+- Drag the mouse over the transcript to select text as you would in a document; double-click selects a word, triple-click a line, and Shift+click extends. The selection stays highlighted after you release the button. Scroll back with the wheel. Any other key or a new click clears it.
+- Ctrl-C copies the selection (Ctrl-Shift-C and Ctrl-Y do too) without stopping a running task or clearing what you typed. The copy holds the clean text: soft wraps are joined, hard line breaks, indentation and tabs stay, and bullets, quote bars and wrap spaces are left out. Where the clipboard takes rich text, the formatting (headings, emphasis, links, lists and code) goes with it, so pasting into a document keeps the format. Rig uses the system clipboard first and OSC 52 over SSH; under tmux, enable OSC 52 passthrough for the fallback.
 - Under the prompt, a list shows the session, the agents it started (as a branch) and its jobs; with no agents and no jobs it is gone. Each row ends its time and tokens, or how a job runs or ended, at the right edge, as the footer ends its spend; the footer's left end says how full the model's context window is. The other sessions take one line, `← 2 other sessions (1 working, 1 waiting for you)`.
 - ↓ from an empty prompt gives the list the keys: ↑↓ choose, Enter or → shows an agent's transcript, what a command in the background prints (as it prints) or what a monitor's last check printed, `x` stops an agent or a job, Esc or ← go back. A command or a monitor that ended stays listed with how (`✓`, or red `✗` when it failed or was stopped) until `x` removes it. One you stop opens no task: the model reads it with your next.
 - Each session gets a short title from its first task, made in the background by the same model at its lowest reasoning level (the task never waits for it), shown in the list and saved with the session.
@@ -110,7 +115,7 @@ interface cannot start) it is a usage error pointing to `rig exec`, which prints
 
 ### Stepping back: Esc and Ctrl-C
 
-Esc and Ctrl-C each undo the innermost thing open, one step at a time; Ctrl-C also stops work. In order: a line typed in a question goes back to its options; a search's query is cleared (Ctrl-U clears it too); a list closes; an approval or a question closes (Esc answers no, Ctrl-C answers no and stops the task that asked); a step of `/login` goes back to the one before; in an agent's view Ctrl-C stops that agent alone, then goes back to the main view; a task running stops (while it stops, a second Ctrl-C quits at once, as the footer says); a draft is cleared (↑ brings it back); and on an empty prompt the first Ctrl-C says `ctrl-c again to quit`, the second quits (asked first while work runs). Ctrl-D on an empty prompt quits too, asked first the same way. [Stopping and quitting](modes.md#stopping-and-quitting) says what a stop does and what quitting asks.
+Esc and Ctrl-C each undo the innermost thing open, one step at a time; Ctrl-C also stops work when nothing is selected. In order: selection (Esc clears it, Ctrl-C copies it and leaves the task running); a line typed in a question goes back to its options; a search's query is cleared (Ctrl-U clears it too); a list closes; an approval or a question closes (Esc answers no, Ctrl-C answers no and stops the task that asked); a step of `/login` goes back to the one before; in an agent's view Ctrl-C stops that agent alone, then goes back to the main view; a task running stops (while it stops, a second Ctrl-C quits at once, as the footer says); a draft is cleared (↑ brings it back); and on an empty prompt the first Ctrl-C says `ctrl-c again to quit`, the second quits (asked first while work runs). Ctrl-D on an empty prompt quits too, asked first the same way. [Stopping and quitting](modes.md#stopping-and-quitting) says what a stop does and what quitting asks.
 
 Each list's last line names only the keys that do something there, each with what it does: `tab provider · ←→ reasoning · enter select · esc cancel`.
 
@@ -137,7 +142,7 @@ Typing `/` lists them. Tab completes the highlighted command (`/mode ` with a sp
 | `/rewind` (also `/undo` or `/checkpoint`, or Esc Esc on an empty prompt) | Goes back in the conversation to before one of its tasks (one picker, "Rewind the conversation to before"): the task's words come back in the prompt and the session's agents are let go. The files stay as they are: nothing records what a command changed. |
 | `/diff` | The changes since the last commit, new files too. |
 | `/init` | Writes an `AGENTS.md` for the project. |
-| `/copy` | Copies the last answer that says something. |
+| `/copy` | Copies the last answer that says something, with the same clean line breaks and rich formatting as a selection. |
 | `/usage` (also `/cost`) | What the session spent. The footer's left end says how full the model's context window is as a whole percent over its compact window size (`2%/1M`, `14%/983k`): the last request's `input_tokens + output_tokens` over the model's `limit.input`, not rig's 150k trim ceiling, updated after every model turn. Its right end says what the session spent all along (`24.1k in · 87% cached · 1.2k out · $0.042`), a resumed session's earlier tasks included. |
 | `/help` (also `/?`), `/exit` (also `/quit`, or Ctrl-D) | Help; leave. |
 

@@ -201,3 +201,58 @@ fn the_footer_fill_updates_live_between_two_replies_in_one_task() {
     term.wait_for("Worked for", LONG);
     let _ = std::fs::remove_file(&go);
 }
+
+#[test]
+fn selecting_and_copying_does_not_stop_a_running_task() {
+    let gate = std::env::temp_dir().join(format!("rig-copy-{}", std::process::id()));
+    let _ = std::fs::remove_file(&gate);
+    let model = Model::start(vec![Reply::Held(
+        "Hash maps hash each key.\n\nThe hash picks ".into(),
+        gate.clone(),
+        "a bucket.\n\nThe end of the answer.".into(),
+    )]);
+    let mut term = Term::start(&model, &[]);
+    term.type_text("explain hash maps").press(key::ENTER);
+    let screen = term.wait_for("The hash picks", LONG);
+    let row = screen
+        .lines()
+        .position(|line| line.contains("Hash maps hash each key."))
+        .unwrap()
+        + 1;
+    term.type_text("keep this draft");
+    let mouse = format!("\x1b[<0;1;{row}M\x1b[<32;24;{row}M\x1b[<0;24;{row}m");
+    term.press(&mouse);
+    assert!(term.has_inverse(), "the selected text is highlighted");
+    term.press(key::CTRL_C);
+    let screen = term.wait_for("Copied the selection", LONG);
+    assert!(
+        term.has_inverse(),
+        "copying keeps the selection highlighted"
+    );
+    term.press(key::ESC);
+    assert!(!term.has_inverse(), "Esc clears the selection");
+    assert!(screen.contains("Working"), "{screen}");
+    assert!(screen.contains("keep this draft"), "{screen}");
+    assert!(!screen.contains("The end of the answer."), "{screen}");
+    std::fs::write(&gate, "").unwrap();
+    let screen = term.wait_for("The end of the answer.", LONG);
+    assert!(screen.contains("Worked for"), "{screen}");
+    let _ = std::fs::remove_file(&gate);
+}
+
+#[test]
+fn selecting_on_a_quiet_screen_highlights_immediately() {
+    let model = Model::start(vec![Reply::done("Hash maps hash each key.")]);
+    let mut term = Term::start(&model, &[]);
+    term.type_text("explain hash maps").press(key::ENTER);
+    let screen = term.wait_for("Hash maps hash each key.", LONG);
+    let row = screen
+        .lines()
+        .position(|line| line.contains("Hash maps hash each key."))
+        .unwrap()
+        + 1;
+    term.press(&format!(
+        "\x1b[<0;1;{row}M\x1b[<32;24;{row}M\x1b[<0;24;{row}m"
+    ));
+    assert!(term.has_inverse(), "the selected text is highlighted");
+}

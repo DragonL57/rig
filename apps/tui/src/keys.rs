@@ -15,7 +15,30 @@ use super::list::stepped;
 use super::time::in_quit_window;
 
 impl App {
+    /// A selection owns the copy keys and Esc: copying and clearing never stop the task. Returns
+    /// `None` when the key belongs to the usual handling after clearing the selection.
+    fn selection_key(&mut self, key: &KeyEvent) -> SelectionKey {
+        if !self.selection.active() {
+            return SelectionKey::Pass;
+        }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let copy = ctrl && matches!(key.code, KeyCode::Char('c' | 'y'));
+        if copy {
+            return SelectionKey::Copy(self.selection_copy());
+        }
+        self.selection.clear();
+        if key.code == KeyCode::Esc {
+            return SelectionKey::Esc;
+        }
+        SelectionKey::Pass
+    }
+
     pub(super) fn key(&mut self, key: KeyEvent, now: Instant) -> Option<Action> {
+        match self.selection_key(&key) {
+            SelectionKey::Copy(action) => return action,
+            SelectionKey::Esc => return None,
+            SelectionKey::Pass => {}
+        }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if !self.questions.is_empty() {
             return self.question_key(key, now);
@@ -32,9 +55,7 @@ impl App {
         if self.in_worked() {
             return self.worked_key(key);
         }
-        if !(ctrl && key.code == KeyCode::Char('c')) {
-            self.quitting = None;
-        }
+        self.clear_quit(ctrl, &key);
         #[expect(
             clippy::wildcard_enum_match_arm,
             reason = "crossterm's keys, a foreign enum: the others go on to `other_key`"
@@ -130,6 +151,9 @@ impl App {
     /// Ctrl-C, one step back: in an agent's view that agent stops (then the view closes), else
     /// a task running stops, a draft goes, and a second one quits.
     fn ctrl_c(&mut self, now: Instant) -> Option<Action> {
+        if let Some(copy) = self.selection_copy() {
+            return Some(copy);
+        }
         let shown = self.shown();
         if shown.parent.is_some() {
             if shown.busy.is_some() {
@@ -293,6 +317,13 @@ impl App {
         }
         self.offered = 0;
     }
+}
+
+/// How a key with an active selection was taken.
+enum SelectionKey {
+    Copy(Option<Action>),
+    Esc,
+    Pass,
 }
 
 /// The commands that take a mode's name after them.

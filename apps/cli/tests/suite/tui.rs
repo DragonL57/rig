@@ -13,6 +13,7 @@ mod keys;
 mod picker;
 mod quit;
 mod rewind;
+mod scroll;
 mod sessions;
 mod steering;
 mod stop;

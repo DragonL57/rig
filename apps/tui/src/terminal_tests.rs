@@ -4,6 +4,43 @@ use std::thread;
 
 use super::*;
 
+/// Mouse reporting reaches the interface so it can own text selection.
+#[test]
+fn mouse_events_reach_the_interface() {
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    let mouse = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: 3,
+        row: 4,
+        modifiers: KeyModifiers::NONE,
+    };
+    assert!(matches!(input(Terminal::Mouse(mouse)), Some(Input::Mouse(got)) if got == mouse));
+}
+
+/// Only pressed keys, mouse events, pastes and sizes reach the interface; key releases and focus
+/// changes do not.
+#[test]
+fn the_reader_forwards_events_without_releases_or_focus_changes() {
+    use crossterm::event::{Event as Terminal, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let key = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+    assert!(matches!(input(Terminal::Key(key)), Some(Input::Key(got)) if got == key));
+    let release = KeyEvent {
+        kind: KeyEventKind::Release,
+        ..key
+    };
+    assert!(input(Terminal::Key(release)).is_none());
+    assert!(matches!(
+        input(Terminal::Paste("hi".into())),
+        Some(Input::Paste(text)) if text == "hi"
+    ));
+    assert!(matches!(
+        input(Terminal::Resize(80, 24)),
+        Some(Input::Resize(80, 24))
+    ));
+    assert!(input(Terminal::FocusGained).is_none());
+    assert!(input(Terminal::FocusLost).is_none());
+}
+
 /// The reader reads until the editor asks for the keys; it gives way between two reads (woken out
 /// of the one it is in), reads nothing while the editor has them, and reads again once given back.
 #[test]

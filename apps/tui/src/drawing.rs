@@ -40,6 +40,8 @@ pub(super) fn draw(mut app: App, inbox: &Receiver<Input>, seat: &Seat) -> Vec<Li
     let mut screen = Screen::new(terminal::out(), style::colour_on(&io::stdout()));
     let mut over = false;
     let mut shown = None;
+    let mut painted_sel: Vec<(usize, usize, usize)> = vec![];
+    let mut painted_scroll = None;
     while !over {
         let wait = if app.moving() { FRAME } else { IDLE };
         let first = match inbox.recv_timeout(wait) {
@@ -69,17 +71,49 @@ pub(super) fn draw(mut app: App, inbox: &Receiver<Input>, seat: &Seat) -> Vec<Li
         flush(&mut app, &seat.client);
         if app.take_replay() {
             let _ = screen.reset();
+            shown = None;
+            painted_sel.clear();
+            painted_scroll = None;
         }
         let history = app.take_history();
         let drawn = match over {
             true => (vec![], None),
             false => live::render(&app, now),
         };
-        // An idle tick or a key that changed nothing draws nothing.
-        if history.blocks.is_empty() && shown.as_ref() == Some(&drawn) {
+        let content = app.content_rows();
+        let sel = super::screen::Selection {
+            content,
+            spans: app.highlight(content),
+        };
+        // An idle tick or a key that changed nothing draws nothing, unless the viewport or the
+        // selection changed: scrolling must repaint even while the live area is still.
+        if history.blocks.is_empty()
+            && shown.as_ref() == Some(&drawn)
+            && sel.spans == painted_sel
+            && painted_scroll == Some(app.scroll)
+        {
             continue;
         }
-        let _ = screen.frame(history, &drawn.0, drawn.1, app.height, app.width);
+        painted_sel.clone_from(&sel.spans);
+        painted_scroll = Some(app.scroll);
+        if app.scrolled() {
+            let _ = screen.show_view(
+                super::screen::Viewport {
+                    from: app.scroll,
+                    lines: &app.rendered,
+                },
+                &drawn.0,
+                drawn.1,
+                app.height,
+                app.width,
+                &sel,
+            );
+        } else {
+            let _ = screen.frame_selected(history, &drawn.0, drawn.1, app.height, app.width, &sel);
+            let (rows, hard) = screen.printed();
+            app.set_printed(rows, hard);
+        }
+        app.set_view(screen.row_map());
         shown = Some(drawn);
     }
     let _ = screen.clear();
@@ -110,6 +144,8 @@ fn act(
         Some(Action::Suspend) => {
             let _ = screen.clear();
             terminal::suspend();
+            // The terminal may have been cleared or resized while away: draw the whole transcript.
+            app.redraw();
             // The window may have been resized meanwhile, and the live area is drawn again.
             if let Ok((width, height)) = crossterm::terminal::size() {
                 app.input(Input::Resize(width, height), Instant::now());
@@ -127,6 +163,12 @@ fn act(
         },
         Some(Action::Copy(text)) => {
             app.event(Event::Note(super::clipboard::copy(&text)), Instant::now());
+        }
+        Some(Action::CopySelection { plain, html }) => {
+            app.event(
+                Event::Note(super::clipboard::copy_selection(&plain, html.as_deref())),
+                Instant::now(),
+            );
         }
         // Every lane is stopped, its prompt given nothing; the server waits for them.
         Some(Action::QuitNow) => {

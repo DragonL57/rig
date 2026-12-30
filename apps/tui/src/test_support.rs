@@ -5,14 +5,44 @@
 
 use std::time::Instant;
 
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
 use protocol::{Asked, Command, End, Event, Input as Sent, Label, Outcome};
 
 use super::app::App;
-use super::event::Out;
+use super::event::{Input, Out};
 use super::live;
 // What the binary's tests drive the interface with too (`crate::testing`), here for this crate's.
 use super::testing::plain;
 pub(crate) use super::testing::{Term, ctrl, history, key, press, rows, typed};
+
+/// Ctrl, Shift and a letter.
+pub(crate) fn ctrl_shift(c: char) -> Input {
+    Input::Key(KeyEvent::new(
+        KeyCode::Char(c),
+        KeyModifiers::CONTROL.union(KeyModifiers::SHIFT),
+    ))
+}
+
+/// A mouse event at `(col, row)`.
+pub(crate) fn mouse(kind: crossterm::event::MouseEventKind, col: u16, row: u16) -> Input {
+    Input::Mouse(crossterm::event::MouseEvent {
+        kind,
+        column: col,
+        row,
+        modifiers: KeyModifiers::NONE,
+    })
+}
+
+/// Press, drag and release the left button from `from` to `to`.
+pub(crate) fn select(from: (u16, u16), to: (u16, u16)) -> [Input; 3] {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    [
+        mouse(MouseEventKind::Down(MouseButton::Left), from.0, from.1),
+        mouse(MouseEventKind::Drag(MouseButton::Left), to.0, to.1),
+        mouse(MouseEventKind::Up(MouseButton::Left), to.0, to.1),
+    ]
+}
 
 /// How a call reads, as the server labels it: the verb while it runs, once done, and its subject.
 pub(crate) fn label(doing: &str, done: &str, subject: &str) -> Label {

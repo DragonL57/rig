@@ -15,7 +15,7 @@ use super::event::{Input, Out};
 use super::mention::Files;
 use super::questions;
 use super::queue::Asked;
-use super::screen::{Block, History};
+use super::screen::{Block, History, RowMap};
 use super::views::{LaneState, Views};
 use crate::printable::printable;
 
@@ -32,6 +32,8 @@ pub(crate) enum Action {
     Clipboard,
     /// Put a session's text in the clipboard (`/copy`).
     Copy(String),
+    /// Put the person's selection in the clipboard, with rich text where it has markup.
+    CopySelection { plain: String, html: Option<String> },
     /// Write the composer's text in `$EDITOR`.
     Editor,
     /// Give the terminal back and stop the process (Ctrl+Z), until the shell continues it.
@@ -117,6 +119,18 @@ pub(crate) struct App {
     pub(super) motion: super::motion::Motion,
     /// Whether the model's thoughts show folded or open (Ctrl+O).
     pub(super) thoughts: super::thought::Open,
+    /// What the person selected in the transcript, kept after release until the next key.
+    pub(super) selection: super::selection::Selection,
+    /// The logical line at the top of the transcript viewport.
+    pub(super) scroll: usize,
+    /// Whether the viewport follows the end of the transcript as it grows.
+    pub(super) following: bool,
+    /// The transcript's logical lines at `width`, for selection and navigation.
+    pub(super) transcript: Vec<super::selection::Line>,
+    /// The same rows as ratatui lines, for redrawing a scrolled viewport.
+    pub(super) rendered: Vec<ratatui::text::Line<'static>>,
+    /// The visible rows and transcript offset `Screen` drew last.
+    pub(super) view: RowMap,
 }
 
 impl App {
@@ -148,6 +162,12 @@ impl App {
             outbox: vec![],
             motion: super::motion::Motion::default(),
             thoughts: super::thought::Open::default(),
+            selection: super::selection::Selection::default(),
+            scroll: 0,
+            following: true,
+            transcript: vec![],
+            rendered: vec![],
+            view: RowMap::default(),
         }
     }
 
@@ -197,6 +217,16 @@ impl App {
         match input {
             Input::Frame(frame) => self.frame(frame, now),
             Input::Key(key) => self.key(key, now),
+            Input::Mouse(mouse) => {
+                let was_scrolled = self.scrolled();
+                self.mouse(mouse);
+                if was_scrolled && !self.scrolled() {
+                    // The terminal's scrollback holds the scrolled-up window. Drawing a new
+                    // frame over it would leave those rows on screen, so print it all again.
+                    self.redraw();
+                }
+                None
+            }
             Input::Paste(text) => self.paste(&text),
             Input::Resize(width, height) => {
                 let was = self.width;
@@ -355,6 +385,8 @@ impl App {
         self.close_questions();
     }
 }
+
+mod selection;
 
 #[cfg(test)]
 #[path = "app_tests.rs"]

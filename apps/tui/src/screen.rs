@@ -1,138 +1,79 @@
-//! The terminal as the session draws it. Finished blocks are printed once, above a live area,
-//! and scroll up into the terminal's own scrollback, so scrolling, selecting and copying them is
-//! the terminal's and they survive the session. The live area (what runs now, the composer, a
-//! question) is the only part redrawn: a frame with something finished erases it, prints that, and
-//! draws it again; any other writes only the rows that changed. Each is one synchronized update,
-//! so the terminal never shows the half-drawn state. Every row is at most the width, so the rows
-//! drawn are the rows counted.
+//! The terminal as the session draws it. Finished blocks are printed once, above a live area, in
+//! the alternate screen; scrolling, selecting and copying the transcript are the interface's own
+//! ([`super::selection`]). The live area (what runs now, the composer, a question) is the only
+//! part redrawn: a frame with something finished erases it, prints that, and draws it again; any
+//! other writes only the rows that changed. Each is one synchronized update, so the terminal never
+//! shows the half-drawn state. Every row is at most the width, so the rows drawn are the rows
+//! counted.
 
 use std::fmt::Write as _;
 use std::io::{self, Write};
-use std::sync::Arc;
 
 use ratatui::text::Line;
 
 use super::style::put;
-use super::wrap::fit;
+use super::wrap::{self, fit};
+
+mod block;
+mod highlight;
+mod history;
+mod view;
+
+pub(crate) use self::block::{Block, History};
+
+/// Display gutters the screen adds under a bullet or a continuation.
+const GUTTERS: [&str; 3] = ["  ↳ ", "  └ ", "  │ "];
+
+/// The visible base terminal rows in screen order, and the transcript index of the first.
+/// `content` is the number of rows above chrome that selection may cover.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RowMap {
+    pub lines: Vec<Line<'static>>,
+    pub top: usize,
+    pub content: usize,
+}
+
+/// Where the visible rows sit in the transcript and where the live area starts.
+#[derive(Clone, Copy)]
+struct Frame {
+    top: usize,
+    content: usize,
+    cursor_base: usize,
+    height: usize,
+}
+
+/// Display columns of gutter at the start of `line`, or zero.
+pub(crate) fn gutter_of(line: &Line<'static>) -> usize {
+    let plain: String = line
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    GUTTERS
+        .into_iter()
+        .find(|prefix| plain.starts_with(prefix))
+        .map_or(0, wrap::width)
+}
 
 pub(crate) struct Screen<W: Write> {
     out: W,
     colour: bool,
     /// The live row the cursor was left on.
     cursor: usize,
+    /// Where the cursor was shown last among the live rows.
+    shown: Option<Cursor>,
+    /// The composed ANSI strings of every visible row drawn last, selection included.
+    painted: Vec<String>,
+    /// The visible base rows and their transcript offset drawn last.
+    view: RowMap,
+    /// The history rows printed above the live area so far.
+    printed: Vec<Line<'static>>,
+    /// Whether each printed row ended a hard line (the last of a `fit` split).
+    printed_hard: Vec<bool>,
     /// The chain of the block printed last, which a call in a later frame can continue. Its
     /// trailing gap stays live.
     group: Option<String>,
     gap: bool,
-    /// The live rows as they were drawn last, and where the cursor was shown: a frame with as
-    /// many rows writes only those that differ.
-    drawn: Vec<String>,
-    shown: Option<Cursor>,
-}
-
-/// What finished since the last frame, to be printed once.
-#[derive(Default)]
-pub(crate) struct History {
-    pub blocks: Vec<Block>,
-    /// A question is open: the chain printed last ends there, so the next call starts its own.
-    pub asking: bool,
-}
-
-/// How a block is drawn at a width: kept, so that a new width draws it again.
-pub(crate) type Draw = Arc<dyn Fn(usize) -> Vec<Line<'static>> + Send + Sync>;
-
-/// A finished block: its rows, and the chain it is part of, said where it is made.
-#[derive(Clone)]
-pub(crate) struct Block {
-    /// Its rows at the width it was drawn at; none in a transcript's block that `draw` draws again
-    /// ([`Block::kept`]).
-    pub lines: Vec<Line<'static>>,
-    /// The verb of a call that succeeded: a block of the same verb printed right after it joins
-    /// it, under one bullet.
-    pub chain: Option<String>,
-    /// How its rows are drawn at another width; `None` for rows that read the same at any.
-    pub draw: Option<Draw>,
-    /// Its rows are the first of a block that goes on in the next one printed (a long answer's
-    /// block printed as its parts become final): no blank row between the two.
-    pub goes_on: bool,
-}
-
-impl Block {
-    /// The block `draw` makes, drawn at `width`.
-    pub(crate) fn drawn(
-        width: usize,
-        draw: impl Fn(usize) -> Vec<Line<'static>> + Send + Sync + 'static,
-    ) -> Self {
-        Self {
-            lines: draw(width),
-            chain: None,
-            draw: Some(Arc::new(draw)),
-            goes_on: false,
-        }
-    }
-
-    /// The block `draw` makes of `text`, drawn at `width`.
-    pub(crate) fn text(
-        width: usize,
-        text: String,
-        draw: fn(&str, usize) -> Vec<Line<'static>>,
-    ) -> Self {
-        Self::drawn(width, move |width| draw(&text, width))
-    }
-
-    /// The block as `width` draws it, where it knows how; else as it is.
-    #[must_use]
-    pub(crate) fn at(&self, width: usize) -> Self {
-        let lines = self
-            .draw
-            .as_ref()
-            .map_or_else(|| self.lines.clone(), |draw| draw(width));
-        Self {
-            lines,
-            chain: self.chain.clone(),
-            draw: self.draw.clone(),
-            goes_on: self.goes_on,
-        }
-    }
-
-    /// The block as a transcript keeps it: without its rows where it knows how to draw them, as a
-    /// transcript is always drawn again ([`Block::at`]) and a long session would hold them twice.
-    #[must_use]
-    pub(crate) fn kept(&self) -> Self {
-        let lines = match self.draw {
-            Some(_) => vec![],
-            None => self.lines.clone(),
-        };
-        Self {
-            lines,
-            chain: self.chain.clone(),
-            draw: self.draw.clone(),
-            goes_on: self.goes_on,
-        }
-    }
-
-    /// The block, part of the chain of the verb `chain`.
-    #[must_use]
-    pub(crate) fn chained(self, chain: Option<String>) -> Self {
-        Self { chain, ..self }
-    }
-
-    /// The block, the first rows of one that goes on in the next printed when `goes_on`.
-    #[must_use]
-    pub(crate) fn going_on(self, goes_on: bool) -> Self {
-        Self { goes_on, ..self }
-    }
-}
-
-impl From<Vec<Line<'static>>> for Block {
-    fn from(lines: Vec<Line<'static>>) -> Self {
-        Self {
-            lines,
-            chain: None,
-            draw: None,
-            goes_on: false,
-        }
-    }
 }
 
 /// Where the composer's cursor goes: a row of the live area and a column.
@@ -140,6 +81,19 @@ impl From<Vec<Line<'static>>> for Block {
 pub(crate) struct Cursor {
     pub row: usize,
     pub column: usize,
+}
+
+/// The selection's spans over the first `content` content rows of a frame.
+pub(crate) struct Selection {
+    pub content: usize,
+    pub spans: Vec<(usize, usize, usize)>,
+}
+
+/// A transcript window to show from logical line `from`.
+#[derive(Clone, Copy)]
+pub(crate) struct Viewport<'a> {
+    pub from: usize,
+    pub lines: &'a [Line<'static>],
 }
 
 impl<W: Write> Screen<W> {
@@ -150,8 +104,11 @@ impl<W: Write> Screen<W> {
             cursor: 0,
             group: None,
             gap: false,
-            drawn: vec![],
+            painted: vec![],
+            view: RowMap::default(),
             shown: None,
+            printed: vec![],
+            printed_hard: vec![],
         }
     }
 
@@ -165,12 +122,30 @@ impl<W: Write> Screen<W> {
         height: usize,
         width: usize,
     ) -> io::Result<()> {
+        self.frame_selected(
+            history,
+            live,
+            cursor,
+            height,
+            width,
+            &Selection {
+                content: 0,
+                spans: vec![],
+            },
+        )
+    }
+
+    /// `frame`, with reverse-video `selected` spans over the first `content_rows` content rows.
+    pub(crate) fn frame_selected(
+        &mut self,
+        history: History,
+        live: &[Line<'static>],
+        cursor: Option<Cursor>,
+        height: usize,
+        width: usize,
+        sel: &Selection,
+    ) -> io::Result<()> {
         let History { blocks, asking } = history;
-        let lines = self.grouped(blocks);
-        let history: Vec<Line> = lines
-            .into_iter()
-            .flat_map(|line| fit(line, width))
-            .collect();
         let mut cursor = cursor;
         // The chain's gap stays live: a blank row above the live area, the cursor under it.
         let lead = usize::from(self.gap);
@@ -181,26 +156,8 @@ impl<W: Write> Screen<W> {
         if asking {
             self.group = None;
         }
-        // A row split in two moves the rows under it, the cursor's among them: only a row above
-        // the cursor's own, as it was given, moves it.
-        let given = cursor.map(|c| c.row);
-        let mut split = vec![Line::default(); lead];
-        for (at, line) in live.iter().enumerate() {
-            let rows = fit(line.clone(), width);
-            if let Some(c) = cursor.as_mut().filter(|_| given > Some(at + lead)) {
-                c.row += rows.len() - 1;
-            }
-            split.extend(rows);
-        }
-        let room = height.saturating_sub(1).max(1);
-        let skipped = split.len().saturating_sub(room);
-        let rows: Vec<String> = (split[skipped..].iter())
-            .map(|line| {
-                let mut row = String::new();
-                put(&mut row, line, self.colour);
-                row
-            })
-            .collect();
+        let (split, cursor) = history::split(live, cursor, lead, width);
+        let (rows, skipped) = history::render(&split, height, self.colour);
         let last = rows.len().saturating_sub(1);
         let cursor = cursor
             .filter(|c| c.row >= skipped && c.row - skipped <= last)
@@ -209,77 +166,124 @@ impl<W: Write> Screen<W> {
                 column: c.column,
             });
         let mut out = String::from("\x1b[?2026h");
-        // The terminal's cursor is on live row `at`.
-        let mut at = self.cursor;
-        if history.is_empty() && !rows.is_empty() && rows.len() == self.drawn.len() {
-            if rows == self.drawn && cursor == self.shown {
-                return Ok(());
-            }
-            // Nothing to print above and as many rows as before: only those that changed.
-            for (row, text) in rows.iter().enumerate() {
-                if self.drawn[row] != *text {
-                    go(&mut out, at, row);
-                    let _ = write!(out, "\r\x1b[2K{text}");
-                    at = row;
-                }
-            }
-        } else {
+        let full = !blocks.is_empty();
+        if full {
             self.erase_into(&mut out);
-            for line in &history {
-                put(&mut out, line, self.colour);
-                out.push_str("\r\n");
+            for line in history::grouped(self, blocks) {
+                let rows = fit(line, width);
+                let last = rows.len().saturating_sub(1);
+                for (at, row) in rows.into_iter().enumerate() {
+                    put(&mut out, &row, self.colour);
+                    out.push_str("\r\n");
+                    self.printed.push(row);
+                    self.printed_hard.push(at == last);
+                }
             }
             out.push_str(&rows.join("\r\n"));
-            at = last;
         }
-        match cursor {
-            Some(Cursor { row, column }) => {
-                go(&mut out, at, row);
-                out.push('\r');
-                if column > 0 {
-                    let _ = write!(out, "\x1b[{column}C");
-                }
-                out.push_str("\x1b[?25h");
-                at = row;
-            }
-            None => out.push_str("\x1b[?25l"),
+        // The printed rows above the live area are the transcript's scrollback. `head` is the
+        // first of them that fits on screen; `top` is its index in the transcript.
+        let live = &split[skipped..];
+        let head = self
+            .printed
+            .len()
+            .saturating_sub(height.saturating_sub(live.len()));
+        let over = (self.printed.len() - head + live.len()).saturating_sub(height);
+        let top = head + over;
+        let content = (self.printed.len() - head).saturating_sub(over);
+        let mut lines = self.printed[head..].to_vec();
+        lines.extend(live.iter().cloned());
+        lines.drain(..over);
+        let top_changed = self.view.top != top || self.view.content != content;
+        let frame = Frame {
+            top,
+            content,
+            cursor_base: content,
+            height,
+        };
+        let wrote = self.compose(&mut out, lines, frame, sel, cursor, full || top_changed);
+        if !wrote {
+            return Ok(());
         }
-        self.cursor = at;
-        self.drawn = rows;
-        self.shown = cursor;
         out.push_str("\x1b[?2026l");
         self.out.write_all(out.as_bytes())?;
         self.out.flush()
     }
 
-    /// The blocks' rows, a blank row between blocks. A block that continues the chain of the one
-    /// before it takes its place under that bullet. The blank row after a chain is held live until
-    /// the next block arrives, so a chain spans frames without rewriting history.
-    fn grouped(&mut self, blocks: Vec<Block>) -> Vec<Line<'static>> {
-        let mut out = vec![];
-        for Block {
-            mut lines,
-            chain,
-            goes_on,
-            ..
-        } in blocks
-        {
-            let joins = self.gap && chain.is_some() && chain == self.group;
-            if self.gap && !joins {
-                out.push(Line::default());
-            }
-            if joins && let Some(bullet) = lines.first_mut().and_then(|head| head.spans.first_mut())
-            {
-                bullet.content = "  ↳ ".into();
-            }
-            out.extend(lines);
-            self.gap = chain.is_some();
-            self.group = chain;
-            if !self.gap && !goes_on {
-                out.push(Line::default());
-            }
+    /// Compose `lines` with `sel`, diff the composed ANSI rows against the last frame, write
+    /// only those that changed, and put the cursor at `cursor_base + cursor.row` (or the last
+    /// row when hidden). Returns whether anything was written.
+    fn compose(
+        &mut self,
+        out: &mut String,
+        lines: Vec<Line<'static>>,
+        frame: Frame,
+        sel: &Selection,
+        cursor: Option<Cursor>,
+        full: bool,
+    ) -> bool {
+        let Frame {
+            top,
+            content,
+            cursor_base,
+            height,
+        } = frame;
+        let content = content.min(lines.len());
+        let mut composed: Vec<String> = lines
+            .iter()
+            .enumerate()
+            .map(|(row, line)| {
+                let mut text = String::new();
+                if row < content {
+                    let ranges: Vec<(usize, usize)> = (sel.spans.iter())
+                        .filter(|(r, start, end)| *r == row && *end > *start)
+                        .map(|(_, start, end)| (*start, *end))
+                        .collect();
+                    if ranges.is_empty() {
+                        put(&mut text, line, self.colour);
+                    } else {
+                        highlight::paint(&mut text, line, &ranges, self.colour);
+                    }
+                } else {
+                    put(&mut text, line, self.colour);
+                }
+                text
+            })
+            .collect();
+        composed.resize(height.max(1), String::new());
+        let cursor_at =
+            cursor.map_or_else(|| lines.len().saturating_sub(1), |c| cursor_base + c.row);
+        let changed = full || composed != self.painted;
+        if !changed && cursor == self.shown && cursor_at == self.cursor {
+            return false;
         }
-        out
+        if changed {
+            for (row, text) in composed.iter().enumerate() {
+                if full || self.painted.get(row) != Some(text) {
+                    let _ = write!(out, "\x1b[{}H\r\x1b[2K", row + 1);
+                    out.push_str(text);
+                }
+            }
+            self.painted.clone_from(&composed);
+        }
+        let _ = write!(out, "\x1b[{}H\r", cursor_at + 1);
+        if let Some(Cursor { column, .. }) = cursor {
+            if column > 0 {
+                let _ = write!(out, "\x1b[{column}C");
+            }
+            out.push_str("\x1b[?25h");
+        } else {
+            out.push_str("\x1b[?25l");
+        }
+        // `clear` moves up this many rows from the terminal's cursor to reach the live area.
+        self.cursor = cursor_at.saturating_sub(cursor_base);
+        self.shown = cursor;
+        self.view = RowMap {
+            lines,
+            top,
+            content,
+        };
+        true
     }
 
     /// Takes the live area away and leaves the cursor where it started, shown: for leaving the
@@ -292,8 +296,11 @@ impl<W: Write> Screen<W> {
         }
         self.group = None;
         self.gap = false;
-        self.drawn.clear();
+        self.painted.clear();
+        self.view = RowMap::default();
         self.shown = None;
+        self.printed.clear();
+        self.printed_hard.clear();
         out.push_str("\x1b[?25h\x1b[?2026l");
         self.cursor = 0;
         self.out.write_all(out.as_bytes())?;
@@ -306,11 +313,24 @@ impl<W: Write> Screen<W> {
         self.cursor = 0;
         self.group = None;
         self.gap = false;
-        self.drawn.clear();
+        self.painted.clear();
+        self.view = RowMap::default();
         self.shown = None;
+        self.printed.clear();
+        self.printed_hard.clear();
         self.out
             .write_all(b"\x1b[?2026h\x1b[H\x1b[2J\x1b[3J\x1b[?2026l")?;
         self.out.flush()
+    }
+
+    /// The rows printed above the live area so far, and whether each ended a hard line.
+    pub(crate) fn printed(&self) -> (&[Line<'static>], &[bool]) {
+        (&self.printed, &self.printed_hard)
+    }
+
+    /// The visible base rows and their transcript offset from the frame drawn last.
+    pub(crate) fn row_map(&self) -> &RowMap {
+        &self.view
     }
 
     fn erase_into(&self, out: &mut String) {
@@ -328,15 +348,6 @@ impl<W: Write> Screen<W> {
     #[cfg(test)]
     pub(crate) fn output_mut(&mut self) -> &mut W {
         &mut self.out
-    }
-}
-
-/// Moves the terminal's cursor from live row `from` to row `to`.
-fn go(out: &mut String, from: usize, to: usize) {
-    if to < from {
-        let _ = write!(out, "\x1b[{}A", from - to);
-    } else if to > from {
-        let _ = write!(out, "\x1b[{}B", to - from);
     }
 }
 

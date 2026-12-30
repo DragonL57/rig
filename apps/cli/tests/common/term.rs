@@ -238,6 +238,15 @@ impl Term {
         self.screen.lock().unwrap().screen().contents()
     }
 
+    /// Whether the screen shows any reverse-video cells (a text selection).
+    pub(crate) fn has_inverse(&self) -> bool {
+        let parser = self.screen.lock().unwrap();
+        let screen = parser.screen();
+        (0..screen.size().0.get()).any(|row| {
+            (0..screen.size().1.get()).any(|col| screen.cell(row, col).is_some_and(|c| c.inverse()))
+        })
+    }
+
     /// The row the cursor is on: the composer's while the prompt waits, never a row of the
     /// history above it.
     pub(crate) fn cursor_row(&self) -> String {

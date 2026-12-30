@@ -28,6 +28,10 @@ pub trait Front: Send + Sync {
     fn quit(&self);
     /// How each lane's trace is drawn.
     fn drawing(&self) -> Drawing;
+    /// A note before a session starts, shown on the terminal the interface owns or on stderr.
+    fn note(&self, text: &str) {
+        crate::error::note(text);
+    }
 }
 
 /// Why the terminal could not be had for a session, as the person is told it: the session then

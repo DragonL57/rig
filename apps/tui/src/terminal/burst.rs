@@ -21,7 +21,11 @@ pub(super) fn inputs(events: Vec<Event>) -> Vec<Input> {
                 settle(&mut run, &mut inputs);
                 inputs.push(Input::Key(typed(key)));
             }
-            input @ (Input::Paste(_) | Input::Resize(..) | Input::Frame(_) | Input::Files(_)) => {
+            input @ (Input::Mouse(_)
+            | Input::Paste(_)
+            | Input::Resize(..)
+            | Input::Frame(_)
+            | Input::Files(_)) => {
                 settle(&mut run, &mut inputs);
                 inputs.push(input);
             }

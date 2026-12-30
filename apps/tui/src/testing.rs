@@ -165,9 +165,14 @@ impl Person {
                 self.app.leave();
                 None
             }
-            Some(Action::Clipboard | Action::Copy(_) | Action::Editor | Action::Suspend) | None => {
-                None
-            }
+            Some(
+                Action::Clipboard
+                | Action::Copy(_)
+                | Action::CopySelection { .. }
+                | Action::Editor
+                | Action::Suspend,
+            )
+            | None => None,
         };
         self.app.outbox.extend(call.map(Out::Call));
         self.flush();
@@ -188,6 +193,7 @@ impl Person {
                 | Action::Over
                 | Action::Clipboard
                 | Action::Copy(_)
+                | Action::CopySelection { .. }
                 | Action::Editor
                 | Action::Suspend
                 | Action::QuitNow,
@@ -379,7 +385,31 @@ impl Term {
         app.write_frame(now);
         let history = app.take_history();
         let (live, cursor) = live::render(app, now);
-        let drawn = (self.screen).frame(history, &live, cursor, app.height, app.width);
+        let content = app.content_rows();
+        let sel = super::screen::Selection {
+            content,
+            spans: app.highlight(content),
+        };
+        let drawn = if app.scrolled() {
+            (self.screen).show_view(
+                super::screen::Viewport {
+                    from: app.scroll,
+                    lines: &app.rendered,
+                },
+                &live,
+                cursor,
+                app.height,
+                app.width,
+                &sel,
+            )
+        } else {
+            (self.screen).frame_selected(history, &live, cursor, app.height, app.width, &sel)
+        };
+        if !app.scrolled() {
+            let (rows, hard) = self.screen.printed();
+            app.set_printed(rows, hard);
+        }
+        app.set_view(self.screen.row_map());
         assert!(drawn.is_ok(), "the frame is drawn: {drawn:?}");
         self.contents()
     }
@@ -400,6 +430,16 @@ impl Term {
         let shown = self.screen.output().screen().contents();
         let rows: Vec<&str> = shown.lines().map(str::trim_end).collect();
         normalize(rows.join("\n").trim_end())
+    }
+
+    /// Whether the cell at `(row, col)` is drawn in reverse video.
+    #[cfg(test)]
+    pub(crate) fn inverse(&self, row: u16, col: u16) -> bool {
+        self.screen
+            .output()
+            .screen()
+            .cell(row, col)
+            .is_some_and(|cell| cell.inverse())
     }
 }
 

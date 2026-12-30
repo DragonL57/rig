@@ -21,9 +21,9 @@ fn ctrl_z_stops_rig_and_fg_draws_the_prompt_again_with_the_draft() {
     // The shell has the terminal (its readline's modes, not rig's): the prompt is back.
     term.wait_for_cursor_row("$", LONG);
     term.type_text("fg").press(key::ENTER);
-    term.wait_for_cursor_row("❯ half a thought", LONG);
+    let resumed = term.wait_for_cursor_row("❯ half a thought", LONG);
+    assert!(resumed.contains("The sky is blue."), "{resumed}");
     // The session is the same: the draft goes, a second Ctrl-C quits, and says how to resume it.
     term.press(key::CTRL_C).press(key::CTRL_C);
-    let screen = term.wait_for("Resume this session: rig resume ", LONG);
-    assert!(screen.contains("The sky is blue."), "{screen}");
+    term.wait_for("Resume this session: rig resume ", LONG);
 }

@@ -125,13 +125,14 @@ pub(super) fn read_keys(events: &Sender<Input>) {
     }
 }
 
-/// What the interface takes of an event: a key pressed, a paste, a new size.
+/// What the interface takes of an event: a key pressed, a mouse event, a paste, a new size.
 fn input(event: Terminal) -> Option<Input> {
     match event {
         Terminal::Key(key) => (key.kind != KeyEventKind::Release).then_some(Input::Key(key)),
+        Terminal::Mouse(mouse) => Some(Input::Mouse(mouse)),
         Terminal::Paste(text) => Some(Input::Paste(text)),
         Terminal::Resize(width, height) => Some(Input::Resize(width, height)),
-        Terminal::FocusGained | Terminal::FocusLost | Terminal::Mouse(_) => None,
+        Terminal::FocusGained | Terminal::FocusLost => None,
     }
 }
 

@@ -46,6 +46,46 @@ fn feed(parser: &mut vt100::Parser, screen: &mut Screen<Vec<u8>>) {
     parser.process(screen.output());
 }
 
+/// Whether any cell in `rows` is drawn in reverse video.
+fn any_inverse(parser: &vt100::Parser, mut rows: std::ops::Range<u16>) -> bool {
+    (rows).any(|row| {
+        (0..COLUMNS).any(|col| parser.screen().cell(row, col).is_some_and(|c| c.inverse()))
+    })
+}
+
+/// The visible row holding `text`, or an out-of-range row when it is not on screen.
+fn row_of(parser: &vt100::Parser, text: &str) -> u16 {
+    parser
+        .screen()
+        .rows(0, COLUMNS)
+        .position(|row| row.contains(text))
+        .and_then(|row| u16::try_from(row).ok())
+        .unwrap_or(u16::MAX)
+}
+
+/// Every non-space cell on `row` of `shown`, up to `limit` display columns, is in reverse video.
+fn assert_inverse_row(term: &crate::testing::Term, shown: &str, row: u16, limit: usize) {
+    let line = shown.lines().nth(usize::from(row)).unwrap_or("");
+    let mut col = 0;
+    for c in line.chars() {
+        let width = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+        if !c.is_whitespace() && col < limit {
+            assert!(
+                term.inverse(row, u16::try_from(col).unwrap_or(0)),
+                "row {row} col {col} must be highlighted: {line}"
+            );
+        }
+        col += width;
+    }
+}
+
+/// Drag from column 0 of `from` to column 59 of `to`, as the person selects whole rows.
+fn drag_rows(app: &mut crate::app::App, now: std::time::Instant, from: u16, to: u16) {
+    for input in crate::test_support::select((0, from), (59, to)) {
+        app.input(input, now);
+    }
+}
+
 #[test]
 fn history_goes_above_and_the_live_area_is_redrawn_in_place() {
     let mut screen = Screen::new(Vec::new(), false);
@@ -518,4 +558,331 @@ fn a_call_that_joins_a_chain_keeps_its_first_row_inside_the_screen() {
         shown.contains("  ↳ Ran aaaa bbbb cccc dddd eeee ffff\n  │ gggg hhh zz\n"),
         "{shown}"
     );
+}
+
+#[test]
+fn show_view_draws_a_transcript_window_above_the_live_area() {
+    let mut screen = Screen::new(Vec::new(), false);
+    let transcript = lines(&["first", "second", "third", "fourth", "fifth"]);
+    screen
+        .show_view(
+            Viewport {
+                from: 1,
+                lines: &transcript,
+            },
+            &lines(&["• Working", "", "❯ "]),
+            Some(Cursor { row: 2, column: 2 }),
+            ROWS as usize,
+            COLUMNS as usize,
+            &Selection {
+                content: 3,
+                spans: vec![(0, 0, 6)],
+            },
+        )
+        .unwrap();
+    let mut parser = terminal();
+    feed(&mut parser, &mut screen);
+    let all = everything(&mut parser);
+    assert!(all.contains("second\nthird\nfourth"), "{all}");
+    assert!(!all.contains("first"), "{all}");
+    assert!(all.contains("• Working"), "{all}");
+    assert!(parser.screen().cell(0, 0).is_some_and(|c| c.inverse()));
+    assert_eq!(parser.screen().cursor_position(), (5, 2));
+}
+
+#[test]
+fn show_view_highlights_only_the_transcript_window_not_the_live_area() {
+    let mut screen = Screen::new(Vec::new(), false);
+    let transcript = lines(&["alpha", "beta", "gamma", "delta"]);
+    let live = lines(&["• Working", "──────", "❯ prompt", "──────", "default mode"]);
+    screen
+        .show_view(
+            Viewport {
+                from: 0,
+                lines: &transcript,
+            },
+            &live,
+            Some(Cursor { row: 2, column: 2 }),
+            ROWS as usize,
+            COLUMNS as usize,
+            &Selection {
+                content: 100,
+                spans: vec![(0, 0, 5), (4, 0, 5), (7, 0, 5)],
+            },
+        )
+        .unwrap();
+    let mut parser = terminal();
+    feed(&mut parser, &mut screen);
+    assert!(parser.screen().cell(0, 0).is_some_and(|c| c.inverse()));
+    assert!(
+        !any_inverse(&parser, 1..ROWS),
+        "live and chrome rows stay plain"
+    );
+}
+
+#[test]
+fn frame_selected_never_highlights_live_or_chrome_rows() {
+    let mut screen = Screen::new(Vec::new(), false);
+    let live = lines(&["• Working", "──────", "❯ prompt", "──────", "default mode"]);
+    screen
+        .frame_selected(
+            block(&["alpha", "beta"]),
+            &live,
+            Some(Cursor { row: 2, column: 2 }),
+            ROWS as usize,
+            COLUMNS as usize,
+            &Selection {
+                content: 100,
+                spans: vec![(0, 0, 5), (4, 0, 5), (7, 0, 5)],
+            },
+        )
+        .unwrap();
+    let mut parser = terminal();
+    feed(&mut parser, &mut screen);
+    assert!(parser.screen().cell(0, 0).is_some_and(|c| c.inverse()));
+    assert!(
+        !any_inverse(&parser, 1..ROWS),
+        "live and chrome rows stay plain"
+    );
+}
+
+#[test]
+fn clearing_a_selection_repaints_its_rows_plain() {
+    let mut screen = Screen::new(Vec::new(), false);
+    let live = lines(&["❯ "]);
+    let cursor = Some(Cursor { row: 0, column: 2 });
+    screen
+        .frame_selected(
+            block(&["alpha"]),
+            &live,
+            cursor,
+            ROWS as usize,
+            COLUMNS as usize,
+            &Selection {
+                content: 100,
+                spans: vec![(0, 0, 5)],
+            },
+        )
+        .unwrap();
+    screen
+        .frame_selected(
+            History::default(),
+            &live,
+            cursor,
+            ROWS as usize,
+            COLUMNS as usize,
+            &Selection {
+                content: 100,
+                spans: vec![],
+            },
+        )
+        .unwrap();
+    let mut parser = terminal();
+    feed(&mut parser, &mut screen);
+    assert!(!any_inverse(&parser, 0..ROWS));
+    assert!(everything(&mut parser).contains("alpha"));
+}
+
+#[test]
+fn a_history_block_arriving_mid_drag_keeps_its_selection_highlight() {
+    let mut screen = Screen::new(Vec::new(), false);
+    let live = lines(&["❯ "]);
+    let cursor = Some(Cursor { row: 0, column: 2 });
+    let selected = Selection {
+        content: 100,
+        spans: vec![(0, 0, 5), (1, 0, 6)],
+    };
+    screen
+        .frame_selected(
+            block(&["first", "second"]),
+            &live,
+            cursor,
+            ROWS as usize,
+            COLUMNS as usize,
+            &selected,
+        )
+        .unwrap();
+    let mut parser = terminal();
+    feed(&mut parser, &mut screen);
+    assert!(parser.screen().cell(0, 0).is_some_and(|c| c.inverse()));
+    assert!(parser.screen().cell(1, 0).is_some_and(|c| c.inverse()));
+    // A finished block arrives while those same rows stay selected: the whole visible frame is
+    // composed again, so their reverse video must survive the reprint.
+    screen
+        .frame_selected(
+            block(&["third"]),
+            &live,
+            cursor,
+            ROWS as usize,
+            COLUMNS as usize,
+            &selected,
+        )
+        .unwrap();
+    feed(&mut parser, &mut screen);
+    let (first, second, third) = (
+        row_of(&parser, "first"),
+        row_of(&parser, "second"),
+        row_of(&parser, "third"),
+    );
+    assert!(
+        first < ROWS && second < ROWS && third < ROWS,
+        "{}",
+        everything(&mut parser)
+    );
+    assert!(
+        parser.screen().cell(first, 0).is_some_and(|c| c.inverse()),
+        "first stays highlighted"
+    );
+    assert!(
+        parser.screen().cell(second, 0).is_some_and(|c| c.inverse()),
+        "second stays highlighted"
+    );
+    assert!(
+        !parser.screen().cell(third, 0).is_some_and(|c| c.inverse()),
+        "the new block is plain"
+    );
+}
+
+#[test]
+fn clearing_a_multi_row_selection_repaints_every_row_plain() {
+    let mut screen = Screen::new(Vec::new(), false);
+    let live = lines(&["──────", "❯ prompt", "──────", "default mode"]);
+    let cursor = Some(Cursor { row: 1, column: 2 });
+    screen
+        .frame_selected(
+            block(&["alpha one", "beta two", "gamma three"]),
+            &live,
+            cursor,
+            ROWS as usize,
+            COLUMNS as usize,
+            &Selection {
+                content: 100,
+                spans: vec![(0, 0, 9), (1, 0, 8), (2, 0, 11)],
+            },
+        )
+        .unwrap();
+    let mut parser = terminal();
+    feed(&mut parser, &mut screen);
+    for row in 0..3 {
+        assert!(parser.screen().cell(row, 0).is_some_and(|c| c.inverse()));
+    }
+    screen
+        .frame_selected(
+            History::default(),
+            &live,
+            cursor,
+            ROWS as usize,
+            COLUMNS as usize,
+            &Selection {
+                content: 100,
+                spans: vec![],
+            },
+        )
+        .unwrap();
+    feed(&mut parser, &mut screen);
+    let all = everything(&mut parser);
+    assert!(!any_inverse(&parser, 0..ROWS), "{all}");
+    assert!(
+        all.contains("alpha one") && all.contains("beta two") && all.contains("gamma three"),
+        "{all}"
+    );
+}
+
+#[test]
+fn a_selection_survives_a_change_in_live_area_rows() {
+    use crate::app::App;
+    use crate::test_support::Term;
+    use protocol::Event;
+
+    let now = std::time::Instant::now();
+    let mut app = App::new(60, 20, vec![]);
+    for n in 1..=12 {
+        app.event(
+            Event::Answer(format!(
+                "Paragraph {n}. This sentence is long enough to wrap onto another row of the transcript."
+            )),
+            now,
+        );
+    }
+    let mut term = Term::new(&app);
+    // Idle: a 4-row live area; then working: a taller one.
+    for started in [false, true] {
+        if started {
+            app.event(Event::TaskStarted("check".into()), now);
+        }
+        let shown = term.draw(&mut app, now);
+        let rows: Vec<&str> = shown.lines().collect();
+        let start = rows
+            .iter()
+            .position(|r| r.contains("Paragraph 1."))
+            .and_then(|r| u16::try_from(r).ok())
+            .unwrap_or(0);
+        let end = rows
+            .iter()
+            .rposition(|r| r.contains("Paragraph 12."))
+            .and_then(|r| u16::try_from(r).ok())
+            .unwrap_or(start);
+        drag_rows(&mut app, now, start, end);
+        let _shown = term.draw(&mut app, now);
+        for row in start..=end {
+            assert_inverse_row(&term, &shown, row, 59);
+        }
+        assert!(end > start, "{shown}");
+    }
+}
+
+#[test]
+fn scrolling_up_over_wrapped_and_wide_rows_keeps_every_selected_word_highlighted() {
+    use crate::app::App;
+    use crate::test_support::{Term, mouse};
+    use crossterm::event::MouseEventKind;
+    use protocol::Event;
+
+    let now = std::time::Instant::now();
+    let mut app = App::new(60, 20, vec![]);
+    for n in 1..=12 {
+        app.event(
+            Event::Answer(format!(
+                "日本語 paragraph {n}. This sentence is long enough to wrap onto another row of the transcript."
+            )),
+            now,
+        );
+    }
+    let mut term = Term::new(&app);
+    for _ in 0..60 {
+        app.input(mouse(MouseEventKind::ScrollUp, 0, 0), now);
+    }
+    let shown = term.draw(&mut app, now);
+    let rows: Vec<&str> = shown.lines().collect();
+    let start = rows
+        .iter()
+        .position(|r| r.contains("日本語 paragraph 1."))
+        .and_then(|r| u16::try_from(r).ok())
+        .unwrap_or(0);
+    let end = rows
+        .iter()
+        .rposition(|r| r.contains("paragraph 4."))
+        .and_then(|r| u16::try_from(r).ok())
+        .unwrap_or(start + 10);
+    drag_rows(&mut app, now, start, end);
+    let _shown = term.draw(&mut app, now);
+    for row in start..=end {
+        assert_inverse_row(&term, &shown, row, 59);
+    }
+    // Scrolling back down replays the bottom: those rows must be whole too.
+    for _ in 0..60 {
+        app.input(mouse(MouseEventKind::ScrollDown, 0, 0), now);
+    }
+    let shown = term.draw(&mut app, now);
+    let rows: Vec<&str> = shown.lines().collect();
+    let end = rows
+        .iter()
+        .rposition(|r| r.contains("paragraph 12."))
+        .and_then(|r| u16::try_from(r).ok())
+        .unwrap_or(0);
+    drag_rows(&mut app, now, 0, end);
+    let _shown = term.draw(&mut app, now);
+    for row in 0..=end {
+        assert_inverse_row(&term, &shown, row, 59);
+    }
 }

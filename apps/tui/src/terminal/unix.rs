@@ -9,8 +9,11 @@ use super::Input;
 pub(super) const EDITOR: &str = "vi";
 
 /// Bracketed paste on, and keys reported so Shift+Enter differs from Enter where the terminal can.
-pub(crate) const ENTER: &str = "\x1b[?2004h\x1b[>1u";
-pub(super) const LEAVE: &str = "\x1b[<1u\x1b[?2004l\x1b[?25h";
+/// Alternate screen, SGR mouse reporting with button motion (1006/1002/1000), bracketed paste
+/// and kitty's keyboard protocol.
+pub(crate) const ENTER: &str = "\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?2004h\x1b[>1u";
+pub(super) const LEAVE: &str =
+    "\x1b[<1u\x1b[?2004l\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1049l\x1b[?25h";
 
 /// A writer to `fd` that keeps nothing back.
 pub(super) fn unbuffered(fd: impl std::os::fd::AsFd) -> io::Result<std::fs::File> {

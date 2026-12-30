@@ -9,6 +9,7 @@ use std::any::Any;
 use std::io::IsTerminal;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Mutex, OnceLock};
 
 use protocol::{Offer, ToClient, ToServer};
 
@@ -19,7 +20,25 @@ use rig::output::{Answer, Drawing, Drawn};
 /// This process at its terminal.
 pub(crate) struct Here;
 
+/// Notes written before the interface has the terminal, shown once it draws.
+static NOTES: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+
+fn notes() -> &'static Mutex<Vec<String>> {
+    NOTES.get_or_init(|| Mutex::new(vec![]))
+}
+
 impl Front for Here {
+    fn note(&self, text: &str) {
+        if !std::io::stdout().is_terminal() {
+            rig::error::note(text);
+            return;
+        }
+        match notes().lock() {
+            Ok(mut notes) => notes.push(text.to_string()),
+            Err(poisoned) => poisoned.into_inner().push(text.to_string()),
+        }
+    }
+
     fn attach(
         &self,
         root: &Path,
@@ -30,14 +49,24 @@ impl Front for Here {
         // A signal that quits at the prompt ends the process on the quitting thread: the
         // terminal is given back there.
         interrupt::on_quit(tui::restore);
+        let stashed = match notes().lock() {
+            Ok(mut notes) => std::mem::take(&mut *notes),
+            Err(poisoned) => std::mem::take(&mut *poisoned.into_inner()),
+        };
         let running = tui::start(tui::Start {
             to_server,
             from_server,
             offer,
             root,
             quit_now: interrupt::quit_now,
+            notes: stashed.clone(),
         })
-        .map_err(|error| Unready(error.to_string()))?;
+        .map_err(|error| {
+            for text in stashed {
+                rig::error::note(&text);
+            }
+            Unready(error.to_string())
+        })?;
         Ok(Box::new(running))
     }
 
