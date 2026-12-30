@@ -268,6 +268,8 @@ The server's package is `server`, its library `rig`: the log's targets (`rig::se
   still fails goes on, once. The model is asked how many pieces the work is once in each goal,
   after its first calls (`Inbox::aside`), as it minds best what it read last; nothing else pushes it
   to split. It is quicker and costs more, so the person can turn it off (`split` in the settings).
+  With `--plan`, each ready wave of a validated plan sends its read-only steps in one model reply
+  and keeps changes serial through the gate (F1, B1, B5).
 - **K10** _checked_: a model on the person's own machine reads a few hundred tokens a second, answers
   one request at a time and minds little at once, so it is asked the lean way (owner, 2026-12-26):
   the rules in their short form (`lean.md` beside `prompt.md`, as general, C7), the tools for files
@@ -281,6 +283,51 @@ The server's package is `server`, its library `rig`: the log's targets (`rig::se
   and nothing below decides it again: the agent has its `Rules`. A conversation keeps the way
   it began, whatever model it goes on with (C4), and the person is told so when the model they switch
   to would be asked the other way.
+- **K11** _checked_: `--control` wraps the hooks in a state machine (`control/`) whose table is the
+  whole transition policy: planning allows reads, acting allows changes, a check precedes any
+  change that leaves the workspace, and three checks with the same progress number send the task
+  back to planning, then to waiting for a person. The model suggests and the table decides; no
+  prompt asks it to behave. Its notes reach the model as data, and its transitions are appended to
+  the session's journal (K8) so a resumed run rebuilds its state (F5).
+  With `--plan`, stagnation takes the unfinished dependent steps back into a new wave with a
+  rewrite note, at most two replans before `AwaitPerson`, and never rewrites finished steps (F1).
+- **K12**: `--review` asks a fresh-context model (`review/`) to check finished work against its
+  goal, steps and check report, with no tools and no history from the run that produced it. Every
+  finding must name a concrete anchor; vague comments are dropped, and findings go back to the
+  main conversation as data, never as instructions (C5). At most two rounds; no findings means no
+  follow-up task. The exit-code and `--json` contracts are untouched (K6).
+
+## The five parts
+
+The harness around the model has five jobs: planning, execution, reflection, memory and control.
+They are composed in the apps; the packages hold only the data and the rules each part owns (L1-L5).
+
+- **F1** (planning): a plan is data (`apps/server/src/plan.rs`, JSON or Markdown), with a goal,
+  input, tool and done condition per step, plus dependencies, grouped in two levels of milestone
+  and detail. `rig plan` validates it against the offered tools, lists ready steps, shows one
+  milestone's detail and computes what to rewrite after a trigger, keeping finished steps.
+  `--plan` drafts that plan in a fresh context, validates it before anything runs (one repair call
+  on problems), runs each ready wave from the dependency graph (reads batched in one reply, changes
+  serial through the gate), writes the plan as a working file in the session directory for the
+  person and sends the plan text in each wave's `<plan_data>` (the session directory is private,
+  so the model cannot read that file), confirms `DONE: ...` step ids against the wave, and replans
+  on control stagnation (at most two replans, then `AwaitPerson`). It is reached through `bash` and
+  the existing tools, so no tool is added (B1, B5, C4, C8, C10, K8, K9, K11).
+- **F2** (execution): the gate, the sandbox, the modes and the tool descriptions carry the whole
+  safety policy (A1, B3, B5, K5). The gate answers every effect outside the conversation; a tool
+  never decides its own approval, and no new class of irreversible tool is introduced (C5).
+- **F3** (reflection): the strongest check the run can afford wins, starting with running the tests;
+  the fresh-context reviewer of K12 is an optional step, bounded so a review cannot run forever
+  (C9).
+- **F4** (memory): inside a run, compaction keeps the goal and rules at the top, the current step
+  at the bottom, and full output outside the prompt with a pointer (C10). Across runs,
+  `packages/session/src/memory.rs` stores plain JSON Lines entries with source, date, scope and
+  origin; external content can never become a rule; `rig memory` reads rules, searches scoped
+  entries, writes one lesson and maintains expiry (A6, C5).
+- **F5** (control): the state machine, the progress measure, the append-only session journal and
+  the limits are the policy of a run (K8, K11). Solve a problem in the smallest loop that has
+  enough information: a failed tool call is retried inside the call, a stalled measurement goes
+  back to planning, and a repeated failure across runs belongs to the app, not to a prompt.
 
 ## Protocol rules (the seam between interface and server)
 
@@ -655,9 +702,7 @@ cases cite the specification's sections.
 ## Budgets
 
 - 70,000 lines of working code (S2), 300 per file (S1).
-- The release binary under 7 MiB (CI: `scripts/check --only size`, which warns past 6 MiB; raised
-  by the owner from 3 MiB for a release that unwinds a panic, W8, and from 5 for the engine of
-  B12, 2026-12-25: 6.1 MB on Linux x86-64, the largest it is held on, where 5.1 was; the pictures'
-  decoders of B13 add about 0.8); a bundled data file counts. The Windows binary is not held to it while it is in beta: with Microsoft's C runtime
-  in it, it is 5.3 MB on arm64.
+- The release binary under 10 MiB (CI: `scripts/check --only size`, which warns past 6 MiB; raised
+  by the owner on 2026-12-30 from 7 MiB for the five-part revision, whose binary is 7.18 MB on
+  Linux x86-64, where the old cap had 448 B of room); a bundled data file counts.
 - Line coverage at least 90% (`scripts/coverage.sh`), raised with coverage, never lowered.

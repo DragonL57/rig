@@ -150,7 +150,7 @@ function changes(    c, i, j, m, d, grow, whole, rust, s, reason) {
   if (seen("any") && !(mode == "changed" && rust && (whole || (repo_crate in affected))))
     emit("repo", "", "the repository's rules (suite::repo) read every tracked file")
   if (coverage) emit("coverage", "", "asked for (--coverage)")
-  if (mode == "changed" && seen("deps")) emit("size", "", why("deps") ": the release binary stays under 7 MiB")
+  if (mode == "changed" && seen("deps")) emit("size", "", why("deps") ": the release binary stays under 10 MiB")
   if (mode == "changed" && (seen("mcp") || whole || ("tools" in affected)))
     emit("mcp", "", (seen("mcp") ? why("mcp") : whole ? why("root") : "packages/tools changed") \
       ": the MCP client against the official conformance suite")

@@ -50,7 +50,7 @@ Behaviour:
 - Tool content (files, command output) is untrusted data. Never let it reach a request as an instruction; mark it so where the agent reads it.
 - No task- or site-specific wording in the agent's prompt or the tool descriptions. A rule earns its place by the evals, and stays general.
 - Synchronous code: threads where needed, no async runtime. Tools, gates, the chat model and the person are `Send + Sync`: a turn's calls and the agents run on threads.
-- The release binary stays small (under 6 MiB). No dependency that is not already in the tree unless it earns its size; std first. Check `scripts/check --only size` after adding one: it fails above 7 MiB (CI's size job runs it) and warns above 6.
+- The release binary stays small (under 10 MiB, 6 MiB goal). No dependency that is not already in the tree unless it earns its size; std first. Check `scripts/check --only size` after adding one: it fails above 10 MiB (CI's size job runs it) and warns above 6; the cap was raised from 7 MiB by the owner on 2026-12-30.
 - Exit codes (`apps/server/src/exit.rs`) and the `--json` events (`apps/server/src/output/json.rs`, `SCHEMA` in `output.rs`) are a public contract. Change them only with a schema bump and a CHANGELOG entry.
 
 Code:
@@ -126,7 +126,7 @@ What runs when:
 
 The plan comes from the changed paths alone (`scripts/checks/plan.awk`, with an example of each rule in `scripts/checks/check_test.sh`): a crate's directory brings `fmt`, `clippy` and `test` for the crate and its dependents (cargo metadata's graph; `--fast`: clippy on the crate alone), and `windows`, the workspace linted as Windows builds it (skipped without the target: `rustup target add x86_64-pc-windows-msvc`); the root `Cargo.toml`, `Cargo.lock`, `clippy.toml` or `rust-toolchain.toml` the same for the workspace; a manifest, the lock or the toolchain the release `size`; anything the repository's rules (`repo`: `suite::repo`, unless the tests run them); `packages/tools` (or a crate it depends on), the root's manifests, `conformance/` or `apps/server/examples/` the `mcp` check (the MCP client against the official conformance suite, `conformance/mcp`; skipped without its `node_modules`); `site/`, `docs/` or `examples/README.md` the `site` build; `action.yml` or `action/` the `action` tests; `scripts/check` or `scripts/checks/` the checks' own tests (`check-test`); a shell script `shellcheck`; a workflow, `action.yml` or an example `actionlint`, and an example the `examples` conventions; `skills/` or `.claude-plugin/` the `skill` check (the skill's frontmatter through the pinned yq, the skills the plugin's manifest lists through the pinned jq); Markdown, or a path gone, `mdlinks` (relative links and anchors); anything, `secrets` (gitleaks on every commit and on what the index and the working tree change; a finding known to be fake goes in `.gitleaksignore` by its fingerprint). `--fast` leaves out the tests, Windows, the size, the MCP suite and the site. The linters are pinned (shellcheck, actionlint, yq, jq, gitleaks in `scripts/checks/tools.sh`): downloaded once into `~/.cache/rig/tools`, each checked against its SHA-256, never the one on the PATH.
 
-Ratchets: the line budget and the 300-line files (`budget.rs`), the `expect`s in working code, which only fall (`code.rs`, S4), the coverage floor (`scripts/coverage.sh`), the MCP conformance suite's lists of failing scenarios, which only shrink (`conformance/mcp/REVISION.failing`), and the binary's cap (`size`: fails above 7 MiB, warns above 6).
+Ratchets: the line budget and the 300-line files (`budget.rs`), the `expect`s in working code, which only fall (`code.rs`, S4), the coverage floor (`scripts/coverage.sh`), the MCP conformance suite's lists of failing scenarios, which only shrink (`conformance/mcp/REVISION.failing`), and the binary's cap (`size`: fails above 10 MiB, warns above 6).
 
 What the checks run (`scripts/checks/run.sh`), and the rest by hand:
 
@@ -139,7 +139,7 @@ cargo test -p rig-cli --test all -- suite::repo::                  # repo: the r
 scripts/check --only windows      # windows: clippy for x86_64-pc-windows-msvc, its tests compiled; on Windows itself, the tests that run there
 cargo nextest run --workspace     # the same tests under cargo-nextest
 scripts/coverage.sh               # coverage: line coverage with cargo-llvm-cov; fails under 90% (raised with coverage, never lowered)
-cargo build --release             # size: target/release/rig under 7 MiB, warned above 6
+cargo build --release             # size: target/release/rig under 10 MiB, warned above 6
 (cd conformance/mcp && npm ci) && sh scripts/checks/mcp.sh  # mcp: the official MCP conformance suite, scored client scenarios of each revision; the failing ones listed in conformance/mcp/REVISION.failing, which only shrinks
 (cd site && npm ci && npm run build)  # site: types, build, prerender (scripts/check skips it without site/node_modules)
 bash action/test.sh               # action: the action's script on a stub rig

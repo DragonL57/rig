@@ -5,9 +5,9 @@
 # runs (.github/workflows/ci.yml calls `scripts/check --only ...`): change them here, once.
 
 SKIPPED=99
-# The release binary's hard cap (7 MiB, ARCHITECTURE.md's Budgets), and the goal above which it
+# The release binary's hard cap (10 MiB, ARCHITECTURE.md's Budgets), and the goal above which it
 # warns (6 MiB, AGENTS.md).
-SIZE_LIMIT=7340032
+SIZE_LIMIT=10485760
 SIZE_GOAL=6291456
 
 run_check() {
@@ -24,7 +24,7 @@ describe() {
     test) echo "cargo test" ;;
     windows) echo "on Windows: clippy, and the tests that run there; elsewhere clippy for it (skipped without the target)" ;;
     coverage) echo "scripts/coverage.sh: line coverage, at least 90% (needs cargo-llvm-cov)" ;;
-    size) echo "the release build: rig fails above 7 MiB, warns above 6" ;;
+    size) echo "the release build: rig fails above 10 MiB, warns above 6" ;;
     mcp) echo "scripts/checks/mcp.sh: the MCP client against the official conformance suite (skipped without node_modules)" ;;
     site) echo "npm run build in site/: types, build, prerender (skipped without node_modules)" ;;
     action) echo "action/test.sh: the GitHub Action's script on a stub rig" ;;
@@ -102,7 +102,7 @@ check_size() {
   size_bytes=$(wc -c <"$size_bin" | tr -d ' ')
   note "release rig on $(tool_platform): $size_bytes B (fails above $SIZE_LIMIT, warns above $SIZE_GOAL)"
   if [ "$size_bytes" -gt "$SIZE_LIMIT" ]; then
-    echo "the release binary is $size_bytes B, over its cap of $SIZE_LIMIT B (7 MiB):"
+    echo "the release binary is $size_bytes B, over its cap of $SIZE_LIMIT B (10 MiB):"
     echo "a dependency has to earn its size (AGENTS.md)"
     return 1
   fi
