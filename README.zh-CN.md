@@ -33,7 +33,7 @@
 curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh
 ```
 
-也可以用 npm（Node 18+）：`npm i -g @rig/rig`。Windows 版处于测试阶段，安装步骤见 [Windows 说明](docs/install.md#windows)，其他方式见[安装文档](docs/install.md)。
+也可以用 npm（Node 18+）：`npm i -g @dragonl57/rig`。Windows 版处于测试阶段，安装步骤见 [Windows 说明](docs/install.md#windows)，其他方式见[安装文档](docs/install.md)。
 
 **2. 在项目目录中运行：**
 
@@ -62,7 +62,7 @@ rig exec --provider deepseek -m deepseek-flash "找出 src/ 中没有测试的�
 
 使用本机模型时不需要密钥：rig 会找到正在运行的 Ollama、LM Studio 和 `llama-server`。
 
-rig 0.2.2 尚无基准测试记录；运行方法见 [Benchmark](benchmark/README.md)。
+rig 0.2.3 尚无基准测试记录；运行方法见 [Benchmark](benchmark/README.md)。
 
 ## 它如何工作
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.2.3
+
+- Publish the npm packages under `@dragonl57/rig` and `@dragonl57/rig-<os>-<arch>` instead of
+  the unowned `@rig` scope, so the release's npm packages can actually be published.
+
 ## 0.2.2
 
 - Write replies in the plain Human Writing style by default: answer first, short active sentences,

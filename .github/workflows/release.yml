@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The release tag to build and publish, e.g. v0.2.2
+        description: The release tag to build and publish, e.g. v0.2.3
         required: true
         type: string
 
@@ -206,7 +206,7 @@ jobs:
           gh release create "$RELEASE_TAG" dist/* \
             --verify-tag --title "rig $VERSION" --notes-file notes.md $prerelease
 
-  # The npm packages of the release, `npx @rig/rig` (npm.yml), from the archives just
+  # The npm packages of the release, `npx @dragonl57/rig` (npm.yml), from the archives just
   # published; a prerelease is not published to npm.
   npm:
     name: npm

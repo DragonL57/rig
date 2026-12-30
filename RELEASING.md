@@ -72,8 +72,8 @@ clean machine.
 
 ## npm
 
-`.github/workflows/npm.yml` publishes `@rig/rig`, a Node launcher (`npm/rig/`), and four
-platform packages `@rig/rig-<os>-<arch>` (`npm/platform/`), each holding the executable of
+`.github/workflows/npm.yml` publishes `@dragonl57/rig`, a Node launcher (`npm/rig/`), and four
+platform packages `@dragonl57/rig-<os>-<arch>` (`npm/platform/`), each holding the executable of
 the release's archive for it. It downloads the archives from the GitHub release, checks with
 `gh attestation verify` that this repository's release workflow built them, then
 `scripts/npm-pack` checks them against `SHA256SUMS` and packs, and `scripts/npm-smoke` installs

@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "acp"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "flowapi",
  "flowapi-rust",
@@ -22,7 +22,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agent"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "contracts",
  "serde_json",
@@ -51,7 +51,7 @@ checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
 
 [[package]]
 name = "anthropic"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "contracts",
  "log",
@@ -296,7 +296,7 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "contracts"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -965,7 +965,7 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "local"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "contracts",
  "provider-kit",
@@ -1067,7 +1067,7 @@ dependencies = [
 
 [[package]]
 name = "models"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "contracts",
  "miniz_oxide 0.9.1",
@@ -1197,7 +1197,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openai"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.23.1",
  "contracts",
@@ -1208,7 +1208,7 @@ dependencies = [
 
 [[package]]
 name = "openrouter"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "contracts",
  "log",
@@ -1458,7 +1458,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plugins"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "contracts",
  "dunce",
@@ -1501,11 +1501,11 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "provider-kit"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",
@@ -1532,7 +1532,7 @@ checksum = "26c301690eb006f320690710c034b16ae9951e083276b5c0adc6dce26be3d1ae"
 
 [[package]]
 name = "queue"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "quick-error"
@@ -1732,7 +1732,7 @@ dependencies = [
 
 [[package]]
 name = "rig-cli"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "crossterm",
  "flowschema",
@@ -1915,7 +1915,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "acp",
  "agent",
@@ -1948,7 +1948,7 @@ dependencies = [
 
 [[package]]
 name = "session"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "contracts",
  "getrandom 0.4.4",
@@ -2325,7 +2325,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tools"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.23.1",
  "contracts",
@@ -2343,7 +2343,7 @@ dependencies = [
 
 [[package]]
 name = "tui"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "crossterm",
  "flowdown",

@@ -21,7 +21,7 @@ directory is not on your `PATH`, and checks the archive against the release's `S
 It is [scripts/install.sh](../scripts/install.sh) as `main` has it; read it before you run it. To pin a release:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | RIG_VERSION=0.2.2 sh
+curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | RIG_VERSION=0.2.3 sh
 ```
 
 ## Windows
@@ -58,15 +58,15 @@ install script again. If you installed with a package manager, update through th
 With Node 18 or later, the same release runs from npm:
 
 ```bash
-npx @rig/rig --version
-npm i -g @rig/rig
+npx @dragonl57/rig --version
+npm i -g @dragonl57/rig
 ```
 
-The package `@rig/rig` puts `rig` on your `PATH` and runs the release's own executable,
-which npm installs from the one platform package that fits (`@rig/rig-<os>-<arch>`, macOS
+The package `@dragonl57/rig` puts `rig` on your `PATH` and runs the release's own executable,
+which npm installs from the one platform package that fits (`@dragonl57/rig-<os>-<arch>`, macOS
 or Linux with glibc, arm64 or x64); no install script runs. Leaving out optional dependencies
 (`--omit=optional`) leaves the executable out too. Update it with
-`npm i -g @rig/rig@latest`: `rig --update` updates only a binary the install script put in
+`npm i -g @dragonl57/rig@latest`: `rig --update` updates only a binary the install script put in
 place.
 
 ## Other ways

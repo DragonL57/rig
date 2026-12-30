@@ -4,7 +4,7 @@
 #
 #   scripts/npm-smoke <version> <tarball-dir>
 #
-# A project in a temporary folder depends on the `@rig/rig` tarball, and npm `overrides`
+# A project in a temporary folder depends on the `@dragonl57/rig` tarball, and npm `overrides`
 # point the four platform packages at their tarballs, so npm picks this system's by `os` and `cpu`
 # as it does from the registry; the registry is an address that answers nothing, so a package
 # fetched from anywhere else fails the install. Then `npx rig --version` must say the version, the
@@ -34,10 +34,10 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM
 mkdir -p "$work/project" "$work/home" "$work/cache"
 {
-  printf '{"private":true,"dependencies":{"@rig/rig":"file:%s"},"overrides":{' "$launcher"
+  printf '{"private":true,"dependencies":{"@dragonl57/rig":"file:%s"},"overrides":{' "$launcher"
   sep=
   for each in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
-    printf '%s"@rig/rig-%s":"file:%s/rig-%s-%s.tgz"' \
+    printf '%s"@dragonl57/rig-%s":"file:%s/rig-%s-%s.tgz"' \
       "$sep" "$each" "$tarballs" "$each" "$version"
     sep=,
   done
@@ -47,8 +47,8 @@ mkdir -p "$work/project" "$work/home" "$work/cache"
 cd "$work/project"
 npm install --no-audit --no-fund --registry=http://127.0.0.1:9 --cache "$work/cache" >/dev/null ||
   fail "npm could not install the tarballs"
-installed="node_modules/@rig/rig-$system/bin/rig"
-[ -x "$installed" ] || fail "npm did not install @rig/rig-$system"
+installed="node_modules/@dragonl57/rig-$system/bin/rig"
+[ -x "$installed" ] || fail "npm did not install @dragonl57/rig-$system"
 tar -xzf "$platform" -C "$work" package/bin/rig
 cmp -s "$work/package/bin/rig" "$installed" || fail "the installed executable is not the tarball's"
 

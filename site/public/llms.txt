@@ -12,7 +12,7 @@
 
 ## Install
 
-- `curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh` (macOS, Linux x86_64 and arm64, checked against `SHA256SUMS`; into `~/.local/bin`, or `RIG_INSTALL_DIR`). With Node 18 or later: `npx @rig/rig` or `npm i -g @rig/rig`, the same release's executable. Or build it: `cargo install --locked --git https://github.com/DragonL57/rig rig-cli`.
+- `curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh` (macOS, Linux x86_64 and arm64, checked against `SHA256SUMS`; into `~/.local/bin`, or `RIG_INSTALL_DIR`). With Node 18 or later: `npx @dragonl57/rig` or `npm i -g @dragonl57/rig`, the same release's executable. Or build it: `cargo install --locked --git https://github.com/DragonL57/rig rig-cli`.
 - Windows (beta, x86_64 and arm64): install Git for Windows, then unpack `rig.exe` from `rig-cli-x86_64-pc-windows-msvc.tar.gz` (or `aarch64`) of the latest release: https://github.com/DragonL57/rig/blob/main/docs/install.md#windows.
 - Sign in with `/login` in a session (`rig`), or set the provider's key (for example `OPENROUTER_API_KEY`).
 

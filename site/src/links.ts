@@ -22,7 +22,7 @@ export const AGENTS_DOCS = `${DOCS}/agents`;
 /** The install: one tab per way in (a tab row shows only with several). */
 export const INSTALL = [
   ['curl', 'curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh'],
-  ['npm', 'npm i -g @rig/rig'],
+  ['npm', 'npm i -g @dragonl57/rig'],
 ] as const;
 
 /** Usage statistics: Google Analytics 4, loaded only after a visitor's yes on a small card

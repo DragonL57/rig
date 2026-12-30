@@ -7,8 +7,8 @@
 # `rig-cli-<target>.tar.gz` of macOS and Linux on arm64 and x86_64. Every archive is checked
 # against SHA256SUMS before anything is packed; a mismatch packs nothing (where each archive was
 # built is checked by the workflow, `gh attestation verify`). Then four platform packages
-# `@rig/rig-<os>-<arch>` (npm/platform/: the archive's executable as it is, with `os`,
-# `cpu` and, on Linux, `libc`) and the package `@rig/rig` (npm/rig/: the launcher, with the
+# `@dragonl57/rig-<os>-<arch>` (npm/platform/: the archive's executable as it is, with `os`,
+# `cpu` and, on Linux, `libc`) and the package `@dragonl57/rig` (npm/rig/: the launcher, with the
 # four as optional dependencies of the same version) are packed into <out-dir> (default
 # <release-dir>/npm), platform packages first. No package has an install script.
 # Needs tar, npm and sha256sum or shasum. Exit 0: five tarballs; 1: refused.
@@ -96,7 +96,7 @@ for pair in $systems; do
   chmod 755 "$stage/bin/rig"
   tarball=$(cd "$stage" && npm pack --ignore-scripts --silent --pack-destination "$out") ||
     fail "npm pack failed for $system"
-  # npm folds the scope's directory into its tarball name (@rig/rig-darwin-arm64 -> rig-rig-...).
+  # npm folds the scope's directory into its tarball name (@dragonl57/rig-darwin-arm64 -> dragonl57-rig-darwin-arm64-...).
   packed="$out/$(printf '%s' "$tarball" | tail -1)"
   [ -f "$packed" ] || fail "npm pack named no tarball for $system"
   mv "$packed" "$out/rig-$system-$version.tgz"
@@ -108,11 +108,11 @@ chmod 755 "$work/rig/bin/rig.js"
 tarball=$(cd "$work/rig" && npm pack --ignore-scripts --silent --pack-destination "$out") ||
   fail "npm pack failed for the launcher"
 packed="$out/$(printf '%s' "$tarball" | tail -1)"
-[ -f "$packed" ] || fail "npm pack named no tarball for @rig/rig"
+[ -f "$packed" ] || fail "npm pack named no tarball for @dragonl57/rig"
 mv "$packed" "$out/rig-$version.tgz"
 
 for pair in $systems; do
   [ -f "$out/rig-${pair%%:*}-$version.tgz" ] || fail "no tarball for ${pair%%:*}"
 done
-[ -f "$out/rig-$version.tgz" ] || fail "no tarball for @rig/rig"
+[ -f "$out/rig-$version.tgz" ] || fail "no tarball for @dragonl57/rig"
 ls -l "$out"/*.tgz

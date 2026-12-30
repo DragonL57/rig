@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The `rig` command of the npm package `@rig/rig` (docs/install.md, "npm"). It finds this
-// system's executable in the platform package `@rig/rig-<os>-<arch>`, an optional
+// The `rig` command of the npm package `@dragonl57/rig` (docs/install.md, "npm"). It finds this
+// system's executable in the platform package `@dragonl57/rig-<os>-<arch>`, an optional
 // dependency npm installs only where its `os` and `cpu` match, and runs it with this process's
 // arguments and stdio. It ends as the executable ends: with its exit code, or by the signal that
 // stopped it. The executable is the release's own file; this script only finds and starts it, and
@@ -26,13 +26,13 @@ if (!BUILT.includes(system)) {
   fail(`${system} is not supported: macOS and Linux on arm64 or x64 are`)
 }
 
-const name = `@rig/rig-${system}`
+const name = `@dragonl57/rig-${system}`
 let executable
 try {
   executable = path.join(path.dirname(require.resolve(`${name}/package.json`)), 'bin', 'rig')
 } catch {
   fail(
-    `${name} is not installed. npm installs it with @rig/rig unless optional ` +
+    `${name} is not installed. npm installs it with @dragonl57/rig unless optional ` +
       'dependencies are left out (--omit=optional, --no-optional): install it again without that flag',
   )
 }

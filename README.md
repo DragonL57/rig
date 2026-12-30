@@ -38,7 +38,7 @@
 ## Quick start
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh   # macOS and Linux; or: npm i -g @rig/rig
+curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh   # macOS and Linux; or: npm i -g @dragonl57/rig
 cd your-project && rig
 ```
 
@@ -58,7 +58,7 @@ it for one run. [Windows (beta) and other ways to install](docs/install.md).
 
 ## Benchmarks
 
-No benchmarks are recorded yet for rig 0.2.2; see [Benchmark](benchmark/README.md) to run them.
+No benchmarks are recorded yet for rig 0.2.3; see [Benchmark](benchmark/README.md) to run them.
 
 ## At your terminal
 

@@ -1,7 +1,7 @@
 {
-  "name": "@rig/rig-@OS@-@CPU@",
+  "name": "@dragonl57/rig-@OS@-@CPU@",
   "version": "@VERSION@",
-  "description": "The rig executable for @OS@ @CPU@. Install the package @rig/rig, which picks this one.",
+  "description": "The rig executable for @OS@ @CPU@. Install the package @dragonl57/rig, which picks this one.",
   "homepage": "https://github.com/DragonL57/rig",
   "bugs": {
     "url": "https://github.com/DragonL57/rig/issues"
