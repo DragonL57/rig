@@ -139,6 +139,9 @@ fn act(
             // Notepad ends its lines as Windows does.
             let text = super::composer::cleaned(&text);
             app.composer.set(text.trim_end_matches('\n'));
+            // The editor left the terminal's contents and its scrollback undefined: draw the
+            // whole transcript again, as after a suspend.
+            app.redraw();
             *shown = None;
         }
         Some(Action::Suspend) => {

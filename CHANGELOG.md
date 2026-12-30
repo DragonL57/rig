@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix the selection review findings: a drag over blank cells or a lone click no longer hijacks Ctrl-C, Ctrl+G keeps the transcript instead of wiping it, and a width resize clears an active selection so its coordinates stay aligned (ARCHITECTURE.md L7, K2).
 - A single click (including on a wide character's second cell) or a click on the live area is no longer a selection and no longer hijacks Ctrl-C: with no real selection, Ctrl-C clears a draft first and a second Ctrl-C confirms quit; Ctrl-C with a real visible selection still copies (ARCHITECTURE.md L7, K2).
 - Own transcript selection in the interface instead of leaving it to the terminal's scrollback (ARCHITECTURE.md L7, K2): an alternate-screen viewport captures SGR mouse events, highlights content rows in reverse video, and copies clean plain text plus optional rich HTML through the system clipboard with OSC 52 as fallback. Ctrl-C, Ctrl-Shift-C and Ctrl-Y copy the selection without stopping a running task; with no selection Ctrl-C still stops it.
 - Show how full the model's context window is in the session footer as a whole percent over its

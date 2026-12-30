@@ -62,6 +62,35 @@ fn the_editor_has_the_keys_while_it_runs() {
     let _ = std::fs::remove_dir_all(place);
 }
 
+/// Handing the terminal to `$EDITOR` clears it, but not the transcript: what was answered still
+/// belongs to the session and must be drawn again when the editor gives the keys back.
+#[test]
+fn the_editor_keeps_the_transcript_on_screen() {
+    let model = Model::start(vec![Reply::done("The earlier answer stays.")]);
+    let place = std::env::temp_dir().join(format!("rig-editor-keep-{}", std::process::id()));
+    std::fs::create_dir_all(&place).unwrap();
+    let editor = place.join("editor.sh");
+    std::fs::write(
+        &editor,
+        "#!/bin/sh\nprintf 'EDITING\\n'\nIFS= read -r line\nprintf '%s' \"$line\" > \"$1\"\n",
+    )
+    .unwrap();
+    let mode = <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755);
+    std::fs::set_permissions(&editor, mode).unwrap();
+    let mut term = Term::spawn(&model, &[], &[("VISUAL", editor.to_str().unwrap())]);
+    term.type_text("ask something").press(key::ENTER);
+    term.wait_for("The earlier answer stays.", LONG);
+    term.press(key::CTRL_G);
+    term.wait_for("EDITING", LONG);
+    term.type_text("from the editor").press(key::ENTER);
+    let screen = term.wait_for("❯ from the editor", LONG);
+    assert!(
+        screen.contains("The earlier answer stays."),
+        "the transcript survived Ctrl+G: {screen}"
+    );
+    let _ = std::fs::remove_dir_all(place);
+}
+
 /// Notepad ends its lines with a carriage return and a line feed: the prompt takes them as lines.
 #[test]
 fn what_an_editor_saved_with_windows_line_endings_is_plain_lines_in_the_prompt() {

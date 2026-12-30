@@ -6,7 +6,12 @@ mod html;
 
 pub(crate) use html::escape;
 
+use std::time::{Duration, Instant};
+
 use unicode_width::UnicodeWidthChar;
+
+/// A repeated click in the same cell counts as a word or line selection only within this window.
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 /// One logical transcript line: clean literal `text`, whether a hard line break follows it,
 /// display columns of leading gutter, and an optional styled HTML fragment for rich paste.
@@ -43,6 +48,7 @@ pub(crate) struct Selection {
     dragging: bool,
     clicks: u8,
     last: Option<Point>,
+    last_at: Option<Instant>,
 }
 
 impl Selection {
@@ -53,16 +59,21 @@ impl Selection {
                 self.mode = Mode::Range;
                 self.dragging = true;
                 self.clicks = 0;
-                self.last = Some(at);
+                self.last = None;
+                self.last_at = None;
             }
             return;
         }
-        self.clicks = if !self.dragging && self.last == Some(at) && self.clicks < 3 {
-            self.clicks + 1
-        } else {
-            1
-        };
+        let now = Instant::now();
+        let repeat = !self.dragging
+            && self.last == Some(at)
+            && self.clicks < 3
+            && self
+                .last_at
+                .is_some_and(|then| then.elapsed() < DOUBLE_CLICK);
+        self.clicks = if repeat { self.clicks + 1 } else { 1 };
         self.last = Some(at);
+        self.last_at = Some(now);
         self.anchor = Some(at);
         self.head = Some(at);
         self.dragging = true;
@@ -78,6 +89,9 @@ impl Selection {
             self.head = Some(at);
             self.mode = Mode::Range;
             self.dragging = true;
+            self.clicks = 0;
+            self.last = None;
+            self.last_at = None;
         }
     }
 
@@ -98,29 +112,7 @@ impl Selection {
         let Some((start, end)) = self.bounds(lines) else {
             return String::new();
         };
-        let mut out = String::new();
-        let last = end.line.min(lines.len().saturating_sub(1));
-        for i in start.line.min(lines.len())..=last {
-            let Some(ln) = lines.get(i) else { break };
-            let chars: Vec<char> = clean(ln).chars().collect();
-            let from = if i == start.line {
-                char_at(&clean(ln), start.col, false).min(chars.len())
-            } else {
-                0
-            };
-            let to = if i == end.line {
-                char_at(&clean(ln), end.col, true).min(chars.len())
-            } else {
-                chars.len()
-            };
-            for &c in chars.iter().take(to).skip(from) {
-                out.push(c);
-            }
-            if i < last && ln.hard {
-                out.push('\n');
-            }
-        }
-        out
+        slice(lines, start, end)
     }
 
     pub(crate) fn rich(&self, lines: &[Line]) -> Option<String> {
@@ -195,11 +187,17 @@ impl Selection {
         out
     }
 
+    /// The one effective range: a selection is active only when it covers transcript text.
     fn bounds(&self, lines: &[Line]) -> Option<(Point, Point)> {
         let a = self.anchor?;
         let b = self.head?;
-        match self.mode {
-            Mode::Range => (a != b).then_some((a.min(b), a.max(b))),
+        let (start, end) = match self.mode {
+            Mode::Range => {
+                if a == b {
+                    return None;
+                }
+                (a.min(b), a.max(b))
+            }
             Mode::Word => {
                 let ln = lines.get(a.line)?;
                 let text = clean(ln);
@@ -213,7 +211,7 @@ impl Selection {
                         line: a.line,
                         col: col_at(&text, last),
                     },
-                ))
+                ))?
             }
             Mode::Line => {
                 let ln = lines.get(a.line)?;
@@ -226,10 +224,38 @@ impl Selection {
                         line: a.line,
                         col: usize::MAX,
                     },
-                ))
+                ))?
             }
+        };
+        (!slice(lines, start, end).is_empty()).then_some((start, end))
+    }
+}
+
+/// Clean literal text between two points, without consulting selection state.
+fn slice(lines: &[Line], start: Point, end: Point) -> String {
+    let mut out = String::new();
+    let last = end.line.min(lines.len().saturating_sub(1));
+    for i in start.line.min(lines.len())..=last {
+        let Some(ln) = lines.get(i) else { break };
+        let chars: Vec<char> = clean(ln).chars().collect();
+        let from = if i == start.line {
+            char_at(&clean(ln), start.col, false).min(chars.len())
+        } else {
+            0
+        };
+        let to = if i == end.line {
+            char_at(&clean(ln), end.col, true).min(chars.len())
+        } else {
+            chars.len()
+        };
+        for &c in chars.iter().take(to).skip(from) {
+            out.push(c);
+        }
+        if i < last && ln.hard {
+            out.push('\n');
         }
     }
+    out
 }
 
 /// Display column where the char at `char_idx` starts, counting wide chars as two columns.

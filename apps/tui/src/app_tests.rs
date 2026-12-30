@@ -416,17 +416,54 @@ fn click(app: &mut App, col: u16, row: u16, now: Instant) {
 fn wide_cell(app: &mut App, term: &mut crate::testing::Term, now: Instant) -> (u16, u16) {
     let shown = term.draw(app, now);
     let rows: Vec<&str> = shown.lines().collect();
+    let found = rows.iter().enumerate().find_map(|(row, line)| {
+        line.find('中')
+            .and_then(|col| Some((u16::try_from(row).ok()?, u16::try_from(col).ok()?)))
+    });
+    let Some((row, col)) = found else {
+        panic!("the wide character was not drawn: {shown}");
+    };
+    (col + 1, row)
+}
+
+#[test]
+fn a_width_resize_clears_a_selection_so_ctrl_c_cannot_copy_stale_text() {
+    let now = Instant::now();
+    let mut app = app();
+    app.event(
+        Event::Answer(
+            "The quick brown fox jumps over the lazy dog and keeps going across the row.".into(),
+        ),
+        now,
+    );
+    let mut term = crate::testing::Term::new(&app);
+    let shown = term.draw(&mut app, now);
+    let rows: Vec<&str> = shown.lines().collect();
     let row = rows
         .iter()
-        .position(|r| r.contains('中'))
+        .position(|r| r.contains("The quick brown fox"))
         .and_then(|r| u16::try_from(r).ok())
         .unwrap_or(0);
-    let col = rows[usize::from(row)]
-        .find('中')
+    let start = rows[usize::from(row)]
+        .find("quick")
         .and_then(|c| u16::try_from(c).ok())
-        .unwrap_or(0)
-        + 1;
-    (col, row)
+        .unwrap_or(0);
+    for input in select((start, row), (start + 11, row)) {
+        app.input(input, now);
+    }
+    let shown = term.draw(&mut app, now);
+    assert!(term.inverse(row, start), "selected before resize: {shown}");
+    app.input(Input::Resize(40, 20), now);
+    let mut term = crate::testing::Term::new(&app);
+    let _shown = term.draw(&mut app, now);
+    let highlighted = (0..u16::try_from(app.content_rows()).unwrap_or(0))
+        .flat_map(|r| (0..40u16).map(move |c| (r, c)))
+        .any(|(r, c)| term.inverse(r, c));
+    assert!(!highlighted, "a resize must clear the stale selection");
+    typed(&mut app, "a draft", now);
+    assert_eq!(app.input(ctrl('c'), now), None, "Ctrl-C clears the draft");
+    assert!(app.composer.is_empty());
+    assert_eq!(app.input(ctrl('c'), now), Some(Action::Quit));
 }
 
 #[test]

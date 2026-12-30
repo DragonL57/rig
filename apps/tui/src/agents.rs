@@ -189,6 +189,9 @@ impl App {
         let Some(at) = self.views.find(&self.views.shown) else {
             return;
         };
+        // The rows are about to be printed again at a new offset or width: old selection
+        // coordinates would highlight and copy the wrong words.
+        self.selection.clear();
         (self.views.replay, self.views.stale) = (true, true);
         if let Some(answer) = &mut self.views.sessions[at].writing {
             answer.replayed();

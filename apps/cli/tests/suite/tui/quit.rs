@@ -94,3 +94,41 @@ fn ctrl_c_clears_a_draft_then_a_second_confirms_quit() {
     term.press(key::CTRL_C);
     assert!(term.exited(super::LONG).is_some(), "the second Ctrl-C quit");
 }
+
+/// A drag across blank cells selects no characters and must not trap Ctrl-C.
+#[test]
+fn a_blank_drag_does_not_steal_ctrl_c() {
+    let model = Model::start(vec![Reply::done("First paragraph.\n\nSecond paragraph.")]);
+    let mut term = Term::start(&model, &[]);
+    term.type_text("write two paragraphs").press(key::ENTER);
+    let screen = term.wait_for("Worked for", super::LONG);
+    let rows: Vec<&str> = screen.lines().collect();
+    let blank = rows
+        .iter()
+        .position(|line| line.contains("First paragraph."))
+        .and_then(|first| {
+            (rows
+                .get(first + 2)
+                .is_some_and(|line| line.contains("Second paragraph.")))
+            .then(|| u16::try_from(first + 2).ok())
+            .flatten()
+        });
+    assert!(blank.is_some(), "the separator row is on screen:\n{screen}");
+    if let Some(row) = blank {
+        term.press(&format!(
+            "\x1b[<0;1;{row}M\x1b[<32;10;{row}M\x1b[<0;10;{row}m"
+        ));
+    }
+    assert!(!term.has_inverse(), "no blank cells are highlighted");
+    term.press(key::CTRL_C).press(key::CTRL_C);
+    assert!(
+        term.exited(super::LONG).is_some(),
+        "Ctrl-C quit after the blank drag:\n{}",
+        term.screen()
+    );
+    assert!(
+        !term.screen().contains("Copied the selection"),
+        "nothing was copied:\n{}",
+        term.screen()
+    );
+}

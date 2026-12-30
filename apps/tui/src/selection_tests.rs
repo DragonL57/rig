@@ -1,4 +1,5 @@
 use super::{Line, Point, Selection};
+use std::time::{Duration, Instant};
 
 fn line(text: &str, hard: bool, gutter: usize, html: Option<&str>) -> Line {
     Line {
@@ -179,6 +180,73 @@ fn a_line_click_on_an_empty_line_selects_nothing() {
     sel.press(pt(0, 0), false);
     sel.release();
     assert!(!sel.active(&lines), "there is no line text to select");
+    assert_eq!(sel.plain(&lines), "");
+}
+
+#[test]
+fn a_drag_over_blank_cells_selects_nothing() {
+    let lines = vec![line("", true, 0, None), line("hi", true, 0, None)];
+    let mut sel = Selection::default();
+    drag(&mut sel, pt(0, 0), pt(0, 8));
+    assert!(!sel.active(&lines));
+    assert_eq!(sel.plain(&lines), "");
+    assert!(sel.spans(&lines, &[vec![]], 0).is_empty());
+}
+
+#[test]
+fn a_drag_entirely_past_a_short_line_selects_nothing() {
+    let lines = vec![line("hi", true, 0, None)];
+    let mut sel = Selection::default();
+    drag(&mut sel, pt(0, 5), pt(0, 20));
+    assert!(!sel.active(&lines));
+    assert_eq!(sel.plain(&lines), "");
+}
+
+#[test]
+fn a_range_whose_lines_disappeared_selects_nothing() {
+    let lines = vec![line("a", true, 0, None)];
+    let mut sel = Selection::default();
+    drag(&mut sel, pt(3, 0), pt(3, 5));
+    assert!(!sel.active(&lines));
+    assert_eq!(sel.plain(&lines), "");
+    assert_eq!(sel.rich(&lines), None);
+}
+
+#[test]
+fn selecting_spaces_inside_a_line_is_still_valid() {
+    let lines = vec![line("a   b", true, 0, None)];
+    let mut sel = Selection::default();
+    drag(&mut sel, pt(0, 1), pt(0, 4));
+    assert!(sel.active(&lines));
+    assert_eq!(sel.plain(&lines), "   ");
+}
+
+#[test]
+fn clicks_outside_the_double_click_window_do_not_select_a_word() {
+    let lines = vec![line("hello world", true, 0, None)];
+    let mut sel = Selection::default();
+    sel.press(pt(0, 1), false);
+    sel.release();
+    sel.last_at = Some(
+        Instant::now()
+            .checked_sub(Duration::from_secs(2))
+            .unwrap_or_else(Instant::now),
+    );
+    sel.press(pt(0, 1), false);
+    sel.release();
+    assert!(!sel.active(&lines));
+    assert_eq!(sel.plain(&lines), "");
+}
+
+#[test]
+fn a_click_at_a_drag_anchor_starts_fresh() {
+    let lines = vec![line("hello world", true, 0, None)];
+    let mut sel = Selection::default();
+    drag(&mut sel, pt(0, 0), pt(0, 5));
+    assert_eq!(sel.plain(&lines), "hello");
+    sel.press(pt(0, 0), false);
+    sel.release();
+    assert!(!sel.active(&lines));
     assert_eq!(sel.plain(&lines), "");
 }
 

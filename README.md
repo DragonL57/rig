@@ -75,7 +75,7 @@ Up to eight agents work at once, and up to eight sessions stand side by side in 
 
 Rig writes in plain words. It gives you the answer first, uses short sentences, and keeps every fact, path, and command exact. Steps, choices, callouts, figures, code, and sources are drawn with native terminal rendering, so no markup characters show on screen.
 
-Select text in the transcript with the mouse as you would in a document, then press Ctrl-C, Ctrl-Shift-C or Ctrl-Y to copy it. Soft wraps are joined, hard line breaks, indentation and code stay as they were written, and pasting into a rich editor keeps the formatting. Copying with a selection does not stop a running task; with no selection, Ctrl-C still stops it.
+Select text in the transcript with the mouse as you would in a document; a lone click is not a selection. With a real selection, press Ctrl-C, Ctrl-Shift-C or Ctrl-Y to copy clean text with its formatting without stopping a running task: soft wraps are joined, hard line breaks, indentation and code stay as they were written, and pasting into a rich editor keeps the formatting. With no selection, Ctrl-C clears what you typed first (↑ brings the discarded draft back, `↑ brings it back · ctrl-c again to quit`) and a second Ctrl-C quits, or stops a running task (a second Ctrl-C then quits).
 
 <p align="center">
   <img src="docs/assets/files-dark.svg" alt="An answer as rig draws it in a terminal: a file tree, code under its file's name, a diff, a formula, a quote with its source and a footnote" width="49%">

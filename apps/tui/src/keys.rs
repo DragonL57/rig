@@ -24,7 +24,14 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let copy = ctrl && matches!(key.code, KeyCode::Char('c' | 'y'));
         if copy {
-            return SelectionKey::Copy(self.selection_copy());
+            return match self.selection_copy() {
+                Some(action) => SelectionKey::Copy(action),
+                // A selection with no text cannot own the key: let it reach normal handling.
+                None => {
+                    self.selection.clear();
+                    SelectionKey::Pass
+                }
+            };
         }
         self.selection.clear();
         if key.code == KeyCode::Esc {
@@ -35,7 +42,7 @@ impl App {
 
     pub(super) fn key(&mut self, key: KeyEvent, now: Instant) -> Option<Action> {
         match self.selection_key(&key) {
-            SelectionKey::Copy(action) => return action,
+            SelectionKey::Copy(action) => return Some(action),
             SelectionKey::Esc => return None,
             SelectionKey::Pass => {}
         }
@@ -321,7 +328,7 @@ impl App {
 
 /// How a key with an active selection was taken.
 enum SelectionKey {
-    Copy(Option<Action>),
+    Copy(Action),
     Esc,
     Pass,
 }
