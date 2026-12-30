@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.2.1
+
+- A choice saved with `/login` or `/model` inherits into every new session and is no longer
+  displaced by an ambient `RIG_PROVIDER`, `RIG_MODEL` or `RIG_REASONING` exported by the surrounding
+  shell or agent; explicit flags and ambient values in one-task runs (`rig exec`, `-p`, CI) still
+  override it (A4, K5).
 - Add `"mode"` in `~/.config/rig/settings.json` to choose the mode a run starts in (e.g.
   `"bypass"`), overridden for one run by `--mode` or `-y` (ARCHITECTURE.md K5).
 

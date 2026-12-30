@@ -54,6 +54,25 @@ fn the_header_names_the_model_model_switched_to() {
 }
 
 #[test]
+fn a_session_inherits_the_saved_model_over_an_ambient_model_variable() {
+    // The bug a person hit: an agent or shell exporting `RIG_MODEL` displaced the model and
+    // reasoning saved with /login, so every new session started on its model instead.
+    let model = Model::start(vec![]);
+    let term = Term::with_settings(
+        &model,
+        &[],
+        &[("RIG_MODEL", "deepseek/deepseek-v4.1-flash")],
+        &serde_json::json!({
+            "provider": "openrouter",
+            "model": "anthropic/claude-haiku-5.5",
+            "reasoning": "high"
+        }),
+    );
+    let screen = term.wait_for("· openrouter · anthropic/claude-haiku-5.5 ·", LONG);
+    assert!(!screen.contains("deepseek/deepseek-v4.1-flash"), "{screen}");
+}
+
+#[test]
 fn a_model_switch_names_the_settings_file_from_the_home_directory() {
     // The full path of a temporary home filled three rows of the screen; a person knows it as ~.
     let model = Model::start(vec![]);

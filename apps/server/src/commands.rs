@@ -16,12 +16,61 @@ pub(crate) mod sessions;
 pub(crate) mod signin;
 pub(crate) mod update;
 
-use clap::Parser;
+use clap::parser::{ArgMatches, ValueSource};
+use clap::{CommandFactory, FromArgMatches};
 
-use crate::cli::{Cli, Command, ExecCommand, ResumeArgs, joined};
+use crate::choice;
+use crate::cli::{Cli, Command, ExecCommand, ModelOptions, ResumeArgs, joined};
 use crate::error::{self, Failure};
 use crate::{exit, logs};
 use run::{Front, Kind};
+
+/// Parse the command line, letting a choice saved with `/login` or `/model` inherit over model
+/// options that only the surrounding environment supplied (`RIG_MODEL` and friends). Precedence:
+/// an explicit flag beats the saved choice; an ambient `RIG_*` value beats it only in a one-task
+/// run (`rig exec`, `-p`, CI) or when nothing is saved (A4, K5).
+fn parse_cli() -> Result<Cli, clap::Error> {
+    let matches = Cli::command().try_get_matches()?;
+    let mut cli = Cli::from_arg_matches(&matches)?;
+    let one_task = cli.print || matches!(cli.command, Some(Command::Exec(_)));
+    // Strict saved-choice priority for interactive sessions: an agent or shell exporting
+    // `RIG_MODEL` must not displace what the person chose with `/login` or `/model`, even when
+    // that choice is not signed in to (they can repair it with /login).
+    if !one_task && choice::saved().is_some() {
+        inherit_saved(&mut cli.run.models, Some(&matches));
+        let sub = matches.subcommand().map(|(_, matches)| matches);
+        match &mut cli.command {
+            Some(Command::Acp(args)) => inherit_saved(&mut args.run.models, sub),
+            Some(Command::Resume(args)) => inherit_saved(&mut args.run.models, sub),
+            Some(Command::Doctor(args)) => inherit_saved(&mut args.models, sub),
+            Some(Command::Exec(_))
+            | Some(Command::Decide(_))
+            | Some(Command::Sessions)
+            | Some(Command::Spend { .. })
+            | Some(Command::Logout)
+            | None => {}
+        }
+    }
+    Ok(cli)
+}
+
+/// Drop model options that came only from the environment, so the choice saved in `settings.json`
+/// is the base an interactive session starts from (A4). An explicit flag stays; with `-m` alone
+/// and an ambient `RIG_PROVIDER`, dropping the provider means `-m` resolves against the saved
+/// provider. Without a saved choice the environment still supplies the first model, and in
+/// one-task runs it still wins (CI, `rig exec`, `-p`).
+fn inherit_saved(models: &mut ModelOptions, matches: Option<&ArgMatches>) {
+    let Some(matches) = matches else { return };
+    for (name, option) in [
+        ("provider", &mut models.provider),
+        ("model", &mut models.model),
+        ("reasoning", &mut models.reasoning),
+    ] {
+        if matches.value_source(name) == Some(ValueSource::EnvVariable) {
+            *option = None;
+        }
+    }
+}
 
 /// The process's command line parsed and its command run, a session shown at this terminal
 /// through `front`, the binary's side; the process's exit code.
@@ -43,7 +92,7 @@ pub fn main(front: &'static dyn Front) -> i32 {
         }
         logs::start(&config);
     }
-    let cli = match Cli::try_parse() {
+    let cli = match parse_cli() {
         Ok(cli) => cli,
         Err(error) => {
             // `--help` and `--version` come here too, and are no error; a closed pipe while they

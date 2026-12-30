@@ -262,16 +262,21 @@ impl ResumeArgs {
 pub(crate) struct ModelOptions {
     /// Where the agent's chat model comes from: a provider of the model catalog (models.dev), by
     /// id: openai (a ChatGPT sign-in or a key), openrouter, anthropic, deepseek, xai… Default:
-    /// the one /login saved, else the one signed in to.
+    /// the one /login saved, else the one signed in to. In a session, an ambient `RIG_PROVIDER`
+    /// does not displace a saved choice; an explicit flag, or an ambient value in `rig exec` / `-p`,
+    /// still overrides it.
     #[arg(long, value_name = "PROVIDER", env = "RIG_PROVIDER")]
     pub provider: Option<String>,
     /// The agent's chat model, a model id of the provider's (any OpenRouter id works). Default:
-    /// the one /login saved, else the provider's default.
+    /// the one /login saved, else the provider's default. In a session, an ambient `RIG_MODEL`
+    /// does not displace a saved choice; an explicit `-m`, or an ambient value in `rig exec` / `-p`,
+    /// still overrides it.
     #[arg(short = 'm', long, value_name = "MODEL", env = "RIG_MODEL")]
     pub model: Option<String>,
     /// How much the chat model reasons: off, minimal, low, medium, high, xhigh, max or ultra, as
     /// far as the model takes it (/login lists its levels). Default: the one /login saved, else the
-    /// model's own.
+    /// model's own. In a session, an ambient `RIG_REASONING` does not displace a saved choice; an
+    /// explicit flag, or an ambient value in `rig exec` / `-p`, still overrides it.
     #[arg(long, value_name = "LEVEL", env = "RIG_REASONING")]
     pub reasoning: Option<String>,
 }

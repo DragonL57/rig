@@ -16,7 +16,9 @@ Exit codes: 0 done, 1 no data matched --schema, 2 out of turns, time or budget, 
 or usage, 130 interrupted.
 
 Environment: OPENROUTER_API_KEY (else the key /login saved), RIG_PROVIDER, RIG_MODEL,
-RIG_REASONING, RIG_DECISION_MODEL (decide, doctor), RIG_MODELS_REFRESH (0: no background
+RIG_REASONING (set the first model when none is saved; in a session an ambient value does not
+displace the choice /login or /model saved, while an ambient value overrides it in rig exec / -p or CI),
+RIG_DECISION_MODEL (decide, doctor), RIG_MODELS_REFRESH (0: no background
 catalog refresh), RIG_UPDATE_CHECK (0: no release notices in a session),
 RIG_LOCAL (0: no look for Ollama, LM Studio or llama.cpp on this
 machine; what settings.json names under `local` and `hosts` stays), OLLAMA_HOST, RIG_SESSIONS (where sessions are kept, default ~/.rig/sessions), RIG_RECORD

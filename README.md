@@ -42,7 +42,10 @@ curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.
 cd your-project && rig
 ```
 
-Type `/login` to pick a model, then ask: `the median test fails, fix it`. [Windows (beta) and other ways to install](docs/install.md).
+Type `/login` to pick a model, then ask: `the median test fails, fix it`. Your choice of model and
+reasoning is saved in `~/.config/rig/settings.json` and every new session inherits it, even when
+the surrounding shell exports `RIG_MODEL`; `--model` or `RIG_MODEL` in `rig exec` still overrides
+it for one run. [Windows (beta) and other ways to install](docs/install.md).
 
 ## What it does
 
@@ -55,7 +58,7 @@ Type `/login` to pick a model, then ask: `the median test fails, fix it`. [Windo
 
 ## Benchmarks
 
-No benchmarks are recorded yet for rig 0.2.0; see [Benchmark](benchmark/README.md) to run them.
+No benchmarks are recorded yet for rig 0.2.1; see [Benchmark](benchmark/README.md) to run them.
 
 ## At your terminal
 

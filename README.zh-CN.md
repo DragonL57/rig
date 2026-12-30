@@ -62,7 +62,7 @@ rig exec --provider deepseek -m deepseek-flash "找出 src/ 中没有测试的�
 
 使用本机模型时不需要密钥：rig 会找到正在运行的 Ollama、LM Studio 和 `llama-server`。
 
-rig 0.2.0 尚无基准测试记录；运行方法见 [Benchmark](benchmark/README.md)。
+rig 0.2.1 尚无基准测试记录；运行方法见 [Benchmark](benchmark/README.md)。
 
 ## 它如何工作
 

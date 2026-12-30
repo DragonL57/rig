@@ -95,6 +95,20 @@ impl Term {
         term
     }
 
+    /// `rig` with `args` and the variables `env`, its `settings` saved before it starts.
+    pub(crate) fn with_settings(
+        model: &Model,
+        args: &[&str],
+        env: &[(&str, &str)],
+        settings: &serde_json::Value,
+    ) -> Self {
+        let home = place();
+        home.with_settings(settings);
+        let term = Self::spawn_at(home, model, args, env);
+        term.wait_for("❯", Duration::from_secs(10));
+        term
+    }
+
     /// A session in a workspace where `saved` sessions were saved before.
     pub(crate) fn after(model: &Model, saved: u64) -> Self {
         let home = place();

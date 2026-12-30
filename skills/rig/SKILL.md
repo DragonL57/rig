@@ -183,17 +183,17 @@ Options:
 
 Model:
       --provider <PROVIDER>
-          Where the agent's chat model comes from: a provider of the model catalog (models.dev), by id: openai (a ChatGPT sign-in or a key), openrouter, anthropic, deepseek, xai… Default: the one /login saved, else the one signed in to
+          Where the agent's chat model comes from: a provider of the model catalog (models.dev), by id: openai (a ChatGPT sign-in or a key), openrouter, anthropic, deepseek, xai… Default: the one /login saved, else the one signed in to. In a session, an ambient `RIG_PROVIDER` does not displace a saved choice; an explicit flag, or an ambient value in `rig exec` / `-p`, still overrides it
           
           [env: RIG_PROVIDER=]
 
   -m, --model <MODEL>
-          The agent's chat model, a model id of the provider's (any OpenRouter id works). Default: the one /login saved, else the provider's default
+          The agent's chat model, a model id of the provider's (any OpenRouter id works). Default: the one /login saved, else the provider's default. In a session, an ambient `RIG_MODEL` does not displace a saved choice; an explicit `-m`, or an ambient value in `rig exec` / `-p`, still overrides it
           
           [env: RIG_MODEL=]
 
       --reasoning <LEVEL>
-          How much the chat model reasons: off, minimal, low, medium, high, xhigh, max or ultra, as far as the model takes it (/login lists its levels). Default: the one /login saved, else the model's own
+          How much the chat model reasons: off, minimal, low, medium, high, xhigh, max or ultra, as far as the model takes it (/login lists its levels). Default: the one /login saved, else the model's own. In a session, an ambient `RIG_REASONING` does not displace a saved choice; an explicit flag, or an ambient value in `rig exec` / `-p`, still overrides it
           
           [env: RIG_REASONING=]
 

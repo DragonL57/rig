@@ -21,7 +21,7 @@ directory is not on your `PATH`, and checks the archive against the release's `S
 It is [scripts/install.sh](../scripts/install.sh) as `main` has it; read it before you run it. To pin a release:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | RIG_VERSION=0.2.0 sh
+curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | RIG_VERSION=0.2.1 sh
 ```
 
 ## Windows

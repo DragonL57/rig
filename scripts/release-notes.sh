@@ -3,7 +3,7 @@
 # `## [X.Y.Z]` or `## X.Y.Z - date`) up to the next `## ` heading. The release workflow uses it
 # as the GitHub release's notes, and fails when the section is missing or empty.
 #
-#   scripts/release-notes.sh 0.2.0
+#   scripts/release-notes.sh 0.2.1
 set -eu
 
 version=${1:?usage: release-notes.sh VERSION}

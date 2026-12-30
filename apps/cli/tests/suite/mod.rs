@@ -15,6 +15,8 @@ mod aps;
 #[cfg(unix)]
 mod autocompact;
 #[cfg(unix)]
+mod choice;
+#[cfg(unix)]
 mod decide;
 #[cfg(unix)]
 mod doctor;
