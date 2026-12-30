@@ -17,6 +17,7 @@ use crate::common::shot;
 use crate::common::term::Term;
 
 mod agents;
+mod human;
 mod jobs;
 mod plugins;
 mod session;

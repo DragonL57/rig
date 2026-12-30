@@ -34,6 +34,8 @@ const PREVIOUS_LIMIT: usize = 8 * 1024;
 const ANSWER_LIMIT: usize = 1500;
 /// Bytes of one earlier task: a goal may carry a whole piped file in its `<stdin>` block.
 const GOAL_LIMIT: usize = 500;
+/// How Human Writing's structure is drawn natively by the interface (`context/human.md`).
+const NATIVE: &str = include_str!("context/human.md");
 
 /// Where the run happens, as the context block's first part says it.
 pub(crate) struct Environment<'a> {
@@ -81,8 +83,9 @@ pub(crate) struct Gathered {
 pub(crate) fn gather(environment: &Environment) -> Gathered {
     let forms = match environment.answer {
         Answer::Drawn(sections) => format!(
-            "<answer_format>\n{}\n</answer_format>",
-            crate::components::prompt(sections)
+            "<answer_format>\n{}\n\n{}\n</answer_format>",
+            crate::components::prompt(sections),
+            NATIVE
         ),
         Answer::Plain => String::new(),
     };

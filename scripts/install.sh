@@ -5,7 +5,7 @@
 # (the same file as main has it: https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh)
 #
 # Environment:
-#   RIG_VERSION      a release such as 0.2.1 (default: the latest)
+#   RIG_VERSION      a release such as 0.2.2 (default: the latest)
 #   RIG_INSTALL_DIR  where the binary goes (default: $HOME/.local/bin)
 #
 # It downloads rig-cli-<target>.tar.gz and SHA256SUMS from the release, refuses an archive whose

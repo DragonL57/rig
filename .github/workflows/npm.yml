@@ -8,7 +8,7 @@
 # Called by release.yml after the GitHub release. Run by hand for a version released before this
 # workflow existed:
 #
-#   gh workflow run npm.yml --ref main -f version=0.2.1 -f publish=true
+#   gh workflow run npm.yml --ref main -f version=0.2.2 -f publish=true
 #
 # With `publish` false the packing and the smoke test run, the tarballs stay in the run's `npm`
 # artifact, nothing is published. Publishing is from main or the version's tag; a package npm has

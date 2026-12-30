@@ -58,12 +58,36 @@ fn an_answer_the_interface_draws_is_told_the_forms_it_draws_and_a_plain_one_is_n
     assert!(forms < instructions, "{drawn}");
     assert!(drawn.contains("> [!STEPS]") && drawn.contains("\n</answer_format>\n\n"));
     let plain = gather(&environment(scratch.path())).lasting;
+    for needed in [
+        "# Native rendering",
+        "#### Best case",
+        "not a prose quote block",
+    ] {
+        assert!(drawn.contains(needed), "missing {needed:?} in {drawn}");
+        assert!(!plain.contains(needed), "{needed:?} in {plain}");
+        assert!(!asked_lean.contains(needed), "{needed:?} in {asked_lean}");
+    }
     assert!(
         !plain.contains("answer_format") && !plain.contains("[!"),
         "{plain}"
     );
     // A lean conversation is told none, whatever draws its answer (K10).
     assert_eq!(asked_lean, plain);
+}
+
+#[test]
+fn the_native_bridge_is_told_when_widgets_are_enabled_too() {
+    let scratch = Scratch::new();
+    let with_widgets = gather(&Environment {
+        answer: Answer::Drawn(flowdown_widgets::Sections::all()),
+        ..environment(scratch.path())
+    })
+    .lasting;
+    assert!(with_widgets.contains("<slider"), "{with_widgets}");
+    assert!(
+        with_widgets.contains("# Native rendering"),
+        "{with_widgets}"
+    );
 }
 
 #[cfg(unix)]

@@ -99,6 +99,26 @@ fn a_model_on_this_machine_is_asked_the_lean_way_and_any_other_in_full() {
 }
 
 #[test]
+fn human_writing_is_taught_in_full_and_not_in_the_lean_way() {
+    let (lean, full) = (
+        exec(&["--provider", "box"], &json!({})),
+        exec(&[], &json!({})),
+    );
+    let full_rules = &texts(&full[0])[0];
+    let lean_rules = &texts(&lean[0])[0];
+    assert!(full_rules.contains("# Human Writing"), "{full_rules}");
+    assert!(!lean_rules.contains("# Human Writing"), "{lean_rules}");
+    // A lean conversation is told no drawn forms (K10), and stays within its size.
+    let sent = lean[0].to_string();
+    assert!(!sent.contains("[!"), "{sent}");
+    assert!(
+        before_the_goal(&lean[0]) < LEAN,
+        "{}",
+        before_the_goal(&lean[0])
+    );
+}
+
+#[test]
 fn the_flag_decides_over_the_settings_and_they_over_the_model() {
     let is_lean = |args: &[&str], more: Value| tools(&exec(args, &more)[0]).len() == 2;
     let here = |args: &[&'static str]| [&["--provider", "box"], args].concat();

@@ -311,7 +311,7 @@ Install rig and run `rig exec` yourself. On a runner that is a script step:
       </dev/null > review.json
 ```
 
-To pin a release, set `RIG_VERSION` for `sh`: `curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | RIG_VERSION=0.2.1 sh`. The action also runs rig with `--timeout` (900 seconds by default) and `RIG_MODELS_REFRESH=0`, which turns off the background fetch of a newer model catalog; add them as you need.
+To pin a release, set `RIG_VERSION` for `sh`: `curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | RIG_VERSION=0.2.2 sh`. The action also runs rig with `--timeout` (900 seconds by default) and `RIG_MODELS_REFRESH=0`, which turns off the background fetch of a newer model catalog; add them as you need.
 
 Two details matter on a runner:
 

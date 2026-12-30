@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.2.2
+
+- Write replies in the plain Human Writing style by default: answer first, short active sentences,
+  exact facts, paths and commands, no filler (ARCHITECTURE.md C7). Where the interface draws an
+  answer, `<answer_format>` now carries `context/human.md`, which maps that structure onto
+  flowdown's native forms so steps, choices, callouts, figures, code and sources render without
+  markup on screen (ARCHITECTURE.md C4, L7; lean runs keep their short core rules, K10).
+
 ## 0.2.1
 
 - A choice saved with `/login` or `/model` inherits into every new session and is no longer
