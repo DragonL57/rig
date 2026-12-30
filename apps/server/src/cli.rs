@@ -348,7 +348,8 @@ pub(crate) struct RunOptions {
     /// A named set of rules on what runs without asking: default (work in the workspace, in the
     /// sandbox; what reaches further is asked), plan (read-only: commands in the read-only
     /// sandbox, file changes refused), bypass (everything runs, as -y), or your own from `modes`
-    /// in ~/.config/rig/settings.json. Also accepted as --permission-mode.
+    /// in ~/.config/rig/settings.json. The starting mode is `mode` in that file, else default;
+    /// --mode and -y override it for one run. Also accepted as --permission-mode.
     #[arg(
         long,
         value_name = "MODE",

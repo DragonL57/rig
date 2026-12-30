@@ -97,6 +97,45 @@ fn yes_chooses_bypass_nothing_the_default_and_an_unknown_name_lists_them() {
 }
 
 #[test]
+fn the_starting_mode_comes_from_settings_and_flags_win() {
+    assert_eq!(
+        of(r#"{"mode": "bypass"}"#)
+            .unwrap()
+            .choose(None, false)
+            .unwrap()
+            .name(),
+        "bypass"
+    );
+    let modes = of(r#"{"mode": "plan", "modes": {"review": {}}}"#).unwrap();
+    assert_eq!(modes.choose(None, false).unwrap().name(), "plan");
+    assert_eq!(
+        modes.choose(Some("review"), false).unwrap().name(),
+        "review"
+    );
+    assert_eq!(modes.choose(None, true).unwrap().name(), "bypass");
+    let modes = of(r#"{"mode": "review", "modes": {"review": {}}}"#).unwrap();
+    assert_eq!(modes.choose(None, false).unwrap().name(), "review");
+}
+
+#[test]
+fn a_starting_mode_that_cannot_be_read_names_the_file_and_the_modes() {
+    for text in [
+        r#"{"mode": 3}"#,
+        r#"{"mode": "nosuch"}"#,
+        r#"{"mode": "nosuch", "modes": {"review": {}}}"#,
+    ] {
+        let error = of(text).unwrap_err();
+        assert!(
+            error.contains("/c/settings.json") && error.contains("`mode`"),
+            "{error}"
+        );
+        if text.contains("nosuch") {
+            assert!(error.contains("default, plan, bypass"), "{error}");
+        }
+    }
+}
+
+#[test]
 fn shift_tab_goes_round_every_mode() {
     let modes = of(r#"{"modes":{"review":{}}}"#).unwrap();
     let mut now = modes.named("default").unwrap();

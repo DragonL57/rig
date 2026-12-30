@@ -45,7 +45,7 @@ model must escalate it, which an `exec` with no terminal refuses (there is no on
 | --- | --- |
 | `-C, --cd DIR` | The workspace: paths resolve in it and files change only inside it. Default: the current directory. |
 | `-i, --image FILE` | Pictures (PNG, JPEG, GIF, WebP) attached to the first task, in a session or in `exec`. Repeat it, or separate them with commas. A file that is missing or not a picture is a usage error, before any model is called. |
-| `--mode MODE` | A named set of rules: `default`, `plan`, `bypass`, or your own from `settings.json` (see [Modes and approvals](modes.md)). Also `--permission-mode`. Default: `default`. |
+| `--mode MODE` | A named set of rules: `default`, `plan`, `bypass`, or your own from `settings.json` (see [Modes and approvals](modes.md)). Also `--permission-mode`. Default: `mode` in `settings.json`, else `default`. |
 | `--allow RULE`, `--deny RULE` | Add a rule to the mode's for this run: `bash(cargo test *)`, `bash(git push *)`, `jobs` ([the syntax](modes.md#rules)). Repeat them. A deny refuses in every mode, `-y` included. |
 | `--plugin-dir DIR` | Load a plugin: its skills, MCP servers and hooks ([Plugins](#plugins)). It [runs with your rights](../SECURITY.md#what-rig-can-do-on-your-machine). Repeat it. |
 | `-y, --yes` | `--mode bypass`: allow commands and file changes without asking. Also `--yolo` and `--dangerously-skip-permissions`. Giving it with `--mode` is a usage error. |

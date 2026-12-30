@@ -59,7 +59,7 @@ No benchmarks are recorded yet for rig 0.2.0; see [Benchmark](benchmark/README.m
 
 ## At your terminal
 
-Up to eight agents work at once, and up to eight sessions stand side by side in a project. Answers are drawn as they are written, formulas, charts and tables included. With `"widgets": true` in `~/.config/rig/settings.json` an answer can also hold sliders, switches and buttons you work from the keyboard, as in the film above.
+Up to eight agents work at once, and up to eight sessions stand side by side in a project. Answers are drawn as they are written, formulas, charts and tables included. With `"widgets": true` in `~/.config/rig/settings.json` an answer can also hold sliders, switches and buttons you work from the keyboard, as in the film above. Set `"mode": "bypass"` in the same file to start every run without approvals; `--mode` and `-y` override it for one run ([modes and trust](docs/modes.md)).
 
 <p align="center">
   <img src="docs/assets/files-dark.svg" alt="An answer as rig draws it in a terminal: a file tree, code under its file's name, a diff, a formula, a quote with its source and a footnote" width="49%">

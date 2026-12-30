@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `"mode"` in `~/.config/rig/settings.json` to choose the mode a run starts in (e.g.
+  `"bypass"`), overridden for one run by `--mode` or `-y` (ARCHITECTURE.md K5).
+
 ## 0.2.0
 
 - Add native `web_search` (Exa Search API) on `EXA_API_KEY` (ARCHITECTURE.md B1a, B6): gated

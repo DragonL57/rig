@@ -44,7 +44,11 @@ const BUILT_IN: [BuiltIn; 3] = [
 ];
 
 #[derive(Debug, Clone)]
-pub(crate) struct Modes(Vec<Mode>);
+pub(crate) struct Modes {
+    all: Vec<Mode>,
+    /// The mode a run starts in when `-y` and `--mode` are not given (`mode` in settings).
+    start: String,
+}
 
 impl Modes {
     /// The built-in modes alone.
@@ -54,14 +58,17 @@ impl Modes {
             let rules = Rules::new(&owned(allow), &[]).unwrap_or_default();
             Mode::new(name, hint, rules, *reach)
         });
-        Self(modes.collect())
+        Self {
+            all: modes.collect(),
+            start: DEFAULT.to_string(),
+        }
     }
 
     /// The built-in modes and those `settings` hold, if any (`place` names the file in an error).
     fn with_settings(settings: &Settings, place: &str) -> Result<Self, String> {
         let mut modes = Self::built_in();
         let theirs = match settings.get("modes") {
-            None => return Ok(modes),
+            None => &serde_json::Map::new(),
             Some(Value::Object(theirs)) => theirs,
             // Passed over, what they deny would silently not hold.
             Some(_) => return Err(format!("{place}: `modes` holds each mode by its name")),
@@ -92,11 +99,25 @@ impl Modes {
             let hint = mode.get("description").and_then(Value::as_str);
             let hint = hint.map_or_else(|| "The person's own mode.".to_string(), str::to_string);
             let mode = Mode::new(name, &hint, rules, reach);
-            match modes.0.iter().position(|known| known.name() == name) {
-                Some(at) => modes.0[at] = mode,
-                None => modes.0.push(mode),
+            match modes.all.iter().position(|known| known.name() == name) {
+                Some(at) => modes.all[at] = mode,
+                None => modes.all.push(mode),
             }
         }
+        // The start mode comes from the same file as the modes it names: one that cannot be found
+        // is refused before a run begins, not left to fail at the first choice.
+        let start = match settings.get("mode") {
+            None => DEFAULT.to_string(),
+            Some(Value::String(name)) => name.trim().to_string(),
+            Some(_) => return Err(format!("{place}: `mode` holds a mode's name")),
+        };
+        if modes.named(&start).is_none() {
+            return Err(format!(
+                "{place}: `mode` is `{start}`: no such mode; the modes are {}",
+                modes.names()
+            ));
+        }
+        modes.start = start;
         Ok(modes)
     }
 
@@ -117,26 +138,29 @@ impl Modes {
             let joined = mode.rules().with(rules);
             Mode::new(mode.name(), mode.hint(), joined, mode.reach())
         };
-        Self(self.0.into_iter().map(ruled).collect())
+        Self {
+            all: self.all.into_iter().map(ruled).collect(),
+            start: self.start,
+        }
     }
 
     pub(crate) fn all(&self) -> &[Mode] {
-        &self.0
+        &self.all
     }
 
     pub(crate) fn named(&self, name: &str) -> Option<Mode> {
-        self.0
+        self.all
             .iter()
             .find(|mode| mode.name() == name.trim())
             .cloned()
     }
 
-    /// The mode a run starts in: `-y`'s, else the one named, else the default.
+    /// The mode a run starts in: `-y`'s, else `--mode`'s, else `mode` in the settings.
     pub(crate) fn choose(&self, named: Option<&str>, yes: bool) -> Result<Mode, Failure> {
         let name = if yes {
             BYPASS
         } else {
-            named.unwrap_or(DEFAULT)
+            named.unwrap_or(self.start.as_str())
         };
         self.named(name).ok_or_else(|| {
             Failure::Usage(format!(
@@ -148,14 +172,18 @@ impl Modes {
 
     /// The mode after `now`, round again after the last: Shift+Tab's.
     pub(crate) fn after(&self, now: &Mode) -> Mode {
-        let at = self.0.iter().position(|mode| mode.name() == now.name());
-        let next = at.map_or(0, |at| (at + 1) % self.0.len());
-        self.0.get(next).cloned().unwrap_or_else(|| now.clone())
+        let at = self.all.iter().position(|mode| mode.name() == now.name());
+        let next = at.map_or(0, |at| (at + 1) % self.all.len());
+        self.all.get(next).cloned().unwrap_or_else(|| now.clone())
     }
 
     /// `default, plan, bypass, …`.
     pub(crate) fn names(&self) -> String {
-        self.0.iter().map(Mode::name).collect::<Vec<_>>().join(", ")
+        self.all
+            .iter()
+            .map(Mode::name)
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 

@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::common::home::{Home, text};
-use crate::common::model::{running, said};
+use crate::common::model::{Model, Reply, running, said};
 
 /// A home whose settings hold `modes`.
 #[expect(
@@ -176,4 +176,34 @@ fn plan_refuses_a_file_change_and_bypass_allows_it() {
         assert_eq!(out.status.code(), Some(0), "{mode}: {}", text(&out.stderr));
         assert_eq!(home.path().join("a.md").exists(), made, "{mode}");
     }
+}
+
+#[test]
+fn the_starting_mode_is_set_in_settings_and_flags_win() {
+    let home = Home::new();
+    home.with_settings(&json!({"mode": "bypass"}));
+    let model = Model::start(vec![
+        Reply::call(
+            "bash",
+            json!({"command": "touch made.txt", "escalate": true}),
+        ),
+        Reply::done("Done."),
+    ]);
+    let out = home.exec(&model, &["exec", "x"], "");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(home.path().join("made.txt").exists(), "{}", said(&model, 1));
+
+    let home = Home::new();
+    home.with_settings(&json!({"mode": "bypass"}));
+    let model = Model::start(vec![
+        Reply::call(
+            "bash",
+            json!({"command": "touch made.txt", "escalate": true}),
+        ),
+        Reply::done("Done."),
+    ]);
+    let out = home.exec(&model, &["exec", "--mode", "plan", "x"], "");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(!home.path().join("made.txt").exists());
+    assert!(said(&model, 1).contains("mode plan"), "{}", said(&model, 1));
 }

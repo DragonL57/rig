@@ -38,6 +38,7 @@ Your own go in `modes` in `~/.config/rig/settings.json` (under `XDG_CONFIG_HOME`
 
 ```json
 {
+  "mode": "default",
   "modes": {
     "review": { "allow": ["bash(cargo test *)", "bash(git log *)"], "description": "Review, tests allowed." },
     "audit":  { "reach": "read-only", "description": "Read and search, nothing written." },
@@ -46,7 +47,7 @@ Your own go in `modes` in `~/.config/rig/settings.json` (under `XDG_CONFIG_HOME`
 }
 ```
 
-- `--mode NAME` chooses one, `-y` is `bypass`, else `default`; for a session and for `exec` alike. A name that is not a mode, or a mode whose rules cannot be read, stops the run before a model is called (exit 3). So does a `settings.json` that is not a JSON object, with the line and column to fix: taken for empty, what it denies would not hold. rig writes nothing over such a file.
+- `"mode": "NAME"` in `~/.config/rig/settings.json` sets the mode a run starts in, for a session, `exec` and `acp` alike; set it to `"bypass"` to start every run with everything allowed, or to one of your own modes. Left out, the start mode is `default`. `--mode NAME` and `-y` (which is `bypass`) override the setting for one run; `/mode` and Shift+Tab switch a session without changing it. A name that is not a mode, a `"mode"` that is not a name, or a mode whose rules cannot be read, stops the run before a model is called (exit 3). So does a `settings.json` that is not a JSON object, with the line and column to fix: taken for empty, what it denies would not hold. rig writes nothing over such a file.
 - `--allow RULE` and `--deny RULE`, repeated, add to the mode's rules for that run: `rig exec --mode review --deny 'bash(cargo publish *)' …`.
 - In a session, `/mode` lists the modes, `/mode <name>` switches from the next task on, and Shift+Tab goes round them all without Enter (queued until the current task ends). The agent hears of a change before its next task, in a `<mode_change>` note; its context lists the rules in force.
 - Rules come from the command line and your settings only, never from the repository: a pull request in CI could otherwise allow itself anything. In a container, mount your settings file read-only (`-v ./rig.json:/root/.config/rig/settings.json:ro`) and pass the key as a variable; `/login` writes to that file, so do not sign in through a read-only one.
