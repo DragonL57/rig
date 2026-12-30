@@ -34,6 +34,7 @@ use crate::agents::inbox::MainInbox;
 use crate::agents::kit::{Kit, Tools};
 use crate::agents::spec::Splits;
 use crate::brake::Brake;
+use crate::control::Control;
 use crate::gate::{Asker, Stoppable, TerminalGate, Tty};
 use crate::interrupt::Interrupt;
 use crate::jobs::{self, Jobs};
@@ -111,6 +112,11 @@ pub(crate) fn assemble(
         stopped: &limited,
         live: models.live,
         namer: models.namer,
+        control: shared
+            .options
+            .control
+            .then(|| Arc::new(Control::new(crate::control::is_check))),
+        plan: Mutex::new(shared.options.plan.then(crate::plan::Driver::default)),
     };
     equip(&base, seat, work)
 }
@@ -261,6 +267,9 @@ struct Base<'a> {
     stopped: &'a (dyn Fn() -> bool + Sync),
     live: Option<&'a LiveChat>,
     namer: Option<&'a crate::meta::title::Namer>,
+    control: Option<Arc<Control>>,
+    /// The plan's state, when `--plan` asked for one; moved into `Rig` by `equip`.
+    plan: Mutex<Option<crate::plan::Driver>>,
 }
 
 /// What [`equip`] made around the base: the tools, the agents, the jobs and the inbox.

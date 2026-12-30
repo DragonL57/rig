@@ -9,6 +9,10 @@ use clap::{ArgGroup, Args, CommandFactory, Parser, Subcommand};
 use crate::autocompact::Said;
 use crate::lean::When;
 
+mod parts;
+
+pub(crate) use parts::{MemoryArgs, MemoryCommand, PlanArgs, PlanCommand};
+
 const USAGE: &str = "rig [OPTIONS] [PROMPT]\n       \
     rig exec [OPTIONS] [PROMPT | -]\n       \
     rig <COMMAND>";
@@ -157,6 +161,19 @@ pub(crate) enum Command {
     Logout,
     /// Check the sign-ins, both models and the shell.
     Doctor(DoctorArgs),
+    /// Check a plan written as JSON or Markdown, or list the steps ready to run.
+    ///
+    /// A step has a goal, an input, a tool, a done condition and the steps it needs first. The
+    /// model writes the plan as a file through its own tools; `rig plan` checks its tools,
+    /// dependencies and done conditions before anything runs, and says which steps can run in
+    /// parallel. No model is called.
+    Plan(PlanArgs),
+    /// Read or maintain cross-run memory kept as plain JSON Lines under the config folder.
+    ///
+    /// Memory is searched by permission and scope first, then relevance, importance and recency.
+    /// External content is never stored as a rule. `rig memory` lets the model and the person
+    /// inspect and maintain it through `bash`, without a new tool.
+    Memory(MemoryArgs),
 }
 
 #[derive(Args, Debug)]
@@ -414,6 +431,22 @@ pub(crate) struct RunOptions {
     /// task with exit 2.
     #[arg(long, value_name = "USD", help_heading = "Limits", value_parser = dollars)]
     pub budget: Option<f64>,
+
+    /// Enforce a state machine on tool calls: planning allows reads, acting allows changes,
+    /// checking precedes any change that leaves the workspace, and three checks with the same
+    /// progress number send the task back to planning. The model suggests and the code decides.
+    #[arg(long, help_heading = "Five parts")]
+    pub control: bool,
+    /// Plan the work before carrying it out: draft a two-level plan in a fresh context, check
+    /// every step's tool, done condition and dependencies, then run the steps that are ready in
+    /// dependency order and replan when progress stalls. Off by default.
+    #[arg(long, help_heading = "Five parts")]
+    pub plan: bool,
+    /// After a finished task, ask a separate fresh-context model to review the goal, the steps
+    /// and the answer, and feed its grounded findings back as a follow-up task. At most two
+    /// rounds; no findings means no extra task.
+    #[arg(long, help_heading = "Five parts")]
+    pub review: bool,
 }
 
 /// A budget in dollars: a number above zero.

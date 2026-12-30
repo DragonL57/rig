@@ -1,7 +1,7 @@
 //! [`Rig`]: the built agent of a lane and what a task needs around it, built by [`drive`] from
 //! what `assemble` and `equip` made, and the work run with it.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use agent::agent::{Agent, Rules};
 use agent::conversation::Conversation;
@@ -19,6 +19,7 @@ use crate::agents::{AgentsTool, Registry};
 use crate::brake::Brake;
 use crate::choice::Choice;
 use crate::context::late::Late;
+use crate::control::Control;
 use crate::interrupt::Interrupt;
 use crate::jobs::{Jobs, JobsTool, Shells};
 use crate::live::LiveChat;
@@ -54,6 +55,10 @@ pub(crate) struct Rig<'a> {
     pub spent: contracts::chat::Spend,
     pub begun: std::time::Instant,
     pub session: Session,
+    /// The state machine's execution policy, when `--control` asked for one.
+    pub control: Option<Arc<Control>>,
+    /// The plan's state across waves, when `--plan` asked for one.
+    pub plan: Option<crate::plan::Driver>,
     /// What a conversation of the session opens with after its rules.
     pub context: &'a Late,
     /// The conversation so far: the next task goes on from it.
@@ -102,11 +107,11 @@ pub(super) fn drive(
         mcp,
         mode: _,
     } = seat;
-    let unchecked = schema.as_ref().and_then(Checked::unchecked_note);
-    unchecked.inspect(|note| base.output.note(note));
     let shared = base.shared;
-    let hooks = plugged(base, &session);
-    let hooks = shared.plugins.any().then_some(&hooks as &dyn Hooks);
+    let hooks = plugged(base, &session, schema.as_ref());
+    let hooks: Option<&dyn Hooks> = shared.plugins.any().then_some(&hooks as &dyn Hooks);
+    let policy = base.control.as_ref().map(|control| control.policy(hooks));
+    let hooks = policy.as_ref().map(|policy| policy as &dyn Hooks).or(hooks);
     let offers = Offers::new(base, lane, mcp, hooks);
     // Dropped last, however the lane ends, once the scope below has joined every thread of the
     // lane (its agents, its monitors, its titles): what it had waiting goes with it, and the
@@ -163,11 +168,7 @@ pub(super) fn drive(
                     strategy: lane.kit.strategy,
                     hooks,
                 };
-                // Known since the context was read above.
-                if let Some(said) = context.left_out() {
-                    log::warn!("{}", said.trim_end());
-                    base.output.note(said);
-                }
+                note_left_out(&context, base.output);
                 let mut rig = Rig {
                     agent,
                     shared,
@@ -181,6 +182,8 @@ pub(super) fn drive(
                     spent: contracts::chat::Spend::default(),
                     begun: std::time::Instant::now(),
                     session,
+                    control: base.control.clone(),
+                    plan: lock(&base.plan).take(),
                     context: &context,
                     conversation: None,
                     mode: base.mode,
@@ -205,11 +208,26 @@ pub(super) fn drive(
 
 /// The plugins' part of a lane (G1-G7) beside its servers: what did not load told, and the main
 /// agent's hooks (G5).
-fn plugged<'a>(base: &Base<'a>, session: &Session) -> crate::plugins::Hooked<'a> {
+/// Tell of what the context had to leave out, once the context was read (C10).
+fn note_left_out(context: &Late, output: &Output) {
+    if let Some(said) = context.left_out() {
+        log::warn!("{}", said.trim_end());
+        output.note(said);
+    }
+}
+
+fn plugged<'a>(
+    base: &Base<'a>,
+    session: &Session,
+    schema: Option<&Checked>,
+) -> crate::plugins::Hooked<'a> {
     let plugins = base.shared.plugins;
     if let Some(problems) = plugins.untold() {
         base.output.note(&problems);
     }
+    schema
+        .and_then(Checked::unchecked_note)
+        .inspect(|note| base.output.note(note));
     crate::plugins::Hooked {
         plugins,
         session: session.id.clone(),

@@ -158,14 +158,17 @@ pub(crate) fn read_session(text: &str) -> Value {
         .map(|line| serde_json::from_str::<Value>(line).unwrap());
     let mut session = lines.next().unwrap();
     let mut turns = vec![];
+    let mut events = vec![];
     for line in lines {
         match line["type"].as_str() {
             Some("turn") => turns.push(line),
+            Some("event") => events.push(line),
             Some("title") => session["title"] = line["title"].clone(),
             other => panic!("a line of an unknown type: {other:?}"),
         }
     }
     session["turns"] = Value::Array(turns);
+    session["events"] = Value::Array(events);
     session
 }
 

@@ -3,6 +3,8 @@
 //! and session, or one of the slash commands (`entry.rs`); `/exit` ends the session. The time
 //! limit is per task, so waiting for the person to type never times out.
 
+use std::fmt::Write as _;
+
 use crate::commands::{login, model};
 use crate::compose::Rig;
 use crate::exit;
@@ -19,6 +21,18 @@ pub(crate) fn run(rig: &mut Rig, ui: &Ui, first: Option<&str>) -> i32 {
     if !rig.session.turns.is_empty() {
         let turns = rig.session.turns.iter().map(crate::server::wire::turn);
         ui.send(Event::Earlier(turns.collect()));
+    }
+    // A resumed session's recorded facts are shown here so what it carries is visible before the
+    // next task rebuilds its state and working file.
+    if !rig.session.events.is_empty() {
+        let mut note = format!(
+            "Resumed with {} recorded events.\n",
+            rig.session.events.len()
+        );
+        for lesson in rig.session.lessons() {
+            let _ = writeln!(note, "Lesson: {lesson}");
+        }
+        ui.send(Event::Note(note));
     }
     // The banner's line for a session signed out.
     let provider = &rig.choice.provider;

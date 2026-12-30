@@ -8,7 +8,9 @@ pub(crate) mod doctor;
 pub(crate) mod entry;
 pub(crate) mod extras;
 pub(crate) mod login;
+pub(crate) mod memory;
 pub(crate) mod model;
+pub(crate) mod plan;
 pub(crate) mod repl;
 pub(crate) mod rewind;
 pub mod run;
@@ -43,7 +45,9 @@ fn parse_cli() -> Result<Cli, clap::Error> {
             Some(Command::Acp(args)) => inherit_saved(&mut args.run.models, sub),
             Some(Command::Resume(args)) => inherit_saved(&mut args.run.models, sub),
             Some(Command::Doctor(args)) => inherit_saved(&mut args.models, sub),
-            Some(Command::Exec(_))
+            Some(Command::Plan(_))
+            | Some(Command::Memory(_))
+            | Some(Command::Exec(_))
             | Some(Command::Decide(_))
             | Some(Command::Sessions)
             | Some(Command::Spend { .. })
@@ -160,6 +164,8 @@ pub(crate) fn dispatch(cli: Cli, front: &'static dyn Front) -> Result<i32, Failu
         Some(Command::Spend { id }) => sessions::spend(id.as_deref()),
         Some(Command::Logout) => signin::logout(),
         Some(Command::Doctor(args)) => doctor::doctor(&args),
+        Some(Command::Plan(args)) => plan::run(&args),
+        Some(Command::Memory(args)) => memory::run(&args),
     }
 }
 

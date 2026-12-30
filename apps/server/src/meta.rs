@@ -9,7 +9,7 @@ pub(crate) mod title;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use contracts::history::{HistoryError, Record, Session, Turn};
+use contracts::history::{Event, HistoryError, Record, Session, Turn};
 
 /// A lane's session as it is written: its writer, shared with the threads that ask for its title.
 #[derive(Clone)]
@@ -37,6 +37,14 @@ impl Kept {
         let written = self.0.record.turn(&turn);
         session.record(turn);
         written
+    }
+
+    /// `event` appended through the session's one writer, and carried in `session` for resume.
+    pub(crate) fn event(&self, session: &mut Session, event: &Event) {
+        session.record_event(event.clone());
+        if let Err(error) = self.0.record.event(event) {
+            log::warn!("a session event was not saved: {error}");
+        }
     }
 
     /// `title` written; one the store cannot write is logged, and the interface still shows it.

@@ -8,7 +8,7 @@ use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use contracts::history::{HistoryError, Record, Session, Turn};
+use contracts::history::{Event, HistoryError, Record, Session, Turn};
 use serde::{Deserialize, Serialize};
 
 use crate::{Named, held};
@@ -32,6 +32,8 @@ enum Line<'a> {
     Turn(Cow<'a, Turn>),
     /// The session's title, as it was made.
     Title { title: Cow<'a, str> },
+    /// An append-only fact about the session, as it came.
+    Event(Cow<'a, Event>),
 }
 
 /// Session `id` as its file's `header`, the first line, says it began: no task and no title yet.
@@ -75,6 +77,7 @@ pub(crate) fn read(id: &str, text: &str) -> Result<Session, HistoryError> {
             Line::Session { .. } => {}
             Line::Turn(turn) => session.record(turn.into_owned()),
             Line::Title { title } => session.title = title.into_owned(),
+            Line::Event(event) => session.record_event(event.into_owned()),
         }
     }
     Ok(session)
@@ -105,6 +108,7 @@ pub(crate) fn named(file: &mut impl BufRead) -> io::Result<Named> {
                 Ok(Line::Turn(turn)) if named.goal.is_empty() => {
                     named.goal = turn.into_owned().goal;
                 }
+                Ok(Line::Event(_)) => {}
                 // The header, or a line a crash cut short.
                 _ => {}
             }
@@ -182,6 +186,10 @@ impl Record for Journal {
             title: Cow::Borrowed(title),
         })
     }
+
+    fn event(&self, event: &Event) -> Result<(), HistoryError> {
+        self.append(&Line::Event(Cow::Borrowed(event)))
+    }
 }
 
 impl Drop for Journal {
@@ -196,3 +204,7 @@ impl Drop for Journal {
 fn written(error: &io::Error) -> HistoryError {
     HistoryError::Write(error.to_string())
 }
+
+#[cfg(test)]
+#[path = "journal_tests.rs"]
+mod tests;

@@ -25,6 +25,38 @@ pub struct Session {
     /// What the session is about, as a title made from its first task; empty until one is.
     pub title: String,
     pub turns: Vec<Turn>,
+    /// Append-only facts besides tasks and titles, so a later process can rebuild its state and
+    /// working file (ARCHITECTURE.md K8).
+    pub events: Vec<Event>,
+}
+
+/// What an append-only event in a session's journal is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventKind {
+    /// A change of control state, or the start of a resumed process.
+    State,
+    /// A model turn.
+    Turn,
+    /// What a tool or a check returned.
+    Outcome,
+    /// A person's approval or answer.
+    Approval,
+    /// A lesson kept for later runs.
+    Lesson,
+}
+
+/// One append-only fact in a session's journal: what happened, which named step it belongs to,
+/// and when. The `step` lets a resumed process check whether an outside-world effect already
+/// happened before repeating it (ARCHITECTURE.md K8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Event {
+    pub kind: EventKind,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub step: String,
+    pub detail: String,
+    /// Unix seconds.
+    pub at: u64,
 }
 
 /// One goal in a session, and how it ended.
@@ -114,6 +146,26 @@ impl Session {
         self.turns.push(turn);
     }
 
+    /// Record an append-only event; `updated` still names the last goal's end.
+    pub fn record_event(&mut self, event: Event) {
+        self.events.push(event);
+    }
+
+    /// Whether `step` was already recorded, so a resumed process does not repeat an effect that
+    /// changes the outside world.
+    pub fn recorded(&self, step: &str) -> bool {
+        !step.is_empty() && self.events.iter().any(|event| event.step == step)
+    }
+
+    /// The lessons recorded in this session, as they were written.
+    pub fn lessons(&self) -> Vec<&str> {
+        self.events
+            .iter()
+            .filter(|event| event.kind == EventKind::Lesson)
+            .map(|event| event.detail.as_str())
+            .collect()
+    }
+
     /// Whether another session started this one.
     pub fn is_agent(&self) -> bool {
         self.parent.is_some()
@@ -180,4 +232,9 @@ pub trait Record: Send + Sync {
     fn turn(&self, turn: &Turn) -> Result<(), HistoryError>;
     /// The session's title, made after its first task began.
     fn title(&self, title: &str) -> Result<(), HistoryError>;
+    /// An append-only event besides a task or title. Stores that keep events append them; the
+    /// default lets a store that does not keep them answer without changing its behaviour.
+    fn event(&self, _event: &Event) -> Result<(), HistoryError> {
+        Ok(())
+    }
 }

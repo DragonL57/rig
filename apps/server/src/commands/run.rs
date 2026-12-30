@@ -3,9 +3,11 @@
 //! interface in this process, over channels to its server on a thread. Each task is run, reported
 //! and recorded; Ctrl-C stops it (see `interrupt`), not the process.
 
+mod effects;
 mod ended;
 mod front;
 mod interface;
+mod plan;
 mod task;
 
 use std::any::Any;
@@ -15,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
-use contracts::history::{History, Session};
+use contracts::history::{Event, EventKind, History, Session};
 use tools::workspace::Workspace;
 
 use crate::attach;
@@ -200,6 +202,7 @@ pub(crate) fn run(
     let drawn = kind == Kind::Session
         || (std::io::stdout().is_terminal() && !options.json && options.schema.is_none());
     let history = sessions::store();
+    let was_resumed = resumed.is_some();
     let mut session = resumed.unwrap_or_else(|| history.start());
     if session.workspace.is_empty() {
         session.workspace = workspace.root().display().to_string();
@@ -208,6 +211,24 @@ pub(crate) fn run(
     let record = history
         .hold(&session)
         .map_err(|why| Failure::Environment(why.to_string()))?;
+    // A session going on carries its recorded events and lessons into this process; note the
+    // handover in the journal itself so a later resume can see it too (K8).
+    if was_resumed {
+        let lessons = session.lessons().len();
+        let event = Event {
+            kind: EventKind::State,
+            step: "resume".into(),
+            detail: format!(
+                "{} events and {lessons} lessons carried",
+                session.events.len()
+            ),
+            at: crate::clock::now(),
+        };
+        if let Err(why) = record.event(&event) {
+            log::warn!("the resume was not saved: {why}");
+        }
+        session.record_event(event);
+    }
     // Then the session's interface: what it holds of the terminal is given back at the end.
     let ready = match work {
         Work::One(task) => Ready::One(task),

@@ -1,4 +1,4 @@
-use contracts::history::{History, Session, Turn};
+use contracts::history::{Event, EventKind, History, Session, Turn};
 
 use super::*;
 use crate::testing::Scratch;
@@ -17,6 +17,26 @@ fn turn(goal: &str) -> Turn {
         at: 1,
         steps: vec![],
     }
+}
+
+#[test]
+fn an_event_is_written_and_carried_with_the_session() {
+    let scratch = Scratch::new();
+    let history = store(&scratch);
+    let mut session = history.start();
+    let kept = Kept::new(history.hold(&session).unwrap());
+    let event = Event {
+        kind: EventKind::Approval,
+        step: "open-pr".into(),
+        detail: "approved by a person".into(),
+        at: 9,
+    };
+    kept.event(&mut session, &event);
+    assert_eq!(session.events.as_slice(), std::slice::from_ref(&event));
+    assert!(session.recorded("open-pr"));
+    let saved = history.load(&session.id).unwrap();
+    assert_eq!(saved.events, [event]);
+    assert!(saved.recorded("open-pr"));
 }
 
 #[test]

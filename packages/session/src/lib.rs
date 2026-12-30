@@ -6,6 +6,7 @@
 
 pub mod held;
 mod journal;
+pub mod memory;
 
 use std::fs::File;
 use std::io::{BufRead, BufReader};

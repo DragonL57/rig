@@ -26,6 +26,8 @@ mod exec;
 #[cfg(unix)]
 mod faults;
 #[cfg(unix)]
+mod five_parts;
+#[cfg(unix)]
 mod gallery;
 #[cfg(target_os = "linux")]
 mod hardening;

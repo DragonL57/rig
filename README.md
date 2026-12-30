@@ -84,6 +84,16 @@ Select text in the transcript with the mouse as you would in a document; a lone 
 
 [Every key and command](docs/usage.md#in-a-session)
 
+## Decide, do, check, remember, stop
+
+Rig's harness is built around five jobs: planning, execution, reflection, memory and control. The gate, the sandbox and the modes keep execution safe (you approve what leaves the workspace); the existing tools and compaction handle memory inside a run. This revision adds opt-in pieces for the other parts, reached through `bash` or a flag so the tool set stays small:
+
+- `--plan` drafts a two-level plan in a fresh context and validates it before running, with one repair call when a step is broken. It then runs each ready wave in dependency order: reads together, changes one at a time through the gate, checked `DONE:` step ids, and saves the plan as a working file in the session directory for you; each wave gets the plan text as tagged data. Stalled progress triggers a replan, at most twice before asking you.
+- `--control` enforces a state machine on tool calls: reads in planning, changes in acting, a check before anything leaves the workspace, and three checks with the same failing count send the task back to planning, then to asking you. Its transitions are appended to the session file, so `rig resume` rebuilds the state.
+- `--review` asks a separate model with a fresh context to review the finished work against its goal and check report, and feeds only concrete findings back as one follow-up task.
+- `rig plan validate|ready|detail|replan` checks a plan file (JSON or Markdown) before any step runs, lists the steps ready in parallel, and shows what to rewrite after a trigger.
+- `rig memory rules|search|write|maintain` reads a project's rules, searches scoped lessons with a source, writes one lesson at the end of a job, and retires old ones. Entries from outside are never stored as rules.
+
 ## In CI
 
 `rig exec` runs one task, prints the answer or JSON matching your schema, and ends with an exit code the pipeline can branch on. The prompt is yours: review a pull request, triage an issue, explain a failed run. Your model key is stripped from every command it runs.

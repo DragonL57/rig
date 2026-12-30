@@ -258,6 +258,16 @@ Limits:
 
       --budget <USD>
           Dollars one task may spend (more than 0, e.g. 0.50); it stops at the next model turn once its turns and its agents' have cost that. A turn the provider reports no cost for is priced from the catalog (a ChatGPT sign-in's at its API price); a model the catalog has no price for counts nothing. The first of --max-turns, --timeout and --budget reached ends the task with exit 2
+
+Five parts:
+      --control
+          Enforce a state machine on tool calls: planning allows reads, acting allows changes, checking precedes any change that leaves the workspace, and three checks with the same progress number send the task back to planning. The model suggests and the code decides
+
+      --plan
+          Plan the work before carrying it out: draft a two-level plan in a fresh context, check every step's tool, done condition and dependencies, then run the steps that are ready in dependency order and replan when progress stalls. Off by default
+
+      --review
+          After a finished task, ask a separate fresh-context model to review the goal, the steps and the answer, and feed its grounded findings back as a follow-up task. At most two rounds; no findings means no extra task
 ```
 
 ### `rig decide --help`
