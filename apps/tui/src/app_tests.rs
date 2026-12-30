@@ -402,6 +402,90 @@ fn copy_keys_and_esc_with_a_selection() {
     assert_eq!(app.input(ctrl('c'), now), Some(Action::Stop(String::new())));
 }
 
+/// One press and release at the same cell, as a stray click.
+fn click(app: &mut App, col: u16, row: u16, now: Instant) {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    app.input(
+        mouse(MouseEventKind::Down(MouseButton::Left), col, row),
+        now,
+    );
+    app.input(mouse(MouseEventKind::Up(MouseButton::Left), col, row), now);
+}
+
+/// Where the second display cell of the answer's wide character sits on screen.
+fn wide_cell(app: &mut App, term: &mut crate::testing::Term, now: Instant) -> (u16, u16) {
+    let shown = term.draw(app, now);
+    let rows: Vec<&str> = shown.lines().collect();
+    let row = rows
+        .iter()
+        .position(|r| r.contains('中'))
+        .and_then(|r| u16::try_from(r).ok())
+        .unwrap_or(0);
+    let col = rows[usize::from(row)]
+        .find('中')
+        .and_then(|c| u16::try_from(c).ok())
+        .unwrap_or(0)
+        + 1;
+    (col, row)
+}
+
+#[test]
+fn a_stray_click_on_a_wide_character_lets_ctrl_c_quit() {
+    let now = Instant::now();
+    let mut app = app();
+    app.event(Event::Answer("中 text".into()), now);
+    let mut term = crate::testing::Term::new(&app);
+    let (col, row) = wide_cell(&mut app, &mut term, now);
+    click(&mut app, col, row, now);
+    let shown = term.draw(&mut app, now);
+    assert!(!term.inverse(row, col), "no text is highlighted: {shown}");
+    assert_eq!(
+        app.input(ctrl('c'), now),
+        None,
+        "first Ctrl-C arms the quit"
+    );
+    assert_eq!(app.input(ctrl('c'), now), Some(Action::Quit));
+}
+
+#[test]
+fn a_stray_click_does_not_stop_ctrl_c_from_clearing_a_draft() {
+    let now = Instant::now();
+    let mut app = app();
+    app.event(Event::Answer("中 text".into()), now);
+    let mut term = crate::testing::Term::new(&app);
+    let (col, row) = wide_cell(&mut app, &mut term, now);
+    typed(&mut app, "a draft", now);
+    click(&mut app, col, row, now);
+    assert_eq!(app.input(ctrl('c'), now), None, "Ctrl-C clears the draft");
+    assert!(app.composer.is_empty());
+    assert_eq!(app.input(ctrl('c'), now), Some(Action::Quit));
+}
+
+#[test]
+fn a_click_on_the_live_area_does_not_select_hidden_transcript_rows() {
+    let now = Instant::now();
+    let mut app = app();
+    for n in 1..=30 {
+        app.event(Event::Answer(format!("paragraph {n} of the answer")), now);
+    }
+    let mut term = crate::testing::Term::new(&app);
+    let _shown = term.draw(&mut app, now);
+    use crossterm::event::MouseEventKind;
+    for _ in 0..60 {
+        app.input(mouse(MouseEventKind::ScrollUp, 0, 0), now);
+    }
+    assert!(app.scrolled(), "earlier rows are above the viewport");
+    let live = u16::try_from(app.content_rows()).unwrap_or(0) + 1;
+    for input in select((0, live), (10, live)) {
+        app.input(input, now);
+    }
+    assert_eq!(
+        app.input(ctrl('c'), now),
+        None,
+        "a drag on the composer row never selects the transcript"
+    );
+}
+
 #[test]
 fn scroll_up_and_highlight_a_range_above_the_live_area() {
     let now = Instant::now();

@@ -18,7 +18,7 @@ impl App {
     /// A selection owns the copy keys and Esc: copying and clearing never stop the task. Returns
     /// `None` when the key belongs to the usual handling after clearing the selection.
     fn selection_key(&mut self, key: &KeyEvent) -> SelectionKey {
-        if !self.selection.active() {
+        if !self.selection.active(&self.transcript) {
             return SelectionKey::Pass;
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);

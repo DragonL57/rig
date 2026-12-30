@@ -38,7 +38,7 @@ fn gutter_is_excluded_and_no_break_spaces_become_spaces() {
     let mut sel = Selection::default();
     drag(&mut sel, pt(0, 0), pt(0, 40));
     assert_eq!(sel.plain(&lines), "first line");
-    assert!(sel.range().is_some());
+    assert!(sel.active(&lines));
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn dragging_upward_mirrors_the_range() {
     ];
     let mut sel = Selection::default();
     drag(&mut sel, pt(2, 4), pt(0, 2));
-    assert_eq!(sel.range(), Some((pt(0, 2), pt(2, 4))));
+    assert!(sel.active(&lines));
     assert_eq!(sel.plain(&lines), "pha\nbravo\nchar");
 }
 
@@ -70,6 +70,12 @@ fn double_click_selects_a_word_and_triple_click_a_line() {
 
 #[test]
 fn spans_cover_first_middle_and_last_rows_over_the_viewport() {
+    let lines = vec![
+        line("aaaaa", true, 0, None),
+        line("bbbbb", true, 0, None),
+        line("cccccc", true, 0, None),
+        line("dddd", true, 0, None),
+    ];
     let rows = vec![
         vec!["a".into(); 5],
         vec!["b".into(); 5],
@@ -77,11 +83,14 @@ fn spans_cover_first_middle_and_last_rows_over_the_viewport() {
         vec!["d".into(); 4],
     ];
     let mut sel = Selection::default();
-    assert!(sel.spans(&rows, 0).is_empty());
+    assert!(sel.spans(&lines, &rows, 0).is_empty());
     drag(&mut sel, pt(1, 2), pt(3, 3));
-    assert_eq!(sel.spans(&rows, 0), vec![(1, 2, 5), (2, 0, 6), (3, 0, 3)]);
     assert_eq!(
-        sel.spans(&rows[1..], 1),
+        sel.spans(&lines, &rows, 0),
+        vec![(1, 2, 5), (2, 0, 6), (3, 0, 3)]
+    );
+    assert_eq!(
+        sel.spans(&lines, &rows[1..], 1),
         vec![(0, 2, 5), (1, 0, 6), (2, 0, 3)]
     );
 }
@@ -114,7 +123,62 @@ fn rich_is_none_without_markup() {
     drag(&mut sel, pt(0, 0), pt(0, 5));
     assert_eq!(sel.rich(&lines), None);
     sel.clear();
-    assert!(!sel.active());
+    assert!(!sel.active(&lines));
+    assert_eq!(sel.plain(&lines), "");
+}
+
+#[test]
+fn a_zero_width_press_selects_nothing_even_inside_a_wide_character() {
+    let lines = vec![line("中a", true, 0, None)];
+    let cells = vec!["中".into(), String::new(), "a".into()];
+    let mut sel = Selection::default();
+    sel.press(pt(0, 1), false);
+    sel.release();
+    assert!(
+        !sel.active(&lines),
+        "a click with no drag is not a selection"
+    );
+    assert_eq!(sel.plain(&lines), "");
+    assert!(sel.spans(&lines, &[cells], 0).is_empty());
+}
+
+#[test]
+fn a_zero_width_press_on_ascii_selects_nothing() {
+    let lines = vec![line("hello", true, 0, None)];
+    let mut sel = Selection::default();
+    sel.press(pt(0, 2), false);
+    sel.release();
+    assert!(
+        !sel.active(&lines),
+        "a click with no drag is not a selection"
+    );
+    assert_eq!(sel.plain(&lines), "");
+    assert_eq!(sel.rich(&lines), None);
+}
+
+#[test]
+fn a_word_click_on_an_empty_line_selects_nothing() {
+    let lines = vec![line("", true, 0, None)];
+    let mut sel = Selection::default();
+    sel.press(pt(0, 0), false);
+    sel.release();
+    sel.press(pt(0, 0), false);
+    sel.release();
+    assert!(!sel.active(&lines), "there is no word to select");
+    assert_eq!(sel.plain(&lines), "");
+}
+
+#[test]
+fn a_line_click_on_an_empty_line_selects_nothing() {
+    let lines = vec![line("", true, 0, None)];
+    let mut sel = Selection::default();
+    sel.press(pt(0, 0), false);
+    sel.release();
+    sel.press(pt(0, 0), false);
+    sel.release();
+    sel.press(pt(0, 0), false);
+    sel.release();
+    assert!(!sel.active(&lines), "there is no line text to select");
     assert_eq!(sel.plain(&lines), "");
 }
 
@@ -126,7 +190,7 @@ fn wide_characters_agree_between_highlight_and_copy() {
     drag(&mut sel, pt(0, 0), pt(0, 3));
     assert_eq!(sel.plain(&lines), "a中");
     assert_eq!(sel.rich(&lines).as_deref(), Some("<p>a中</p>"));
-    assert_eq!(sel.spans(&[cells], 0), vec![(0, 0, 3)]);
+    assert_eq!(sel.spans(&lines, &[cells], 0), vec![(0, 0, 3)]);
 }
 
 #[test]
@@ -153,7 +217,7 @@ fn double_click_after_a_wide_character_selects_the_same_word_as_highlight() {
     sel.press(pt(0, 4), false);
     sel.release();
     assert_eq!(sel.plain(&lines), "alpha");
-    assert_eq!(sel.spans(&[cells], 0), vec![(0, 3, 8)]);
+    assert_eq!(sel.spans(&lines, &[cells], 0), vec![(0, 3, 8)]);
 }
 
 #[test]

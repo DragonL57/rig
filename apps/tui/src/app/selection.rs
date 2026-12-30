@@ -15,9 +15,9 @@ impl App {
     /// The copy action for the selection, if there is one: clean literal text and, where the
     /// selected lines carry formatting, an HTML fragment for rich paste.
     pub(crate) fn selection_copy(&self) -> Option<Action> {
-        self.selection.range()?;
-        Some(Action::CopySelection {
-            plain: self.selection.plain(&self.transcript),
+        let plain = self.selection.plain(&self.transcript);
+        (!plain.is_empty()).then(|| Action::CopySelection {
+            plain,
             html: self.selection.rich(&self.transcript),
         })
     }
@@ -72,7 +72,7 @@ impl App {
             .collect();
         self.rendered = rows.to_vec();
         let bottom = self.transcript.len().saturating_sub(self.content_rows());
-        self.scroll = if self.following && !self.selection.active() {
+        self.scroll = if self.following && !self.selection.active(&self.transcript) {
             bottom
         } else {
             self.scroll.min(bottom)
@@ -107,9 +107,11 @@ impl App {
 
     /// Reverse-video spans over the visible content rows.
     pub(crate) fn highlight(&self, content_rows: usize) -> Vec<(usize, usize, usize)> {
-        (self
-            .selection
-            .spans(&self.viewport_rows(content_rows), self.scroll))
+        (self.selection.spans(
+            &self.transcript,
+            &self.viewport_rows(content_rows),
+            self.scroll,
+        ))
         .into_iter()
         .map(|(row, start, end)| {
             let gutter = self
@@ -144,6 +146,9 @@ impl App {
 
     /// Where a screen row and column land in the logical transcript.
     fn point(&self, col: u16, row: u16) -> Option<Point> {
+        if usize::from(row) >= self.content_rows() || usize::from(col) >= self.width {
+            return None;
+        }
         let line = self.scroll.checked_add(usize::from(row))?;
         let gutter = self.transcript.get(line)?.gutter;
         Some(Point {

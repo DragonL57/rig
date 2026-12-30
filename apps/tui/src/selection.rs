@@ -89,26 +89,9 @@ impl Selection {
         *self = Self::default();
     }
 
-    pub(crate) fn active(&self) -> bool {
-        self.range().is_some()
-    }
-
-    pub(crate) fn range(&self) -> Option<(Point, Point)> {
-        let a = self.anchor?;
-        let b = self.head?;
-        Some(match self.mode {
-            Mode::Line => (
-                Point {
-                    line: a.line,
-                    col: 0,
-                },
-                Point {
-                    line: a.line,
-                    col: usize::MAX,
-                },
-            ),
-            Mode::Range | Mode::Word => (a.min(b), a.max(b)),
-        })
+    /// Whether the selection covers at least one character of text.
+    pub(crate) fn active(&self, lines: &[Line]) -> bool {
+        self.bounds(lines).is_some()
     }
 
     pub(crate) fn plain(&self, lines: &[Line]) -> String {
@@ -172,18 +155,16 @@ impl Selection {
         found.then_some(out)
     }
 
-    pub(crate) fn spans(&self, rows: &[Vec<String>], top: usize) -> Vec<(usize, usize, usize)> {
-        let Some((mut start, mut end)) = self.range() else {
+    /// Reverse-video spans over `rows`, the clean-text cells of visible lines starting at `top`.
+    pub(crate) fn spans(
+        &self,
+        lines: &[Line],
+        rows: &[Vec<String>],
+        top: usize,
+    ) -> Vec<(usize, usize, usize)> {
+        let Some((start, end)) = self.bounds(lines) else {
             return Vec::new();
         };
-        if self.mode == Mode::Word
-            && let Some(row) = start.line.checked_sub(top).and_then(|r| rows.get(r))
-        {
-            let text: String = row.iter().map(String::as_str).collect();
-            let (a, b) = word_bounds(&text, char_at(&text, start.col, false));
-            start.col = col_at(&text, a);
-            end.col = col_at(&text, b);
-        }
         if end.line < top || start.line >= top.saturating_add(rows.len()) {
             return Vec::new();
         }
@@ -215,24 +196,39 @@ impl Selection {
     }
 
     fn bounds(&self, lines: &[Line]) -> Option<(Point, Point)> {
-        let (start, end) = self.range()?;
-        if self.mode == Mode::Word {
-            return lines.get(start.line).map(|ln| {
+        let a = self.anchor?;
+        let b = self.head?;
+        match self.mode {
+            Mode::Range => (a != b).then_some((a.min(b), a.max(b))),
+            Mode::Word => {
+                let ln = lines.get(a.line)?;
                 let text = clean(ln);
-                let (a, b) = word_bounds(&text, char_at(&text, start.col, false));
-                (
+                let (first, last) = word_bounds(&text, char_at(&text, a.col, false));
+                (first < last).then_some((
                     Point {
-                        line: start.line,
-                        col: col_at(&text, a),
+                        line: a.line,
+                        col: col_at(&text, first),
                     },
                     Point {
-                        line: start.line,
-                        col: col_at(&text, b),
+                        line: a.line,
+                        col: col_at(&text, last),
                     },
-                )
-            });
+                ))
+            }
+            Mode::Line => {
+                let ln = lines.get(a.line)?;
+                (!clean(ln).is_empty()).then_some((
+                    Point {
+                        line: a.line,
+                        col: 0,
+                    },
+                    Point {
+                        line: a.line,
+                        col: usize::MAX,
+                    },
+                ))
+            }
         }
-        Some((start, end))
     }
 }
 
