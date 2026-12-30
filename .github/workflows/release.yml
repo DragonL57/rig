@@ -238,7 +238,18 @@ jobs:
             throw "install.ps1 line $($errors[0].Extent.StartLineNumber): $($errors[0].Message)"
           }
           $env:RIG_VERSION = $VERSION
-          irm "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$VERSION/install.ps1" | iex
+          # GitHub's release-asset CDN can briefly serve an HTML 404 right after publish.
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$VERSION/install.ps1"
+          $script = ''
+          for ($i = 0; $i -lt 10; $i++) {
+            try { $script = irm $url } catch { $script = '' }
+            if ($script -is [string] -and $script.StartsWith('#Requires')) { break }
+            Start-Sleep -Seconds 3
+          }
+          if (-not ($script -is [string] -and $script.StartsWith('#Requires'))) {
+            throw "install.ps1 did not appear at $url"
+          }
+          $script | iex
           $installed = & (Join-Path $HOME '.local\bin\rig.exe') --version
           if ($installed -notlike "*$VERSION*") { throw "installed $installed, expected $VERSION" }
 
