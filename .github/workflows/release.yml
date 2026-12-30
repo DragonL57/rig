@@ -234,7 +234,9 @@ jobs:
         run: |
           $errors = $null
           [void][System.Management.Automation.Language.Parser]::ParseFile('scripts/install.ps1', [ref]$null, [ref]$errors)
-          if ($errors.Count -gt 0) { throw "install.ps1: $($errors[0].Message)" }
+          if ($errors.Count -gt 0) {
+            throw "install.ps1 line $($errors[0].Extent.StartLineNumber): $($errors[0].Message)"
+          }
           $env:RIG_VERSION = $VERSION
           irm "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$VERSION/install.ps1" | iex
           $installed = & (Join-Path $HOME '.local\bin\rig.exe') --version

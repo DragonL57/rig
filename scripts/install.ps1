@@ -58,7 +58,7 @@ function Install-Rig {
         if (-not $expected) { throw "rig install: SHA256SUMS lists no $archive" }
         $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archivePath).Hash
         if ($actual -ine $expected) {
-            throw "rig install: checksum mismatch for $archive: expected $expected, got $actual"
+            throw "rig install: checksum mismatch for ${archive}: expected $expected, got $actual"
         }
 
         # Windows 10+'s built-in tar; unpack only the binary into the temp directory.
