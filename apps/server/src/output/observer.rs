@@ -220,6 +220,9 @@ impl Output {
         if let Some(atif) = &self.atif {
             atif.turn(agent, usage);
         }
+        if agent.is_empty() {
+            self.set_context_used(usage.input_tokens + usage.output_tokens);
+        }
         self.spend(spent);
         // A new conversation's first request is no news.
         miss.filter(|miss| miss.cause != crate::spend::Cause::Cold)

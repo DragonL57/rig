@@ -52,6 +52,7 @@ pub(crate) fn lane_with(
     let output = Output::new(shared.options.json, shared.options.verbose, drawn)
         .in_ui(seat.ui.clone())
         .with_atif(shared.options.atif.clone());
+    output.set_context_window(shared.choice.selection.model().context);
     output.spent_before(&seat.session);
     assemble(shared, seat, models, &output, &interrupt, work)
 }

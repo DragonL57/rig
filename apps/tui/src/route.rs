@@ -45,7 +45,6 @@ impl App {
                 let over = lane.steps.len().saturating_sub(STEPS);
                 lane.steps.drain(..over);
             }
-            (Event::Context(left), Some(lane)) => lane.context = Some(left),
             (Event::Total(total), Some(lane)) => lane.total = Some(total),
             (
                 Event::Queue {
@@ -68,7 +67,6 @@ impl App {
             (
                 Event::Mode(_)
                 | Event::Step(_)
-                | Event::Context(_)
                 | Event::Total(_)
                 | Event::Queue { .. }
                 | Event::Steered(_),

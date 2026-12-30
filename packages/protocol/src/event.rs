@@ -70,8 +70,6 @@ pub enum Event {
     AgentsCleared,
     /// Words put in the composer for the person to change and send (a rewound task).
     Prefill(String),
-    /// The share of the model's context window left, in percent, after a task.
-    Context(u8),
     /// The session's jobs, all of them, whenever they change.
     Jobs(Vec<JobRow>),
     /// What a job printed so far (a background command's output), as [`Command::JobOutput`]
@@ -170,7 +168,8 @@ pub enum WorksOn {
     Other,
 }
 
-/// Tokens and money, in all.
+/// Tokens and money, in all, with the main agent's last request size, the model's window and
+/// rig's auto-compaction ceiling for the interface's live context fill.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Total {
     pub input_tokens: u64,
@@ -179,6 +178,12 @@ pub struct Total {
     pub output_tokens: u64,
     /// US dollars.
     pub cost: f64,
+    /// The last request's `input_tokens + output_tokens`, the tokens the model's window held.
+    pub context_used: u64,
+    /// The model's `limit.input` (`ModelEntry.context`), `0` when unknown.
+    pub context_window: u64,
+    /// Rig's auto-compaction ceiling in tokens (`0` when unknown).
+    pub context_ceiling: u64,
 }
 
 /// How a call ended, as the interface shows it.

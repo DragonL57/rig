@@ -250,7 +250,6 @@ pub(super) fn closes(event: &Event) -> bool {
         | Event::Spent(_)
         | Event::Total(_)
         | Event::Prefill(_)
-        | Event::Context(_)
         | Event::Jobs(_)
         | Event::JobOutput { .. }
         | Event::Queue { .. }

@@ -14,6 +14,7 @@ mod observer;
 mod record;
 mod spent;
 mod writing;
+use spent::Context;
 pub(crate) use writing::Written;
 
 use std::borrow::Cow;
@@ -102,6 +103,8 @@ pub(crate) struct Output {
     done: Mutex<Vec<(String, contracts::history::Step)>>,
     /// What the session spent in all (`spent.rs`).
     total: Mutex<contracts::history::Spent>,
+    /// The main agent's last request size and the model's window (`spent.rs`).
+    context: Mutex<Context>,
     /// Each model stream's last request, to tell a prompt cache's miss (`crate::spend`).
     streams: Mutex<crate::spend::Streams>,
     /// `RIG_RECORD`'s directory: each event of the run kept whole (`record.rs`).
@@ -188,6 +191,7 @@ impl Output {
             trace: None,
             answer: None,
             total: Mutex::default(),
+            context: Mutex::default(),
             streams: Mutex::default(),
             record: record::dir(),
             atif: None,

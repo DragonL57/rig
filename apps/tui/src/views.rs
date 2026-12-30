@@ -166,8 +166,6 @@ pub(crate) struct LaneState {
     pub background: Vec<String>,
     /// What the session spent in all, as the server last said it.
     pub total: Option<protocol::Total>,
-    /// The share of the context window left after the last task, in percent.
-    pub context: Option<u8>,
     pub mode: String,
     /// The latest steps under the call running (what an agent it started does).
     pub steps: Vec<String>,

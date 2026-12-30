@@ -31,6 +31,8 @@ use super::tree;
 use super::wrap::cut;
 use crate::printable::{printable, typed};
 
+mod footer;
+
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 /// One spinner frame, as the interface redraws it (`drawing.rs`).
 const FRAME_MS: u128 = super::drawing::FRAME.as_millis();
@@ -133,10 +135,7 @@ pub(crate) fn render(app: &App, now: Instant) -> (Vec<Line<'static>>, Option<Cur
         out.push(dimmed(&context, width));
     }
     out.extend(offer_rows(app, &offers, width));
-    let footer = footer(app, now);
-    let spent = app.lane().total.as_ref().map(super::spend::spent);
-    let footer = super::spend::across(&cut(&footer, width), &spent.unwrap_or_default(), width);
-    out.push(Line::from(Span::styled(footer, style::dim())));
+    out.push(footer::render(app, now, width));
     if offers.is_empty() {
         let tree = tree::render(app, now, &spinner);
         if !tree.is_empty() {
@@ -283,65 +282,6 @@ fn waiting(text: &str) -> String {
         LESS_REASONING => "less reasoning".into(),
         text => text.to_string(),
     }
-}
-
-fn footer(app: &App, now: Instant) -> String {
-    let window = |at: Instant| super::time::in_quit_window(at, now);
-    if app.quitting.is_some_and(window) {
-        let back = if app.discarded {
-            "↑ brings it back · "
-        } else {
-            ""
-        };
-        // In place of the mode's line while it lasts: a short window to read it in.
-        return format!("{back}ctrl-c again to quit");
-    }
-    // A second Ctrl-C while the task stops ends rig at once, or asks while another session works.
-    if app.busy().is_some() && app.lane().stopping {
-        return match app.others_work() {
-            true => "stopping · ctrl-c again to quit".into(),
-            false => "stopping · ctrl-c again to quit now".into(),
-        };
-    }
-    if app.escaped.is_some_and(window) && app.composer.is_empty() && app.busy().is_none() {
-        return "esc again to rewind".into();
-    }
-    let mode = format!("{} mode · shift+tab to cycle", app.lane().mode);
-    let mode = match running(app) {
-        Some(running) => format!("{mode} · {running}"),
-        None => mode,
-    };
-    if app.busy().is_some() && !app.composer.is_empty() {
-        return format!("{mode} · enter tells the task now · tab keeps it for after");
-    }
-    // How full the context is, once it matters: below half left.
-    let context = app
-        .lane()
-        .context
-        .filter(|&left| left < 50)
-        .map(|left| format!("{left}% context left"));
-    match context {
-        Some(context) => format!("{mode} · {context}"),
-        None => mode,
-    }
-}
-
-/// What the lane shown runs in the background, counted: `2 shells, 1 monitor`.
-fn running(app: &App) -> Option<String> {
-    let lane = app.lane_id();
-    // A command that ended is listed for a look: nothing of it runs.
-    let ours =
-        || (app.views.jobs.iter()).filter(move |(of, job)| of == lane && job.ended.is_none());
-    let of = |kind| ours().filter(|(_, job)| job.kind == kind).count() as u64;
-    let counted = [
-        (of(protocol::JobKind::Shell), "shell"),
-        (of(protocol::JobKind::Monitor), "monitor"),
-    ];
-    let said: Vec<String> = (counted.iter())
-        .filter(|(n, _)| *n > 0)
-        .map(|(n, noun)| super::cells::count(*n, noun))
-        .collect();
-    (!said.is_empty()).then(|| said.join(", "))
 }
 
 #[cfg(test)]

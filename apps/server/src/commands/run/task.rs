@@ -100,6 +100,13 @@ impl Rig<'_> {
         // The model may have changed since the last task: its window decides when to compact.
         let model = self.choice.selection.model();
         (self.agent.window, self.agent.price) = (model.context, model.price);
+        self.output.set_context_window(self.agent.window);
+        self.output.set_context_ceiling(
+            self.agent
+                .strategy
+                .limits(self.agent.window, self.agent.price)
+                .ceiling,
+        );
         self.agent.model = self.choice.model().to_string();
         lock(self.model).clone_from(self.choice.selection.model());
         let before = self.told_of_mode();
@@ -112,7 +119,6 @@ impl Rig<'_> {
         self.jobs.queue().end();
         run.spend.absorb(&self.agents.take_spent());
         self.spent.absorb(&run.spend);
-        self.context_left(run.used);
         let halt = self.brake.halted();
         self.interrupt.end();
         self.conversation = Some(run.conversation);
@@ -202,18 +208,6 @@ impl Rig<'_> {
             (_, false) => format!("{}\n", answer.trim()),
         };
         std::fs::write(path, last).map_err(|error| format!("-o {}: {error}", path.display()))
-    }
-
-    /// How much of the model's context window is left, for the interface: `used` tokens of it.
-    fn context_left(&self, used: u64) {
-        let (window, price) = (self.agent.window, self.agent.price);
-        let ceiling = self.agent.strategy.limits(window, price).ceiling;
-        if let (Some(ui), true) = (&self.ui, self.agent.window > 0) {
-            let left = 100u64.saturating_sub(used * 100 / ceiling.max(1));
-            ui.send(protocol::Event::Context(
-                u8::try_from(left).unwrap_or(u8::MAX),
-            ));
-        }
     }
 
     /// Add the task to the session, and save it.

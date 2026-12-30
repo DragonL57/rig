@@ -63,7 +63,6 @@ impl Work {
             | Event::Total(_)
             | Event::AgentsCleared
             | Event::Prefill(_)
-            | Event::Context(_)
             | Event::Queue { .. }
             | Event::Steered(_)
             | Event::Copy(_)

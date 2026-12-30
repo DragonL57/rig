@@ -88,7 +88,7 @@ interface cannot start) it is a usage error pointing to `rig exec`, which prints
 ### The screen
 
 - What finished goes into the terminal's own scrollback, so scrolling, selecting and copying are the terminal's. When the window's width changes, on Ctrl-O and when another session is shown, rig clears the terminal, its scrollback too (what was there before rig with it), and prints the session again from the top. Only the bottom is redrawn: the call running, `Working (12s · esc stop)`, the messages you queued meanwhile, and the prompt `❯`.
-- Under the prompt, a list shows the session, the agents it started (as a branch) and its jobs; with no agents and no jobs it is gone. Each row ends its time and tokens, or how a job runs or ended, at the right edge, as the footer ends its spend. The other sessions take one line, `← 2 other sessions (1 working, 1 waiting for you)`.
+- Under the prompt, a list shows the session, the agents it started (as a branch) and its jobs; with no agents and no jobs it is gone. Each row ends its time and tokens, or how a job runs or ended, at the right edge, as the footer ends its spend; the footer's left end says how full the model's context window is. The other sessions take one line, `← 2 other sessions (1 working, 1 waiting for you)`.
 - ↓ from an empty prompt gives the list the keys: ↑↓ choose, Enter or → shows an agent's transcript, what a command in the background prints (as it prints) or what a monitor's last check printed, `x` stops an agent or a job, Esc or ← go back. A command or a monitor that ended stays listed with how (`✓`, or red `✗` when it failed or was stopped) until `x` removes it. One you stop opens no task: the model reads it with your next.
 - Each session gets a short title from its first task, made in the background by the same model at its lowest reasoning level (the task never waits for it), shown in the list and saved with the session.
 - A `bash` call shows its command and the first and last lines of its output, with how many are between them (`… +41 lines (ctrl+o to open)`). Ctrl-O opens what every call printed, whole and with its spaces as they are, and folds it again.
@@ -138,7 +138,7 @@ Typing `/` lists them. Tab completes the highlighted command (`/mode ` with a sp
 | `/diff` | The changes since the last commit, new files too. |
 | `/init` | Writes an `AGENTS.md` for the project. |
 | `/copy` | Copies the last answer that says something. |
-| `/usage` (also `/cost`) | What the session spent. The footer's right end says it all along (`24.1k in · 87% cached · 1.2k out · $0.042`), a resumed session's earlier tasks included. |
+| `/usage` (also `/cost`) | What the session spent. The footer's left end says how full the model's context window is (`1.6% of window`): the last request's `input_tokens + output_tokens` over the model's `limit.input`, not rig's 150k trim ceiling, updated after every model turn. Its right end says what the session spent all along (`24.1k in · 87% cached · 1.2k out · $0.042`), a resumed session's earlier tasks included. |
 | `/help` (also `/?`), `/exit` (also `/quit`, or Ctrl-D) | Help; leave. |
 
 ### A long conversation

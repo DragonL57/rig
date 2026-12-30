@@ -156,3 +156,47 @@ fn a_model_on_this_machine_shows_how_fast_it_reads_and_writes() {
         let _ = std::fs::remove_file(file);
     }
 }
+
+#[test]
+fn the_footer_fill_updates_live_between_two_replies_in_one_task() {
+    let go = std::env::temp_dir().join(format!("rig-fill-{}", std::process::id()));
+    let _ = std::fs::remove_file(&go);
+    let event = |delta: serde_json::Value, usage: Option<(u64, u64)>, finish: Option<&str>| {
+        let mut body = json!({"model": "anthropic/claude-haiku-5.5",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]});
+        if let Some((input, output)) = usage {
+            body["usage"] = json!({"prompt_tokens": input, "completion_tokens": output,
+                "cost": 0.001});
+        }
+        Sent::Event(body)
+    };
+    // The default model's window is 1,000,000: 15,700 / 1M = 1.6%, 134,567 / 1M = 13.5%.
+    let model = Model::start(vec![
+        Reply::Events(vec![
+            event(
+                json!({"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+                    "function": {"name": "bash",
+                        "arguments": "{\"command\": \"echo one\"}"}}]}),
+                None,
+                None,
+            ),
+            event(json!({}), Some((15_000, 700)), Some("tool_calls")),
+        ]),
+        Reply::Events(vec![
+            event(json!({"content": "Done."}), None, None),
+            Sent::Until(go.clone()),
+            event(json!({}), Some((134_000, 567)), Some("stop")),
+        ]),
+    ]);
+    let mut term = Term::start(&model, &["-y"]);
+    term.type_text("what does calc.py hold?").press(key::ENTER);
+    let screen = term.wait_for("1.6% of window", LONG);
+    assert!(!screen.contains("context left"), "{screen}");
+    assert!(!screen.contains("Worked for"), "{screen}");
+    std::fs::write(&go, "").unwrap();
+    let screen = term.wait_for("13.5% of window", LONG);
+    assert!(!screen.contains("1.6% of window"), "{screen}");
+    assert!(!screen.contains("context left"), "{screen}");
+    term.wait_for("Worked for", LONG);
+    let _ = std::fs::remove_file(&go);
+}

@@ -115,7 +115,6 @@ impl Trace {
             | Event::Total(_)
             | Event::AgentsCleared
             | Event::Prefill(_)
-            | Event::Context(_)
             | Event::Jobs(_)
             | Event::JobOutput { .. }
             | Event::Queue { .. }

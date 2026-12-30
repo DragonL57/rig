@@ -117,3 +117,17 @@ fn narrow() {
         scene.shot(&term, &format!("{name}-autocompact"));
     }
 }
+
+#[test]
+#[ignore = "the gallery: scripts/gallery"]
+fn context_fill() {
+    let mut scene = Scene::new("context-fill");
+    for (cols, name) in [(156, "wide"), (80, "80")] {
+        let model = Model::start(vec![Reply::done("Done.")]);
+        let mut term = Term::sized(&model, &[], (cols, 24));
+        term.type_text("what does calc.py hold?").press(key::ENTER);
+        term.wait_for("% of window", LONG);
+        term.wait_for("Worked for", LONG);
+        scene.shot(&term, name);
+    }
+}
