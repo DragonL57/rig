@@ -1,13 +1,12 @@
 #!/bin/sh
 # Builds release archives into dist/: one per target, named the way install.sh looks them up,
 # plus SHA256SUMS. CI (.github/workflows/release.yml) runs it once per platform; it needs only
-# what the runners have: cargo with rustup, tar, and lipo (macOS).
+# what the runners have: cargo with rustup, and tar.
 #
 #   scripts/dist.sh                            # every target this host builds
 #   scripts/dist.sh x86_64-unknown-linux-gnu   # just these
 #
-# Host targets: macOS builds aarch64 and x86_64, and joins them into universal-apple-darwin;
-# Linux builds its own architecture (glibc); Windows (from Git's bash) builds x86_64 and aarch64.
+# Host targets: Linux x86_64 (glibc), and Windows x86_64 from Git's bash.
 #
 # Archives: rig-cli-<target>.tar.gz holding rig (rig.exe for Windows), README.md and LICENSE at
 # the top level. Windows has had a tar of its own since Windows 10.
@@ -22,9 +21,14 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 
 host_targets() {
   case "$(uname -s)" in
-    Darwin) echo "aarch64-apple-darwin x86_64-apple-darwin" ;;
-    Linux) echo "$(uname -m)-unknown-linux-gnu" ;;
-    MINGW* | MSYS*) echo "x86_64-pc-windows-msvc aarch64-pc-windows-msvc" ;;
+    Linux)
+      [ "$(uname -m)" = x86_64 ] || {
+        echo "dist.sh: no Linux release for $(uname -m); only x86_64 is built" >&2
+        exit 1
+      }
+      echo x86_64-unknown-linux-gnu
+      ;;
+    MINGW* | MSYS*) echo x86_64-pc-windows-msvc ;;
     *)
       echo "dist.sh: no release targets for $(uname -s); name them as arguments" >&2
       exit 1
@@ -43,8 +47,8 @@ sha256() {
 }
 
 # package NAME BINARY: stages the binary with the docs and archives them into dist/ as
-# rig-NAME.tar.gz. NAME is a target (or universal-apple-darwin). The loop's own `target` is
-# not touched: the variables are global in sh.
+# rig-NAME.tar.gz. NAME is a target. The loop's own `target` is not touched: the variables are
+# global in sh.
 package() {
   name=$1
   binary=$2
@@ -65,7 +69,7 @@ rm -rf "$dist"
 mkdir -p "$dist"
 
 for target in $targets; do
-  # Idempotent, and lets a fresh machine cross-build (x86_64 macOS on an arm64 Mac).
+  # Idempotent, and installs the target when building on a fresh machine.
   if command -v rustup >/dev/null 2>&1; then
     rustup target add "$target" >/dev/null
   fi
@@ -75,19 +79,6 @@ for target in $targets; do
     *) package "$target" "$target_dir/$target/release/rig" ;;
   esac
 done
-
-# One macOS download for both architectures, when both were built in this run.
-built() {
-  case " $targets " in *" $1 "*) return 0 ;; esac
-  return 1
-}
-if built aarch64-apple-darwin && built x86_64-apple-darwin; then
-  universal="$(mktemp -d)/rig"
-  lipo -create -output "$universal" \
-    "$target_dir/aarch64-apple-darwin/release/rig" "$target_dir/x86_64-apple-darwin/release/rig"
-  package universal-apple-darwin "$universal"
-  rm -rf "$(dirname "$universal")"
-fi
 
 (
   cd "$dist"

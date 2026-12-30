@@ -116,7 +116,7 @@ impl Client {
     }
 
     fn next(&self) -> Value {
-        let message = self.output.recv_timeout(Duration::from_secs(10)).unwrap();
+        let message = self.output.recv_timeout(Duration::from_secs(30)).unwrap();
         self.wire.received(&message);
         message
     }

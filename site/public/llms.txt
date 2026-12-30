@@ -8,12 +8,13 @@
 > minimal agent at the terminal (`rig`, six tools: `bash`, `apply_patch`, `ask`, `agents`,
 > `jobs`, `web_search`; with MCP servers also `mcp`, programs that call theirs), and for other agents a helper on a compatible model (`rig exec`) and a quick choice
 > about stdin or each of many files (`rig decide`). It works with compatible models from the
-> models.dev catalog or a local server and runs on macOS, Linux and, in beta, Windows.
+> models.dev catalog or a local server and runs on Linux x64 and Windows x64.
 
 ## Install
 
-- `curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh` (macOS, Linux x86_64 and arm64, checked against `SHA256SUMS`; into `~/.local/bin`, or `RIG_INSTALL_DIR`). With Node 18 or later: `npx @dragonl57/rig` or `npm i -g @dragonl57/rig`, the same release's executable. Or build it: `cargo install --locked --git https://github.com/DragonL57/rig rig-cli`.
-- Windows (beta, x86_64 and arm64): install Git for Windows, then unpack `rig.exe` from `rig-cli-x86_64-pc-windows-msvc.tar.gz` (or `aarch64`) of the latest release: https://github.com/DragonL57/rig/blob/main/docs/install.md#windows.
+- Linux x64: `curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh` (checked against `SHA256SUMS`; into `~/.local/bin`, or `RIG_INSTALL_DIR`, from `rig-cli-x86_64-unknown-linux-gnu.tar.gz`).
+- Windows x64 (PowerShell): `irm https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.ps1 | iex` (checked against `SHA256SUMS`; into `%USERPROFILE%\.local\bin`, or `RIG_INSTALL_DIR`, from `rig-cli-x86_64-pc-windows-msvc.tar.gz`; Git for Windows is required): https://github.com/DragonL57/rig/blob/main/docs/install.md#windows.
+- Or build it: `cargo install --locked --git https://github.com/DragonL57/rig rig-cli`.
 - Sign in with `/login` in a session (`rig`), or set the provider's key (for example `OPENROUTER_API_KEY`).
 
 ## Use
@@ -24,7 +25,7 @@
 - `rig exec --json` prints one JSON event per line, ending with `run.completed` and its `status`.
 - `rg -l -0 -i 'retry|backoff' src | xargs -0 rig decide "Does this file send a failed request again?"` narrows candidate files with rg, then the decision model reads each match and keeps those that do the thing.
 - `rig decide "<question>"` asks `~typesafe/jev-latest` on OpenRouter one question about stdin and prints the option it picked (`--choices`; `--expect` exits 1 when another is picked). It needs an OpenRouter key.
-- What a task may do is its mode. By default its commands run in the system's sandbox with no network (on macOS writing only inside the workspace, never `.git`; on Linux commands only read while file changes go through patches; Windows has none, so each command is asked). What must reach further is asked at the terminal, and refused where there is none (CI, cron). `--mode plan` is read-only, `-y` allows everything, and `--allow 'bash(cargo test *)'` and `--deny 'bash(git push *)'` add rules: https://github.com/DragonL57/rig/blob/main/docs/modes.md.
+- What a task may do is its mode. By default its commands run in the system's sandbox with no network (on Linux commands only read while file changes go through patches; Windows has none, so each command is asked). What must reach further is asked at the terminal, and refused where there is none (CI, cron). `--mode plan` is read-only, `-y` allows everything, and `--allow 'bash(cargo test *)'` and `--deny 'bash(git push *)'` add rules: https://github.com/DragonL57/rig/blob/main/docs/modes.md.
 - Exit codes: 0 done, 1 no data (`no_data`, `--schema` only) or, for `decide --expect`, another option picked, 2 out of turns, time or money (`exhausted`; `--max-turns`, `--timeout`, `--budget`), 3 environment or usage (`error`), 130 interrupted (Ctrl-C, SIGTERM or SIGHUP).
 
 ## In an editor

@@ -85,6 +85,7 @@ fn the_update_directory_must_hold_the_running_binary() {
     assert_eq!(directory(&binary, &dir), Some(dir));
 }
 
+#[cfg(unix)]
 #[test]
 fn an_update_that_fails_leaves_the_installers_reason_on_stderr() {
     // The bug: a checksum that did not match read as any other failure, `installer exited 1`.
@@ -97,4 +98,17 @@ fn an_update_that_fails_leaves_the_installers_reason_on_stderr() {
     assert!(failed.to_string().starts_with("installer exited 1; see "));
     let said = std::fs::read_to_string(said).unwrap();
     assert_eq!(said, "rig install: checksum mismatch for 9.9.9\n");
+}
+
+#[cfg(windows)]
+#[test]
+fn the_update_directory_must_hold_the_running_windows_binary() {
+    let scratch = crate::test_support::Scratch::new();
+    let dir = scratch.path().to_path_buf();
+    let binary = dunce::canonicalize(dir.join("rig.exe")).unwrap();
+    let other = dir.join("other.exe");
+    std::fs::write(&binary, "").unwrap();
+    std::fs::write(&other, "").unwrap();
+    assert_eq!(directory(&other, &dir), None);
+    assert_eq!(directory(&binary, &dir), Some(dir));
 }

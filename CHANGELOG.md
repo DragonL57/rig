@@ -4,8 +4,7 @@
 
 ## 0.2.3
 
-- Publish the npm packages under `@dragonl57/rig` and `@dragonl57/rig-<os>-<arch>` instead of
-  the unowned `@rig` scope, so the release's npm packages can actually be published.
+- Ship one install command per supported system: `curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh` on Linux x64 and `irm https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.ps1 | iex` on Windows x64, both checking the release's `SHA256SUMS` and shipped as release assets. Builds, release archives and the container image are Linux x64 and Windows x64 only; the npm channel and macOS and ARM builds are removed.
 
 ## 0.2.2
 

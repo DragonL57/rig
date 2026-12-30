@@ -533,8 +533,6 @@ eq "instructions: an import reached through a symlinked base file is the base's"
 # The install: the version from Cargo.toml, a checksum, the archive for this machine.
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
-  Linux-aarch64 | Linux-arm64) target=aarch64-unknown-linux-gnu ;;
-  Darwin-*) target=universal-apple-darwin ;;
   *) target='' ;;
 esac
 if [ -n "$target" ]; then

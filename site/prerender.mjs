@@ -65,9 +65,12 @@ await writeFile(`${dist}sitemap.xml`, ssr.sitemap());
 // Any URL the site does not have: Pages serves 404.html with a 404 status, where it would
 // otherwise answer every unknown path with the landing and a 200.
 await writeFile(`${dist}404.html`, ssr.renderNotFound(template));
-// The installer at https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh, as main has it: `curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh`. Its
+// The installers, as main has them:
+// `curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh` and
+// `irm https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.ps1 | iex`. Their
 // type is text, so a browser shows the script instead of downloading it (Cloudflare's _headers).
 await cp(`${repo}scripts/install.sh`, `${dist}install`);
+await cp(`${repo}scripts/install.ps1`, `${dist}install.ps1`);
 // The film's recording is text too: Pages compresses that type (923 KB to about 37), and sends one
 // it does not know as it is.
 // The build's assets are named by their content's hash, so a browser keeps them for good; the
@@ -75,6 +78,8 @@ await cp(`${repo}scripts/install.sh`, `${dist}install`);
 // revalidates on each visit, its default.
 const headers = [
   '/install',
+  '  Content-Type: text/plain; charset=utf-8',
+  '/install.ps1',
   '  Content-Type: text/plain; charset=utf-8',
   '/demo-rig.cast',
   '  Content-Type: text/plain; charset=utf-8',

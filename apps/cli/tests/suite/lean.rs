@@ -9,7 +9,7 @@ use crate::common::home::{Home, text};
 use crate::common::model::{Model, Reply};
 use crate::common::term::{Term, key};
 
-const LONG: Duration = Duration::from_secs(20);
+const LONG: Duration = Duration::from_secs(30);
 /// Characters a session's first request holds before the person's words, at most: about 1,500
 /// tokens.
 const LEAN: usize = 6_000;

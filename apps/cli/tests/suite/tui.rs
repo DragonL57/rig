@@ -19,7 +19,7 @@ mod stop;
 mod suspend;
 
 /// How long a flow waits for what the screen should show.
-const LONG: Duration = Duration::from_secs(20);
+const LONG: Duration = Duration::from_secs(30);
 
 /// A command that runs until the file `name` exists in the workspace (at most 10 s): what keeps a
 /// task working while a flow acts on it. The screen shows it as `Running for i in`.

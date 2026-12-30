@@ -13,7 +13,7 @@
   <a href="https://github.com/DragonL57/rig/releases/latest"><img src="https://img.shields.io/github/v/release/DragonL57/rig?color=black&label=release" alt="Latest release"></a>
   <a href="https://github.com/DragonL57/rig/stargazers"><img src="https://img.shields.io/github/stars/DragonL57/rig?color=black&label=stars" alt="GitHub stars"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows%20beta-black" alt="macOS, Linux and Windows in beta">
+  <img src="https://img.shields.io/badge/Linux%20x64%20%C2%B7%20Windows%20x64-black" alt="Linux x64 and Windows x64">
 </p>
 
 <p align="center">
@@ -38,14 +38,23 @@
 ## Quick start
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh   # macOS and Linux; or: npm i -g @dragonl57/rig
+# Linux x64
+curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh
+```
+
+```powershell
+# Windows x64 (PowerShell)
+irm https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.ps1 | iex
+```
+
+```bash
 cd your-project && rig
 ```
 
 Type `/login` to pick a model, then ask: `the median test fails, fix it`. Your choice of model and
 reasoning is saved in `~/.config/rig/settings.json` and every new session inherits it, even when
 the surrounding shell exports `RIG_MODEL`; `--model` or `RIG_MODEL` in `rig exec` still overrides
-it for one run. [Windows (beta) and other ways to install](docs/install.md).
+it for one run. [Install guide and other ways to install](docs/install.md).
 
 ## What it does
 

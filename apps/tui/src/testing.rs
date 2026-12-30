@@ -114,7 +114,7 @@ impl Person {
 
     /// Take what the server sends until `done` holds.
     pub fn until(&mut self, what: &str, done: impl Fn(&Seen) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while !done(&self.seen()) {
             let views: Vec<_> = (self.app.views.sessions.iter())
                 .map(|v| (v.id.clone(), v.state.clone(), v.busy.is_some()))

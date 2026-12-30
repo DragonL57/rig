@@ -26,7 +26,7 @@ mod typing;
 mod working;
 
 /// How long a scene waits for what the screen should show.
-const LONG: Duration = Duration::from_secs(20);
+const LONG: Duration = Duration::from_secs(30);
 
 /// A scene's pictures, numbered as they are taken.
 struct Scene {

@@ -20,7 +20,7 @@ A release is a pushed tag `vX.Y.Z`; CI builds and publishes the rest.
    git push origin vX.Y.Z
    ```
 
-A version with a suffix (`v1.0.0-rc.1`) is published as a prerelease, which `install.sh`'s
+A version with a suffix (`v1.0.0-rc.1`) is published as a prerelease, which the installers'
 "latest" skips.
 
 ## What CI does
@@ -29,40 +29,35 @@ A version with a suffix (`v1.0.0-rc.1`) is published as a prerelease, which `ins
 
 1. **check**: the tag must equal `v` + the workspace version, and `CHANGELOG.md` must have its
    section; otherwise nothing is built.
-2. **test**: clippy and the tests on macOS, Linux x86_64 and Linux arm64, and `scripts/check --only windows`
-   on Windows.
-3. **build**, one job per platform, each running `scripts/dist.sh` from a clean state (no cache):
-   - macOS (`macos-15`, or the lab's own, [below](#the-macs)): `aarch64-apple-darwin`, `x86_64-apple-darwin`, and
-     `universal-apple-darwin` joined with `lipo`;
+2. **test**: clippy and the tests on Linux x64, and `scripts/check --only windows` on the same job
+   (with `x86_64-pc-windows-msvc` added).
+3. **build**, one job per supported platform, each running `scripts/dist.sh` from a clean state (no cache):
    - Linux (`ubuntu-22.04`, for an older glibc): `x86_64-unknown-linux-gnu`;
-   - Linux arm64 (`ubuntu-22.04-arm`): `aarch64-unknown-linux-gnu`;
-   - Windows (`windows-latest`): `x86_64-pc-windows-msvc`, and `aarch64-pc-windows-msvc`, which is
-     built there and not run. The C runtime is in the binary (`.cargo/config.toml`).
+   - Windows (`windows-latest`): `x86_64-pc-windows-msvc`. The C runtime is in the binary
+     (`.cargo/config.toml`).
 
    Each archive (`rig-cli-<target>.tar.gz`) holds the binary (`rig.exe` for Windows), `README.md` and
-   `LICENSE`. The x86_64 Windows archive is unpacked and must answer an editor's `initialize`. The binary
+   `LICENSE`. The Windows archive is unpacked and must answer an editor's `initialize`. The binary
    is run with `--version` before upload; on Linux it must also run `--version` in a plain
-   `ubuntu:22.04` container with no network, and on macOS the universal archive must unpack, run
-   and hold both architectures.
-4. **publish**: joins every platform's `SHA256SUMS`, checks them against the archives, attests
+   `ubuntu:22.04` container with no network.
+4. **publish**: joins both platforms' `SHA256SUMS`, checks them against the archives, attests
    where each archive was built (`gh attestation verify rig-cli-<target>.tar.gz --repo DragonL57/rig`),
-   and runs `gh release create vX.Y.Z` with the archives, `SHA256SUMS` and `install.sh`, and the
-   CHANGELOG section as the notes.
-5. **image-arch** and **image**: on each architecture's runner, the image of
-   `scripts/image/Dockerfile` with the release's Linux archive, run with `--version` and pushed as
-   `ghcr.io/DragonL57/rig:X.Y.Z-amd64` and `-arm64`; then both joined under `X.Y.Z` (and `latest`,
-   but for a prerelease). The package is public, as the repository is (an anonymous `docker pull`
-   works).
-6. **npm**, for a version without a suffix (`npm.yml`, below).
-7. **major**, for a version without a suffix: the major tag (`v0` for `0.x.y`) moves to the
+   and runs `gh release create vX.Y.Z` with the archives, `SHA256SUMS`, `install.sh`, `install.ps1`,
+   and the CHANGELOG section as the notes.
+5. **image**: on `ubuntu-latest`, the image of `scripts/image/Dockerfile` with the release's Linux
+   archive, run with `--version` and pushed as `ghcr.io/DragonL57/rig:X.Y.Z` and `latest` (but for
+   a prerelease). The package is public, as the repository is (an anonymous `docker pull` works).
+6. **major**, for a version without a suffix: the major tag (`v0` for `0.x.y`) moves to the
    released commit, so `uses: DragonL57/rig@v0` follows the releases. It starts no workflow. The
    workflow's token cannot move it onto a commit whose `.github/workflows` differ from `main`'s
    (when `main` gained a workflow change after the tag); the job then fails with the two `git`
    commands that move it by hand.
 
-`scripts/install.sh` reads `releases/latest` (or `RIG_VERSION`) and verifies the archive against
-`SHA256SUMS`, so a release is installable as soon as it is published.
-`https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh` is the same script (the site copies it at each deploy, `site/prerender.mjs`).
+`scripts/install.sh` and `scripts/install.ps1` read `releases/latest` (or `RIG_VERSION`) and verify
+the archive against `SHA256SUMS`, so a release is installable as soon as it is published.
+`https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh` and
+`https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.ps1` are the same scripts
+(the site copies both at each deploy, `site/prerender.mjs`).
 `mise use -g github:DragonL57/rig` picks the archive for the machine by its name, and
 `cargo binstall --git https://github.com/DragonL57/rig rig-cli` takes it by
 `[package.metadata.binstall]` in `apps/cli/Cargo.toml`: keep the archives' names
@@ -70,30 +65,11 @@ A version with a suffix (`v1.0.0-rc.1`) is published as a prerelease, which `ins
 archives, their targets or the image, try each once (`mise`, `cargo binstall`, the image) on a
 clean machine.
 
-## npm
+## Runners
 
-`.github/workflows/npm.yml` publishes `@dragonl57/rig`, a Node launcher (`npm/rig/`), and four
-platform packages `@dragonl57/rig-<os>-<arch>` (`npm/platform/`), each holding the executable of
-the release's archive for it. It downloads the archives from the GitHub release, checks with
-`gh attestation verify` that this repository's release workflow built them, then
-`scripts/npm-pack` checks them against `SHA256SUMS` and packs, and `scripts/npm-smoke` installs
-the tarballs with no registry and runs them on macOS and Linux. The platform packages are
-published before the launcher, with provenance, with the organisation secret `NPM_TOKEN`; a
-package npm has at that version already is skipped, so a failed run can run again. For a version
-released before the workflow existed, or to run again:
-
-```bash
-gh workflow run npm.yml --ref main -f version=X.Y.Z -f publish=true
-```
-
-Locally, with the release's archives and `SHA256SUMS` in a folder:
-`scripts/npm-pack X.Y.Z <folder> <out>` and `scripts/npm-smoke X.Y.Z <out>`.
-
-## The Macs
-
-A release takes a Mac three times: for the tests, the build and the install of the npm packages.
-All release jobs run on GitHub-hosted runners (`ubuntu-latest`, `macos-15`, `ubuntu-22.04`,
-`ubuntu-22.04-arm`, `windows-latest`); no self-hosted runner or `MAC_RUNNER` variable is needed.
+No Mac or ARM runner is needed: every release job runs on GitHub-hosted runners
+(`ubuntu-22.04` for the Linux build, `ubuntu-latest` for checks, tests and the image, and
+`windows-latest` for the Windows build); no self-hosted runner or `MAC_RUNNER` variable is needed.
 
 ## The GitHub Marketplace
 
@@ -107,8 +83,8 @@ still say `uses: DragonL57/rig@v0`).
 
 ## Locally
 
-`scripts/dist.sh` builds the same archives for the host (on a Mac: both architectures and the
-universal one; on Linux its own architecture) into `dist/`, with their `SHA256SUMS`;
+`scripts/dist.sh` builds the same archives for the host (Linux x64: `x86_64-unknown-linux-gnu`;
+Windows x64 under Git Bash: `x86_64-pc-windows-msvc`) into `dist/`, with their `SHA256SUMS`;
 `scripts/dist.sh <target>…` builds only those. If a release went wrong, delete the GitHub release
 and the tag (`git push --delete origin vX.Y.Z`), fix, and tag again; never reuse a version that
 was installable.

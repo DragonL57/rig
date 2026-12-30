@@ -74,8 +74,6 @@ install_rig() {
   [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][0-9A-Za-z.-]+)?$ ]] || die "no rig release to install (version '$version')"
   case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
-    Linux-aarch64 | Linux-arm64) target=aarch64-unknown-linux-gnu ;;
-    Darwin-*) target=universal-apple-darwin ;;
     *) die "no rig build for $(uname -s) $(uname -m); build it and use version: system" ;;
   esac
   bin=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/rig-bin/$version

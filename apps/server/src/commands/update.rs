@@ -13,7 +13,10 @@ use crate::exit;
 use crate::server::Ui;
 
 const URL: &str = "https://api.github.com/repos/DragonL57/rig/releases/latest";
+#[cfg(not(windows))]
 const SCRIPT: &str = include_str!("../../../../scripts/install.sh");
+#[cfg(windows)]
+const SCRIPT: &str = include_str!("../../../../scripts/install.ps1");
 const MANAGED: &str = "this binary is not in the install script's directory; \
     update it the same way you installed it";
 
@@ -65,6 +68,9 @@ fn latest() -> Result<Option<String>, String> {
 
 fn directory(exe: &Path, dir: &Path) -> Option<PathBuf> {
     let dir = dunce::canonicalize(dir).ok()?;
+    #[cfg(windows)]
+    let installed = dir.join("rig.exe");
+    #[cfg(not(windows))]
     let installed = dir.join("rig");
     // Never replace the binary behind a symlink managed by another installer.
     (installed == exe && installed.symlink_metadata().ok()?.is_file()).then_some(dir)
@@ -97,17 +103,34 @@ pub(super) fn install() -> Result<i32, Failure> {
 /// What the installer `script` printed as it put release `tag` in `dir`. Why it failed (a checksum
 /// that does not match, a full disk) it says on `stderr`, the person's.
 fn installed(script: &str, tag: &str, dir: &Path, stderr: Stdio) -> Result<Vec<u8>, Failure> {
+    #[cfg(not(windows))]
     let mut command = tools::shell::shell(script)
         .map_err(|why| Failure::Environment(format!("could not start the installer: {why}")))?;
+    // Windows has no shell that reads a script from an argument; write the bundled installer to a
+    // temporary file so `heard` can keep its deadline and leave the installer's stderr on screen.
+    #[cfg(windows)]
+    let (mut command, file) = {
+        let file = std::env::temp_dir().join(format!("rig-install-{}.ps1", std::process::id()));
+        std::fs::write(&file, script)
+            .map_err(|why| Failure::Environment(format!("could not write the installer: {why}")))?;
+        let mut command = std::process::Command::new("powershell.exe");
+        command
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&file);
+        (command, file)
+    };
     command
         .env("RIG_VERSION", tag)
         .env("RIG_INSTALL_DIR", dir)
         .stderr(stderr);
-    tools::shell::heard(command, Duration::from_secs(120)).map_err(|why| {
+    let answer = tools::shell::heard(command, Duration::from_secs(120)).map_err(|why| {
         Failure::Environment(format!(
             "installer {why}; see https://github.com/DragonL57/rig/blob/main/docs/install.md"
         ))
-    })
+    });
+    #[cfg(windows)]
+    let _ = std::fs::remove_file(file);
+    answer
 }
 
 fn background(

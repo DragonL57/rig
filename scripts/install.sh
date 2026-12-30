@@ -30,21 +30,12 @@ detect_target() {
   arch=$(uname -m)
   case "$os" in
     Darwin)
-      # A shell under Rosetta reports x86_64 on an Apple silicon Mac: take the native build.
-      if [ "$arch" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then
-        arch=arm64
-      fi
-      case "$arch" in
-        arm64 | aarch64) echo aarch64-apple-darwin ;;
-        x86_64) echo x86_64-apple-darwin ;;
-        *) fail "no macOS build for $arch" ;;
-      esac
+      fail "no macOS build of rig: only Linux x86_64 and Windows x86_64 are released; build from source: cargo install --locked --git https://github.com/$repo rig-cli"
       ;;
     Linux)
       case "$arch" in
         x86_64 | amd64) echo x86_64-unknown-linux-gnu ;;
-        aarch64 | arm64) echo aarch64-unknown-linux-gnu ;;
-        *) fail "no Linux build for $arch yet; build from source: cargo install --locked --git https://github.com/$repo rig-cli" ;;
+        *) fail "no Linux build for $arch: only x86_64 is released; build from source: cargo install --locked --git https://github.com/$repo rig-cli" ;;
       esac
       ;;
     MINGW* | MSYS* | CYGWIN*)

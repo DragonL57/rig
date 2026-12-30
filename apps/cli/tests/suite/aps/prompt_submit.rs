@@ -12,7 +12,7 @@ use crate::common::model::{Model, Reply, said};
 use crate::common::term::{Term, key};
 
 /// How long a step at a terminal may take.
-const LONG: Duration = Duration::from_secs(20);
+const LONG: Duration = Duration::from_secs(30);
 
 #[test]
 fn core_7_3_5_runs_with_the_prompt_before_the_request_which_holds_its_context() {

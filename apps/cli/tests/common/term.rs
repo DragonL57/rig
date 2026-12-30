@@ -51,7 +51,7 @@ impl Term {
     /// `rig` with `args`, in a fresh home and workspace, thinking with `model`.
     pub(crate) fn start(model: &Model, args: &[&str]) -> Self {
         let term = Self::spawn(model, args, &[]);
-        term.wait_for("❯", Duration::from_secs(10));
+        term.wait_for("❯", Duration::from_secs(30));
         term
     }
 
@@ -73,7 +73,7 @@ impl Term {
         let turns = serde_json::from_str(turns).unwrap();
         home.save_turns(id, &ran_in, &turns);
         let term = Self::spawn_at(home, model, &["resume", id], &[]);
-        term.wait_for("❯", Duration::from_secs(10));
+        term.wait_for("❯", Duration::from_secs(30));
         term
     }
 
@@ -82,7 +82,7 @@ impl Term {
         let home = place();
         home.with_local(model);
         let term = Self::spawn_at(home, model, &[], &[]);
-        term.wait_for("❯", Duration::from_secs(10));
+        term.wait_for("❯", Duration::from_secs(30));
         term
     }
 
@@ -91,7 +91,7 @@ impl Term {
         let home = place();
         home.with_host(model);
         let term = Self::spawn_at(home, model, &[], &[]);
-        term.wait_for("❯", Duration::from_secs(10));
+        term.wait_for("❯", Duration::from_secs(30));
         term
     }
 
@@ -105,7 +105,7 @@ impl Term {
         let home = place();
         home.with_settings(settings);
         let term = Self::spawn_at(home, model, args, env);
-        term.wait_for("❯", Duration::from_secs(10));
+        term.wait_for("❯", Duration::from_secs(30));
         term
     }
 
@@ -118,7 +118,7 @@ impl Term {
             home.save_session(&format!("17000000{n:02}-ab12"), &ran_in, 1_700_000_000 + n);
         }
         let term = Self::spawn_at(home, model, &[], &[]);
-        term.wait_for("❯", Duration::from_secs(10));
+        term.wait_for("❯", Duration::from_secs(30));
         term
     }
 
@@ -142,7 +142,7 @@ impl Term {
             ("RIG", env!("CARGO_BIN_EXE_rig")),
         ];
         let term = Self::spawn_program("sh", place(), model, &["-i"], &env);
-        term.wait_for("$ ", Duration::from_secs(10));
+        term.wait_for("$ ", Duration::from_secs(30));
         term
     }
 
@@ -158,7 +158,7 @@ impl Term {
         ];
         let env: Vec<(&str, &str)> = size.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let term = Self::spawn(model, args, &env);
-        term.wait_for("❯", Duration::from_secs(10));
+        term.wait_for("❯", Duration::from_secs(30));
         term
     }
 

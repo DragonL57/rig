@@ -27,13 +27,19 @@
 
 ## 快速开始
 
-**1. 安装**（macOS 或 Linux）：
+**1. 安装**（Linux x64）：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh
 ```
 
-也可以用 npm（Node 18+）：`npm i -g @dragonl57/rig`。Windows 版处于测试阶段，安装步骤见 [Windows 说明](docs/install.md#windows)，其他方式见[安装文档](docs/install.md)。
+Windows x64（PowerShell）：
+
+```powershell
+irm https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.ps1 | iex
+```
+
+安装详情见[安装文档](docs/install.md)，Windows 步骤见 [Windows 说明](docs/install.md#windows)。
 
 **2. 在项目目录中运行：**
 
@@ -72,7 +78,7 @@ rig 让模型循环使用六个工具：`bash`、`apply_patch`、`ask`、`agents
 - 长对话不会因为窗口用完而中断：对话接近上限时，rig 先移走最不需要的内容，并保存在模型可以搜索的文件里，不额外调用模型；也可以让模型自己写摘要。用 `/autocompact` 选择。详见[长对话](docs/usage.md#a-long-conversation)。
 - 在你自己电脑上运行的模型只收到约四分之一的提示词，界面会显示它读和写的速度。详见 [lean 模式](docs/usage.md#the-lean-way)。
 - 模型能直接看到工具返回的图片和 PDF：MCP 服务器的截图、项目里的图表。每张图片按模型看得清的尺寸给出，整页长截图分成几段，很多图片拼在一张编号的图上。详见[图片与 PDF](docs/tools.md#pictures-and-pdfs)。
-- 命令默认在操作系统沙箱中运行，不能联网。macOS 上只能写入项目目录（不包括 `.git`）；Linux 上命令只读，文件修改通过补丁完成；Windows 没有可用的沙箱，每条命令都会先询问。详见[模式与信任](docs/modes.md)。
+- 命令默认在操作系统沙箱中运行，不能联网。Linux 上命令只读，文件修改通过补丁完成；Windows 没有可用的沙箱，每条命令都会先询问。详见[模式与信任](docs/modes.md)。
 - 最多八个智能体同时工作，它们是同一进程中的线程，每个约增加 1 MB 内存（[测量方法](benchmark/weight/README.md#each-more-agent)）。
 - 在 CI 中，同一个二进制文件可以评审 PR 和 MR、按 JSON Schema 输出结果，并用退出码告诉流水线下一步怎么走。模型密钥会从它运行的每条命令的环境变量中移除。详见 [CI 指南](docs/ci.md)。
 - 在 Zed、VS Code 等支持 ACP 的编辑器中，把智能体命令设为 `rig acp` 即可。详见[编辑器设置](docs/editors.md)。
