@@ -138,7 +138,7 @@ Typing `/` lists them. Tab completes the highlighted command (`/mode ` with a sp
 | `/diff` | The changes since the last commit, new files too. |
 | `/init` | Writes an `AGENTS.md` for the project. |
 | `/copy` | Copies the last answer that says something. |
-| `/usage` (also `/cost`) | What the session spent. The footer's left end says how full the model's context window is (`1.6% of window`): the last request's `input_tokens + output_tokens` over the model's `limit.input`, not rig's 150k trim ceiling, updated after every model turn. Its right end says what the session spent all along (`24.1k in · 87% cached · 1.2k out · $0.042`), a resumed session's earlier tasks included. |
+| `/usage` (also `/cost`) | What the session spent. The footer's left end says how full the model's context window is as a whole percent over its compact window size (`2%/1M`, `14%/983k`): the last request's `input_tokens + output_tokens` over the model's `limit.input`, not rig's 150k trim ceiling, updated after every model turn. Its right end says what the session spent all along (`24.1k in · 87% cached · 1.2k out · $0.042`), a resumed session's earlier tasks included. |
 | `/help` (also `/?`), `/exit` (also `/quit`, or Ctrl-D) | Help; leave. |
 
 ### A long conversation

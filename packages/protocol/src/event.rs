@@ -168,8 +168,8 @@ pub enum WorksOn {
     Other,
 }
 
-/// Tokens and money, in all, with the main agent's last request size, the model's window and
-/// rig's auto-compaction ceiling for the interface's live context fill.
+/// Tokens and money, in all, with the main agent's last request size and the model's window for
+/// the interface's live context fill.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Total {
     pub input_tokens: u64,
@@ -182,8 +182,6 @@ pub struct Total {
     pub context_used: u64,
     /// The model's `limit.input` (`ModelEntry.context`), `0` when unknown.
     pub context_window: u64,
-    /// Rig's auto-compaction ceiling in tokens (`0` when unknown).
-    pub context_ceiling: u64,
 }
 
 /// How a call ended, as the interface shows it.

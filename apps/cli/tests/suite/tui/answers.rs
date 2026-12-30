@@ -170,7 +170,8 @@ fn the_footer_fill_updates_live_between_two_replies_in_one_task() {
         }
         Sent::Event(body)
     };
-    // The default model's window is 1,000,000: 15,700 / 1M = 1.6%, 134,567 / 1M = 13.5%.
+    // The default model's window is 1,000,000: 15,700 / 1M = 1.57% rounds to 2%, and
+    // 134,567 / 1M = 13.4567% rounds to 13% (whole percents, compact window).
     let model = Model::start(vec![
         Reply::Events(vec![
             event(
@@ -190,12 +191,12 @@ fn the_footer_fill_updates_live_between_two_replies_in_one_task() {
     ]);
     let mut term = Term::start(&model, &["-y"]);
     term.type_text("what does calc.py hold?").press(key::ENTER);
-    let screen = term.wait_for("1.6% of window", LONG);
+    let screen = term.wait_for("2%/1M", LONG);
     assert!(!screen.contains("context left"), "{screen}");
     assert!(!screen.contains("Worked for"), "{screen}");
     std::fs::write(&go, "").unwrap();
-    let screen = term.wait_for("13.5% of window", LONG);
-    assert!(!screen.contains("1.6% of window"), "{screen}");
+    let screen = term.wait_for("13%/1M", LONG);
+    assert!(!screen.contains("2%/1M"), "{screen}");
     assert!(!screen.contains("context left"), "{screen}");
     term.wait_for("Worked for", LONG);
     let _ = std::fs::remove_file(&go);

@@ -63,7 +63,6 @@ fn what_the_session_spent_sits_at_the_right_of_the_footer_once_it_spent() {
         cost: 0.042,
         context_used: 0,
         context_window: 0,
-        context_ceiling: 0,
     };
     app.event(Event::Total(total), now);
     assert_eq!(
@@ -88,13 +87,22 @@ fn windowed(used: u64, window: u64) -> protocol::Total {
         cost: 0.101,
         context_used: used,
         context_window: window,
-        context_ceiling: 0,
     }
 }
 
-fn with_ceiling(mut total: protocol::Total, ceiling: u64) -> protocol::Total {
-    total.context_ceiling = ceiling;
-    total
+/// The rendered footer starts with `default mode · shift+tab to cycle · {expected}` and keeps
+/// the spend at the right edge of a 156-column terminal.
+fn fill_is(app: &App, now: Instant, expected: &str) {
+    let line = shown(app, now)
+        .lines()
+        .last()
+        .unwrap_or_default()
+        .to_string();
+    let start = format!("default mode · shift+tab to cycle · {expected}");
+    let spend = "9.7M in · 93% cached · 100.5k out · $0.101";
+    assert!(line.starts_with(&start), "{line}");
+    assert!(line.ends_with(spend), "{line}");
+    assert_eq!(line.chars().count(), 156, "{line}");
 }
 
 #[test]
@@ -113,16 +121,16 @@ fn the_footer_shows_how_full_the_models_context_window_is_and_updates_live() {
     assert_eq!(
         footer(&app, now),
         format!(
-            "default mode · shift+tab to cycle · 1.6% of window{}{spend}",
-            " ".repeat(64)
+            "default mode · shift+tab to cycle · 2%/983k{}{spend}",
+            " ".repeat(71)
         )
     );
     app.event(Event::Total(windowed(134_567, 983_040)), now);
     assert_eq!(
         footer(&app, now + Duration::from_millis(100)),
         format!(
-            "default mode · shift+tab to cycle · 13.7% of window{}{spend}",
-            " ".repeat(63)
+            "default mode · shift+tab to cycle · 14%/983k{}{spend}",
+            " ".repeat(70)
         )
     );
 }
@@ -135,39 +143,76 @@ fn the_context_fill_never_exceeds_one_hundred_percent() {
     assert_eq!(
         shown(&app, now).lines().last().unwrap_or_default(),
         format!(
-            "default mode · shift+tab to cycle · 100.0% of window{}9.7M in · 93% cached · 100.5k out · $0.101",
-            " ".repeat(62)
+            "default mode · shift+tab to cycle · 100%/983k{}9.7M in · 93% cached · 100.5k out · $0.101",
+            " ".repeat(69)
         )
     );
 }
 
 #[test]
-fn the_footer_warns_when_the_conversation_nears_auto_compaction() {
+fn the_context_fill_says_a_hundred_percent_for_a_maximum_window() {
+    let mut app = App::new(156, 20, vec![]);
+    let now = Instant::now();
+    app.event(Event::Total(windowed(u64::MAX, u64::MAX)), now);
+    fill_is(&app, now, "100%/18446744073709M");
+}
+
+#[test]
+fn the_context_fill_rounds_the_window_at_k_and_m_boundaries() {
+    let cases = [
+        (999, "999"),
+        (1_000, "1k"),
+        (1_499, "1k"),
+        (1_500, "2k"),
+        (999_499, "999k"),
+        (999_500, "1M"),
+        (1_000_000, "1M"),
+        (1_499_999, "1M"),
+        (1_500_000, "2M"),
+    ];
+    let now = Instant::now();
+    let mut app = App::new(156, 20, vec![]);
+    for (window, expected) in cases {
+        app.event(Event::Total(windowed(0, window)), now);
+        fill_is(&app, now, &format!("0%/{expected}"));
+    }
+}
+
+#[test]
+fn the_context_fill_says_the_window_compactly_and_never_warns_of_compaction() {
     let mut app = App::new(156, 20, vec![]);
     let now = Instant::now();
     let spend = "9.7M in · 93% cached · 100.5k out · $0.101";
-    // Below nine tenths of the ceiling: just the fill.
-    app.event(
-        Event::Total(with_ceiling(windowed(134_567, 983_040), 150_000)),
-        now,
-    );
+    app.event(Event::Total(windowed(134_567, 1_000_000)), now);
     assert_eq!(
         shown(&app, now).lines().last().unwrap_or_default(),
         format!(
-            "default mode · shift+tab to cycle · 13.7% of window{}{spend}",
-            " ".repeat(63)
+            "default mode · shift+tab to cycle · 13%/1M{}{spend}",
+            " ".repeat(72)
         )
     );
-    // At nine tenths of the ceiling (135,000) and above: the warning joins the fill.
-    app.event(
-        Event::Total(with_ceiling(windowed(140_000, 983_040), 150_000)),
-        now,
-    );
+    app.event(Event::Total(windowed(140_000, 1_000_000)), now);
     assert_eq!(
         shown(&app, now).lines().last().unwrap_or_default(),
         format!(
-            "default mode · shift+tab to cycle · 14.2% of window · near auto size{}{spend}",
-            " ".repeat(46)
+            "default mode · shift+tab to cycle · 14%/1M{}{spend}",
+            " ".repeat(72)
+        )
+    );
+    app.event(Event::Total(windowed(140_000, 262_144)), now);
+    assert_eq!(
+        shown(&app, now).lines().last().unwrap_or_default(),
+        format!(
+            "default mode · shift+tab to cycle · 53%/262k{}{spend}",
+            " ".repeat(70)
+        )
+    );
+    app.event(Event::Total(windowed(140_000, 256_000)), now);
+    assert_eq!(
+        shown(&app, now).lines().last().unwrap_or_default(),
+        format!(
+            "default mode · shift+tab to cycle · 55%/256k{}{spend}",
+            " ".repeat(70)
         )
     );
 }
@@ -187,13 +232,13 @@ fn the_context_fill_keeps_the_spend_at_eighty_and_forty_columns() {
     assert_eq!(
         footer(&app),
         format!(
-            "default mode · 1.6% of window{}9.7M in · 93% cached · 100.5k out · $0.101",
-            " ".repeat(9)
+            "default mode · 2%/983k{}9.7M in · 93% cached · 100.5k out · $0.101",
+            " ".repeat(16)
         )
     );
     assert_eq!(footer(&app).chars().count(), 80);
     app.width = 40;
-    assert_eq!(footer(&app), "default mode · 1.6% of window");
+    assert_eq!(footer(&app), "default mode · 2%/983k");
 }
 
 #[test]

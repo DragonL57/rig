@@ -101,12 +101,6 @@ impl Rig<'_> {
         let model = self.choice.selection.model();
         (self.agent.window, self.agent.price) = (model.context, model.price);
         self.output.set_context_window(self.agent.window);
-        self.output.set_context_ceiling(
-            self.agent
-                .strategy
-                .limits(self.agent.window, self.agent.price)
-                .ceiling,
-        );
         self.agent.model = self.choice.model().to_string();
         lock(self.model).clone_from(self.choice.selection.model());
         let before = self.told_of_mode();

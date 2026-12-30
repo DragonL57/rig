@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- Show how full the model's context window is in the session footer (`1.6% of window`), updated
-  after every model turn, replacing the old task-end `context left` indicator (ARCHITECTURE.md W1, W2, R2, R6).
+- Show how full the model's context window is in the session footer as a whole percent over its
+  compact size (`2%/1M`, `14%/983k`): the last request's `input_tokens + output_tokens` over the
+  model's `limit.input`, updated after every model turn, replacing the old task-end `context left`
+  indicator (ARCHITECTURE.md W1, W2, R2, R6).
 - Allow `web_search` without asking in read-only modes (`plan`): it sends a query off the machine
   and changes nothing here, while commands stay in the read-only sandbox and `--deny` rules still
   refuse it (ARCHITECTURE.md K5, B1a, B6, A1, C5).

@@ -11,7 +11,6 @@ use crate::sync::lock;
 pub(super) struct Context {
     pub(super) used: u64,
     pub(super) window: u64,
-    pub(super) ceiling: u64,
 }
 
 impl Output {
@@ -32,14 +31,10 @@ impl Output {
         }
     }
 
-    /// The model's context window in tokens (`0` when unknown), refreshed when `/model` changes.
+    /// The model's context window in tokens (`0` when unknown), refreshed from the chosen model
+    /// at the start of each task.
     pub(crate) fn set_context_window(&self, window: u64) {
         lock(&self.context).window = window;
-    }
-
-    /// Rig's auto-compaction ceiling in tokens, for the near-compaction warning.
-    pub(crate) fn set_context_ceiling(&self, ceiling: u64) {
-        lock(&self.context).ceiling = ceiling;
     }
 
     /// The tokens the main agent's last request held, for the interface's live fill.
@@ -72,7 +67,6 @@ impl Output {
                 cost: total.cost,
                 context_used: context.used,
                 context_window: context.window,
-                context_ceiling: context.ceiling,
             }));
         }
     }

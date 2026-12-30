@@ -67,24 +67,27 @@ fn footer(app: &App, now: Instant, spent: &str, available: usize) -> String {
     left
 }
 
-/// How full the model's window is, from the last request's tokens, as the footer says it.
+/// How full the model's window is, from the last request's tokens, as `14%/983k`.
 fn context_fill(app: &App) -> Option<String> {
     let total = app.lane().total.as_ref()?;
     (total.context_window > 0).then(|| {
-        let tenths = (total
-            .context_used
-            .saturating_mul(1000)
-            .saturating_add(total.context_window / 2)
-            / total.context_window)
-            .min(1000);
-        let fill = format!("{}.{}% of window", tenths / 10, tenths % 10);
-        match total.context_ceiling > 0
-            && total.context_used >= total.context_ceiling.saturating_mul(9) / 10
-        {
-            true => format!("{fill} · near auto size"),
-            false => fill,
-        }
+        let window = u128::from(total.context_window);
+        let percent = ((u128::from(total.context_used) * 100 + window / 2) / window).min(100);
+        format!("{percent}%/{}", compact_window(total.context_window))
     })
+}
+
+/// The window in whole units, rounded to the nearest `k` or `M`; under 1000, exact tokens:
+/// `999`, `262k`, `983k`, `1M`.
+fn compact_window(window: u64) -> String {
+    match window {
+        // From 999,500 the rounded `k` would pass a million: say `1M`, not `1000k`.
+        0..999_500 => match window / 1000 {
+            0 => window.to_string(),
+            _ => format!("{}k", window.saturating_add(500) / 1000),
+        },
+        _ => format!("{}M", window.saturating_add(500_000) / 1_000_000),
+    }
 }
 
 /// What the lane shown runs in the background, counted: `2 shells, 1 monitor`.

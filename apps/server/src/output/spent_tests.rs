@@ -86,7 +86,6 @@ fn the_live_totals_carry_the_context_window_fill_and_follow_a_model_change() {
     let (ui, frames) = fake_ui();
     let output = quiet().in_ui(Some(ui.for_lane("s1")));
     output.set_context_window(983_040);
-    output.set_context_ceiling(150_000);
     output.turn(&Usage {
         input_tokens: 10_000,
         cached_tokens: 8_000,
@@ -108,8 +107,6 @@ fn the_live_totals_carry_the_context_window_fill_and_follow_a_model_change() {
     assert_eq!(told[0].context_window, 983_040);
     assert_eq!(told[1].context_used, 20_400);
     assert_eq!(told[1].context_window, 200_000);
-    assert_eq!(told[0].context_ceiling, 150_000);
-    assert_eq!(told[1].context_ceiling, 150_000);
 }
 
 #[test]
@@ -117,7 +114,6 @@ fn a_resumed_session_takes_the_main_agents_last_request_not_a_subagents() {
     let (ui, frames) = fake_ui();
     let output = quiet().in_ui(Some(ui.for_lane("s1")));
     output.set_context_window(983_040);
-    output.set_context_ceiling(150_000);
     let step = |what: &str, agent: &str, spent| Step {
         what: what.into(),
         agent: agent.into(),
@@ -148,7 +144,6 @@ fn a_resumed_session_takes_the_main_agents_last_request_not_a_subagents() {
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0].context_used, 10_200);
     assert_eq!(told[0].context_window, 983_040);
-    assert_eq!(told[0].context_ceiling, 150_000);
 }
 
 #[test]

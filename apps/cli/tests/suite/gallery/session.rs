@@ -126,7 +126,7 @@ fn context_fill() {
         let model = Model::start(vec![Reply::done("Done.")]);
         let mut term = Term::sized(&model, &[], (cols, 24));
         term.type_text("what does calc.py hold?").press(key::ENTER);
-        term.wait_for("% of window", LONG);
+        term.wait_for("%/1M", LONG);
         term.wait_for("Worked for", LONG);
         scene.shot(&term, name);
     }
