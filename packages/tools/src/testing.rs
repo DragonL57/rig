@@ -113,7 +113,7 @@ impl Gate for Recorder {
     fn check(&self, effect: Effect) -> Verdict {
         let open = match effect.needs {
             Needs::Sandbox => "",
-            Needs::Open => " [open]",
+            Needs::Open | Needs::ReadOnlyNetwork => " [open]",
         };
         self.asked
             .lock()

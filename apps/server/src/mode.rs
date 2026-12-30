@@ -39,7 +39,9 @@ pub(crate) enum Reach {
     Anything,
     /// The workspace's files: they run in its sandbox, and its files change, without asking.
     Workspace,
-    /// Read, and change nothing: they run in the sandbox, without asking.
+    /// Read, and change nothing: commands run in the sandbox without asking, and a read-only
+    /// off-machine exchange (`web_search`, K5, B1a) runs without asking; effects that can
+    /// change something beyond the sandbox are still refused (B6).
     ReadOnly,
 }
 
@@ -119,7 +121,7 @@ pub(crate) fn switched(mode: &Mode) -> String {
 const NO_ONE: &str = "no rule allows it, and no one is at a terminal to approve it: the person \
 can rerun rig with --allow and a rule that names it, a --mode that allows it, or --yes (-y)";
 
-/// Why a read-only mode refuses what must leave its sandbox.
+/// Why a read-only mode refuses an effect that can change something beyond its sandbox.
 const SANDBOXED: &str = "the mode is read-only: nothing runs outside its sandbox";
 
 /// Why an effect is refused when the terminal gave no answer.
@@ -173,6 +175,12 @@ pub(crate) fn describe(mode: &Mode, terminal: bool, asks: bool) -> String {
                  is at a terminal to approve it. Reading files works."
             }
         }),
+    }
+    if mode.reach() == Reach::ReadOnly {
+        text.push_str(
+            " A read-only web search is allowed without asking unless a deny rule refuses it: \
+             it sends a query off the machine but changes nothing here.",
+        );
     }
     if asks && terminal {
         text.push_str(
@@ -305,6 +313,10 @@ impl Gate for ModeGate<'_> {
             (Ruling::Allowed | Ruling::Unsettled, Reach::ReadOnly, Needs::Sandbox) => {
                 Some(Verdict::ReadOnly)
             }
+            // A read-only exchange off the machine changes nothing here: allowed without asking.
+            (Ruling::Allowed | Ruling::Unsettled, Reach::ReadOnly, Needs::ReadOnlyNetwork) => {
+                Some(Verdict::Allow)
+            }
             (Ruling::Allowed | Ruling::Unsettled, Reach::ReadOnly, Needs::Open) => {
                 Some(Verdict::Deny(format!("{SANDBOXED} (mode {})", mode.name())))
             }
@@ -313,7 +325,7 @@ impl Gate for ModeGate<'_> {
             (Ruling::Unsettled, Reach::Workspace, Needs::Sandbox) => Some(Verdict::Workspace),
             // A plugin's hook allowed this call, or the person did for good: what would be asked is
             // answered (§7.3.6, G5).
-            (Ruling::Unsettled, Reach::Workspace, Needs::Open)
+            (Ruling::Unsettled, Reach::Workspace, Needs::Open | Needs::ReadOnlyNetwork)
             | (Ruling::Unsettled, Reach::Anything, _) => {
                 let settled = crate::plugins::settled() || self.granted(&mode, &Grant::of(&effect));
                 settled.then_some(Verdict::Allow)

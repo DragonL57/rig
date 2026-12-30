@@ -47,4 +47,10 @@ fn what_was_asked_inside_the_sandbox_does_not_open_it() {
     let inside = Grant::of(&effect(Subject::Command("make"), "make", Needs::Sandbox));
     let beyond = Grant::of(&effect(Subject::Command("make"), "make", Needs::Open));
     assert_ne!(inside, beyond);
+    let network = Grant::of(&effect(
+        Subject::Command("make"),
+        "make",
+        Needs::ReadOnlyNetwork,
+    ));
+    assert_ne!(inside, network);
 }

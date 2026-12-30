@@ -213,7 +213,7 @@ struct FixedGate(Verdict);
 
 impl Gate for FixedGate {
     fn check(&self, effect: Effect) -> Verdict {
-        assert_eq!(effect.needs, Needs::Open);
+        assert_eq!(effect.needs, Needs::ReadOnlyNetwork);
         assert_eq!(effect.tool, "bash");
         assert!(matches!(effect.subject, Subject::Address(_)));
         assert_eq!(effect.subject, Subject::Address(effect.summary));

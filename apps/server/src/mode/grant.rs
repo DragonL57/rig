@@ -72,7 +72,7 @@ impl Grant {
         Self {
             tool: effect.tool.to_string(),
             what,
-            open: effect.needs == Needs::Open,
+            open: effect.needs != Needs::Sandbox,
         }
     }
 

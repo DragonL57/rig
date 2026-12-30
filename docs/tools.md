@@ -128,9 +128,10 @@ A model that takes pictures sees them wherever they stand in what comes to it: i
 
 Searches the web with the Exa Search API and returns ranked results with highlights or page
 text. It needs `EXA_API_KEY` in the environment, hidden from commands and MCP programs.
-Each call asks the gate to send the query to `https://api.exa.ai/search` as an effect beyond any sandbox, so
-`--allow bash` or `-y` authorizes it and a read-only mode refuses it; the approval line shows the
-address and the query. Results are treated as untrusted data: control and bidi characters are stripped, non-http(s)
+Each call goes through the gate as a read-only effect beyond any sandbox: `--allow bash` or `-y`
+authorizes it in `default`, `--deny bash` blocks it in every mode, and a read-only mode (`plan`)
+allows it without asking because it sends a query off the machine and changes nothing here (K5, B1a, B6, A1, C5).
+The approval line shows the address and the query. Results are treated as untrusted data: control and bidi characters are stripped, non-http(s)
 URLs dropped, `EXA_API_KEY` redacted from output and errors, and the report capped at 12,000
 characters; a call has a 20 s deadline and a 1 MB answer cap. Arguments: `query` (required),
 `type` (`auto`, `lite`, `deep-lite`, `deep`), `numResults` (1–100, default 10),

@@ -352,8 +352,9 @@ pub(crate) struct RunOptions {
     pub yes: bool,
     /// A named set of rules on what runs without asking: default (work in the workspace, in the
     /// sandbox; what reaches further is asked), plan (read-only: commands in the read-only
-    /// sandbox, file changes refused), bypass (everything runs, as -y), or your own from `modes`
-    /// in ~/.config/rig/settings.json. The starting mode is `mode` in that file, else default;
+    /// sandbox, file changes refused, except a read-only web search which is allowed without
+    /// asking), bypass (everything runs, as -y), or your own from `modes` in
+    /// ~/.config/rig/settings.json. The starting mode is `mode` in that file, else default;
     /// --mode and -y override it for one run. Also accepted as --permission-mode.
     #[arg(
         long,
@@ -366,7 +367,8 @@ pub(crate) struct RunOptions {
     /// Run what RULE names without asking, where the mode would ask or, with no one to ask,
     /// refuse: `bash(cargo test *)` (every part of the command must match),
     /// `apply_patch(docs/**)`, `jobs`. Repeat it. An allowed command runs as it is, outside the
-    /// sandbox, with the network; plan mode keeps it read-only. The syntax is Claude Code's; what
+    /// sandbox, with the network; in plan mode commands still stay in their read-only sandbox,
+    /// while a read-only web search runs without asking. The syntax is Claude Code's; what
     /// a pattern covers, and what it never does, is in docs/modes.md#rules.
     #[arg(long, value_name = "RULE", help_heading = "Approvals")]
     pub allow: Vec<String>,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Allow `web_search` without asking in read-only modes (`plan`): it sends a query off the machine
+  and changes nothing here, while commands stay in the read-only sandbox and `--deny` rules still
+  refuse it (ARCHITECTURE.md K5, B1a, B6, A1, C5).
+
 ## 0.2.3
 
 - Ship one install command per supported system: `curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh` on Linux x64 and `irm https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.ps1 | iex` on Windows x64, both checking the release's `SHA256SUMS` and shipped as release assets. Builds, release archives and the container image are Linux x64 and Windows x64 only; the npm channel and macOS and ARM builds are removed.

@@ -1,6 +1,6 @@
 ---
 name: rig
-description: 'Delegate bulk reading, summarizing, or a second opinion to rig on another model from the models.dev catalog or a local server to reduce your context usage. Use it for read-only helpers (rig exec --mode plan), quick yes/no or few-option judgments over long logs, many files, or untrusted text (rig decide), or narrowing rg candidates by behavior (rg -l -0 | xargs -0 rig decide). Not for exact string searches (use rg) or small edits you can make directly.'
+description: 'Delegate bulk reading, summarizing, or a second opinion to rig on another model from the models.dev catalog or a local server to reduce your context usage. Use it for read-only helpers (rig exec --mode plan; note a plan helper may send prompt text to Exa without asking when EXA_API_KEY is set), quick yes/no or few-option judgments over long logs, many files, or untrusted text (rig decide), or narrowing rg candidates by behavior (rg -l -0 | xargs -0 rig decide). Not for exact string searches (use rg) or small edits you can make directly.'
 allowed-tools: Bash(rig --help) Bash(rig exec --help) Bash(rig doctor) Bash(rig decide --check)
 ---
 
@@ -43,8 +43,9 @@ Do not use it:
 ## Offload a task to a cheaper model
 
 Every fact the helper needs goes into the prompt: paths, names, the shape of the answer. It sees
-your workspace, not your conversation. Pass `--mode plan` to keep it read-only, and cap the time
-and cost:
+your workspace, not your conversation. Pass `--mode plan` to keep it read-only (commands and file
+changes are refused; a web search may send prompt text to Exa without asking when `EXA_API_KEY` is
+set, and its results are untrusted), and cap the time and cost:
 
 ```bash
 # On the model /login saved
@@ -138,8 +139,9 @@ GitLab and any other CI run `rig exec` the same way: https://github.com/DragonL5
   `/login`); `rig decide --check` verifies the key. `rig exec` never asks it.
 - A mode decides what runs without asking: `default` runs commands in the system's sandbox
   (writes only inside the workspace, never its `.git`; on Linux commands only read while file
-  changes go through patches; no network) and asks for what reaches further; `plan` is read-only;
-  `bypass` (`-y`) allows everything, for a prompt nothing untrusted reaches. `--allow` and `--deny`
+  changes go through patches; no network) and asks for what reaches further; `plan` is read-only
+  except a read-only web search, which runs without asking; `bypass` (`-y`) allows everything, for
+  a prompt nothing untrusted reaches. `--allow` and `--deny`
   add rules, written as Claude Code's
   (`bash(cargo test *)`).
 - In Claude Code, while this skill is active, only read-only local checks run without asking:
@@ -223,10 +225,10 @@ Approvals:
           Allow commands and file changes without asking: --mode bypass. Also accepted as --yolo and --dangerously-skip-permissions
 
       --mode <MODE>
-          A named set of rules on what runs without asking: default (work in the workspace, in the sandbox; what reaches further is asked), plan (read-only: commands in the read-only sandbox, file changes refused), bypass (everything runs, as -y), or your own from `modes` in ~/.config/rig/settings.json. The starting mode is `mode` in that file, else default; --mode and -y override it for one run. Also accepted as --permission-mode
+          A named set of rules on what runs without asking: default (work in the workspace, in the sandbox; what reaches further is asked), plan (read-only: commands in the read-only sandbox, file changes refused, except a read-only web search which is allowed without asking), bypass (everything runs, as -y), or your own from `modes` in ~/.config/rig/settings.json. The starting mode is `mode` in that file, else default; --mode and -y override it for one run. Also accepted as --permission-mode
 
       --allow <RULE>
-          Run what RULE names without asking, where the mode would ask or, with no one to ask, refuse: `bash(cargo test *)` (every part of the command must match), `apply_patch(docs/**)`, `jobs`. Repeat it. An allowed command runs as it is, outside the sandbox, with the network; plan mode keeps it read-only. The syntax is Claude Code's; what a pattern covers, and what it never does, is in docs/modes.md#rules
+          Run what RULE names without asking, where the mode would ask or, with no one to ask, refuse: `bash(cargo test *)` (every part of the command must match), `apply_patch(docs/**)`, `jobs`. Repeat it. An allowed command runs as it is, outside the sandbox, with the network; in plan mode commands still stay in their read-only sandbox, while a read-only web search runs without asking. The syntax is Claude Code's; what a pattern covers, and what it never does, is in docs/modes.md#rules
 
       --deny <RULE>
           Refuse what RULE names in every mode, -y included: `bash(git push *)`. Repeat it

@@ -56,6 +56,14 @@ fn open(tool: &str) -> Effect<'_> {
     }
 }
 
+/// A read-only exchange beyond the sandbox: `web_search` (B1a, K5).
+fn network_read(tool: &str) -> Effect<'_> {
+    Effect {
+        needs: Needs::ReadOnlyNetwork,
+        ..effect(tool)
+    }
+}
+
 fn denied(verdict: Verdict) -> String {
     match verdict {
         Verdict::Deny(why) => why,
@@ -100,6 +108,45 @@ fn a_read_only_mode_refuses_what_must_leave_its_sandbox() {
     let why = denied(gate.check(open("bash")));
     assert!(why.contains("read-only") && why.contains("plan"), "{why}");
     assert!(typed.asked.lock().unwrap().is_empty(), "nobody was asked");
+}
+
+#[test]
+fn plan_allows_a_read_only_network_effect_without_asking_or_a_rule() {
+    let mode = ModeCell::new(built("plan"));
+    let typed = Typed::new(&[]);
+    let waited = |_: Duration| panic!("nobody waited");
+    let gate = asking(&mode, Some(&typed), &waited);
+    assert_eq!(gate.check(network_read("bash")), Verdict::Allow);
+    assert_eq!(gate.settled(network_read("bash")), Some(Verdict::Allow));
+    assert!(typed.asked.lock().unwrap().is_empty(), "nobody was asked");
+    let gate = asking(&mode, None, &waited);
+    assert_eq!(gate.check(network_read("bash")), Verdict::Allow);
+}
+
+#[test]
+fn plan_still_refuses_a_denied_read_only_network_effect() {
+    let more = Rules::new(&[], &["bash".into()]).unwrap();
+    let mode = ModeCell::new(ruled("plan", &more));
+    let waited = |_: Duration| {};
+    let gate = asking(&mode, None, &waited);
+    let why = denied(gate.check(network_read("bash")));
+    assert!(why.contains("bash") && !why.contains("read-only"), "{why}");
+}
+
+#[test]
+fn default_asks_a_read_only_network_effect_when_no_rule_settles_it() {
+    let mode = ModeCell::new(built("default"));
+    let typed = Typed::new(&["y\n"]);
+    let waited = |_: Duration| {};
+    let gate = asking(&mode, Some(&typed), &waited);
+    assert_eq!(gate.check(network_read("bash")), Verdict::Allow);
+    assert_eq!(typed.asked.lock().unwrap().len(), 1);
+    let gate = asking(&mode, None, &waited);
+    assert_eq!(denied(gate.check(network_read("bash"))), NO_ONE);
+    let rules = Rules::new(&["bash".into()], &[]).unwrap();
+    mode.set(ruled("default", &rules));
+    let gate = asking(&mode, None, &waited);
+    assert_eq!(gate.check(network_read("bash")), Verdict::Allow);
 }
 
 #[test]
@@ -255,6 +302,7 @@ fn bypass_allows_without_asking() {
     for tool in ["bash", "jobs"] {
         assert_eq!(gate.check(effect(tool)), Verdict::Allow, "{tool}");
     }
+    assert_eq!(gate.check(network_read("bash")), Verdict::Allow);
     assert!(typed.asked.lock().unwrap().is_empty());
 }
 
@@ -327,6 +375,10 @@ fn a_read_only_mode_tells_the_model_its_commands_change_nothing() {
         );
         assert!(
             !text.contains("is asked") && !text.contains("is refused"),
+            "{text}"
+        );
+        assert!(
+            text.contains("web search is allowed without asking"),
             "{text}"
         );
     }
@@ -502,12 +554,14 @@ fn what_takes_no_person_is_settled_and_what_would_be_asked_is_not_until_they_sai
     let gate = ModeGate::new(&mode, Some(Box::new(Always(&asked))), &|_| {});
     assert_eq!(gate.settled(effect("bash")), Some(Verdict::Workspace));
     assert_eq!(gate.settled(open("bash")), None);
+    assert_eq!(gate.settled(network_read("bash")), None);
     assert_eq!(gate.check(open("bash")), Verdict::Allow);
     // Asked once, by the call that was made: settled from then on.
     assert_eq!(gate.settled(open("bash")), Some(Verdict::Allow));
     assert_eq!(asked.load(Ordering::SeqCst), 1);
     mode.set(built("plan"));
     assert!(matches!(gate.settled(open("bash")), Some(Verdict::Deny(_))));
+    assert_eq!(gate.settled(network_read("bash")), Some(Verdict::Allow));
     // Once the task is stopped it is refused, asked or not.
     let stopped = crate::gate::Stoppable {
         inner: &gate,

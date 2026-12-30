@@ -71,7 +71,7 @@ No benchmarks are recorded yet for rig 0.2.3; see [Benchmark](benchmark/README.m
 
 ## At your terminal
 
-Up to eight agents work at once, and up to eight sessions stand side by side in a project. Answers are drawn as they are written, formulas, charts and tables included. With `"widgets": true` in `~/.config/rig/settings.json` an answer can also hold sliders, switches and buttons you work from the keyboard, as in the film above. Set `"mode": "bypass"` in the same file to start every run without approvals; `--mode` and `-y` override it for one run ([modes and trust](docs/modes.md)).
+Up to eight agents work at once, and up to eight sessions stand side by side in a project. Answers are drawn as they are written, formulas, charts and tables included. With `"widgets": true` in `~/.config/rig/settings.json` an answer can also hold sliders, switches and buttons you work from the keyboard, as in the film above. Set `"mode": "bypass"` in the same file to start every run without approvals; `--mode` and `-y` override it for one run ([modes and trust](docs/modes.md)). In `plan`, commands stay in the read-only sandbox while a read-only `web_search` runs without asking ([tools](docs/tools.md#web_search)).
 
 Rig writes in plain words. It gives you the answer first, uses short sentences, and keeps every fact, path, and command exact. Steps, choices, callouts, figures, code, and sources are drawn with native terminal rendering, so no markup characters show on screen.
 

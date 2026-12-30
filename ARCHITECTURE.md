@@ -219,11 +219,16 @@ The server's package is `server`, its library `rig`: the log's targets (`rig::se
   reaching the workspace: its commands run without asking in the sandbox of B3 that writes only
   inside the workspace, its patches of the workspace's files are made without asking, and what
   must reach further (B6) is asked; `plan`, read-only: its commands run without asking, in the
-  read-only sandbox of B3, and its patches are refused (B5); `bypass`, everything allowed) and the
+  read-only sandbox of B3, its patches are refused (B5), and a read-only `web_search` runs without
+  asking (B1a); `bypass`, everything allowed) and the
   person's, from `~/.config/rig/settings.json`, where one may replace a built-in. `--allow` and `--deny` add
-  to the mode's. A deny refuses in every mode; an allow runs without asking, as it is (in a
-  read-only mode, still in its sandbox); what no rule settles and the reach does not cover
-  is asked of the person, or refused when no one is there. Rules come from the command line and
+  to the mode's. A deny refuses in every mode, including a `bash` deny on `web_search` (B1a); an
+  allow runs without asking, as it is (in a read-only mode, still in its sandbox); what no rule
+  settles and the reach does not cover is asked of the person, or refused when no one is there. A
+  read-only mode allows a read-only off-machine exchange (`Needs::ReadOnlyNetwork`, B1a) without
+  asking, since it changes nothing here, but refuses every effect that can change something beyond
+  its sandbox (an escalated command, a `.git` patch, an HTTP MCP call), whatever is allowed. Rules
+  come from the command line and
   the person's settings only, never from the repository (a pull request would allow itself). A
   mode changes only what the gate answers and the context's rules text; it never filters tools,
   and no code branches on a mode's name.
@@ -320,9 +325,11 @@ command is cut.
   commands know no MCP.
 - **B1a** (owner decision, a new tool): `web_search` (`tools/src/websearch/`), Exa web search on
   `EXA_API_KEY`, is the one capability other than HTTP MCP that reaches the network: it sends a
-  query to `https://api.exa.ai/search` through `contracts`' `web` port (A7), asks the gate as an
-  effect beyond any sandbox (B6) with `tool: "bash"` and `Subject::Address` — so `--allow bash`
-  and `-y` authorize it and `--deny bash` blocks it — and only `Verdict::Allow` lets it go out.
+  query to `https://api.exa.ai/search` through `contracts`' `web` port (A7), asks the gate as a
+  read-only off-machine effect (`Needs::ReadOnlyNetwork`, B6) with `tool: "bash"` and
+  `Subject::Address` — so `--allow bash` and `-y` authorize it, `--deny bash` blocks it in every
+  mode, and a read-only mode allows it without asking (K5) — and only `Verdict::Allow` lets it go
+  out.
   Every returned page is untrusted data (C5): control and bidi characters are stripped, non-http(s)
   URLs dropped, `EXA_API_KEY` redacted from output and errors, and answers held to 12,000 chars.
   A 20 s deadline, a 1 MB answer cap and a full one-line query in the approval summary bound each
@@ -348,11 +355,13 @@ command is cut.
   (B6). Windows has none: there each command is asked or refused so, and the context says that
   there is no sandbox, never that there is one.
 - **B6**: a command or a patch that must reach beyond its sandbox says so in its `Effect`
-  (`Needs::Open`): the model asks for it (`escalate` on `bash` and a monitor), a patch does for a
-  path inside `.git`, every listing or call of an editor's HTTP MCP server does (B1), and every
-  `web_search` call does (B1a): only an allow lets them through. The gate asks the person for it,
-  as for any effect no rule settles;
-  a read-only mode refuses it. An effect's subject says how a rule reads it (`Subject`): a
+  (`Needs::Open`), or is a read-only off-machine exchange (`Needs::ReadOnlyNetwork`): the model
+  asks for the first (`escalate` on `bash` and a monitor), a patch does for a path inside `.git`,
+  and every listing or call of an editor's HTTP MCP server does (B1); a `web_search` call declares
+  the second (B1a). Only a rule or the person lets a `Needs::Open` effect through: the gate asks
+  for it, as for any effect no rule settles, and a read-only mode refuses it whatever is allowed.
+  A read-only mode allows `Needs::ReadOnlyNetwork` without asking, since it changes nothing on the
+  machine (K5). An effect's subject says how a rule reads it (`Subject`): a
   command part by part, as the shell splits it; a path, or an HTTP MCP server's whole address
   (its query too) with the operation, as one text never split. What the person reads, and the
   model, holds no secret of the server's: the address's query folded to `?…`, its header and
@@ -602,7 +611,8 @@ cases cite the specification's sections.
   the gate before the query leaves the machine, shares `--allow bash` / `-y` with HTTP MCP, hides
   `EXA_API_KEY` from commands and MCP programs, and strips control and bidi characters, drops
   non-http(s) URLs, redacts the key and enforces the 20 s / 1 MB / 12,000-character bounds (C5).
-  It is offered in the full tool set only; the lean set stays `bash` and `apply_patch` (K10).
+  It runs without asking in a read-only mode (K5), while a `bash` deny still blocks it. It is
+  offered in the full tool set only; the lean set stays `bash` and `apply_patch` (K10).
 - **A plugin capability:** what the Agent Plugins specification defines, in `packages/plugins`
   (G1-G7), with the conformance cases it answers.
 - **Something that reaches a run:** a kind in `arrivals.rs` and a post to the lane's queue (K4).

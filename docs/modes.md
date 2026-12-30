@@ -12,7 +12,7 @@ What rig asks before it acts, how to stop it, and what it does and does not prot
 `bash`, `apply_patch` and `jobs` ask before they act, through one gate. What the gate answers comes from rules, then from what the mode's commands reach:
 
 1. A **deny** rule that matches refuses, and the refusal names the rule.
-2. An **allow** rule that matches runs it without asking, as it is (in a read-only mode, still in its sandbox).
+2. An **allow** rule that matches runs it without asking, as it is (in a read-only mode, commands still run in their sandbox and what must leave it is still refused; a read-only web search is allowed without asking, K5, B1a, B6).
 3. What the mode's **reach** covers runs without asking, in its sandbox.
 4. Anything else is asked of the person at the terminal (in `exec` too, when it has one); with no one there (CI, cron, an `exec` with no terminal), it is refused, and the agent is told how the person can allow it. Where every tool is allowed whole (`bypass`), there is nothing else: the model is told so, and nothing about refusals.
 
@@ -21,7 +21,7 @@ A **mode** is a named set of those rules (`allow`, `deny`), and what its command
 | Mode | What it does |
 | --- | --- |
 | `default` | reaches the workspace: commands run without asking in the sandbox, which writes only inside the workspace (never its `.git`; on Linux they only read) and opens no network; file changes there are made; what must reach further is asked, or refused with no one to ask |
-| `plan` | read-only: its commands run without asking, inside the sandbox, and file changes are refused |
+| `plan` | read-only: its commands run without asking, inside the sandbox, and file changes are refused; web search is allowed without asking because it sends a query off the machine and changes nothing here, and a matching deny rule still refuses it |
 | `bypass` (`-y`) | allows `bash`, `apply_patch` and `jobs` |
 
 The sandbox is the operating system's: Seatbelt (`sandbox-exec`) on macOS, and Landlock (ABI 3: Linux 6.2 or later) with a seccomp filter on Linux. In `default` and `plan` a command reads every file but rig's own (its keys, tokens and sessions: on macOS only, as Landlock cannot take a path out of what it lets read), and opening a socket or network connection, or reaching another program (Apple events, launchd, daemons), fails. On Linux before 6.12 a command can still signal your other processes ([SECURITY.md](../SECURITY.md)).
@@ -30,9 +30,11 @@ In `default` a command writes inside the workspace and a scratch `$TMPDIR` of it
 
 In `plan` a command writes no file (but `/dev/null` and a scratch `$TMPDIR` of its own). On Linux it, and a sandboxed command of `default`, can still change the permissions, the times and the extended attributes of a file you own (`chmod`, `touch`), as Landlock does not restrict those ([SECURITY.md](../SECURITY.md)). Deny rules still refuse. Where no sandbox can be set up, the command is refused, never run open. Reading, `git log`, `git diff`, `rg` and tests that write nothing work; a build that writes (`cargo test` into `target/`, `vite build` into `dist/`) fails.
 
+Web search is allowed without asking in `plan` (and in any read-only mode): it sends a query to `https://api.exa.ai/search` and changes nothing on your machine, so it needs no allow rule, though `EXA_API_KEY` is needed and results stay untrusted data ([`web_search`](tools.md#web_search)). A `bash` deny rule matching the tool and the address (`--deny bash`, for example) still refuses it, and a command that must leave the sandbox (`escalate`) or a patch inside `.git` is still refused (K5, B1a, B6, A1, C5).
+
 ### Where there is no sandbox
 
-Windows (in beta) has no sandbox rig could run a command in, nor has a Linux without Landlock. rig says so to you and to the model, and never runs a command as if there were one. In `default` each command is asked of you, and with your yes runs as it is; allow the ones you trust by a rule (`--allow 'bash(cargo test*)'`). With no one at a terminal (`rig exec` in a script) a command no rule allows is refused: use rules, or `-y` where the machine is a throwaway one. In `plan` no command runs, so the model can read nothing. File changes inside the workspace are made and asked as everywhere.
+Windows (in beta) has no sandbox rig could run a command in, nor has a Linux without Landlock. rig says so to you and to the model, and never runs a command as if there were one. In `default` each command is asked of you, and with your yes runs as it is; allow the ones you trust by a rule (`--allow 'bash(cargo test*)'`). With no one at a terminal (`rig exec` in a script) a command no rule allows is refused: use rules, or `-y` where the machine is a throwaway one. In `plan` no command runs, but a read-only web search still sends a query off the machine and changes nothing here, so the model can read web results. File changes inside the workspace are made and asked as everywhere.
 
 Your own go in `modes` in `~/.config/rig/settings.json` (under `XDG_CONFIG_HOME` when set); one with the name of a built-in mode replaces it. `"reach"` says what its commands reach: `"anything"` (the default for a mode of your own: what no rule allows is asked), `"workspace"` (as `default`) or `"read-only"` (as `plan`; the older `"read_only"` key is an error that says so):
 

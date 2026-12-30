@@ -32,7 +32,7 @@ impl Tool for WebSearchTool<'_> {
             tool: "bash",
             subject: Subject::Address(&subject),
             summary: &subject,
-            needs: Needs::Open,
+            needs: Needs::ReadOnlyNetwork,
         };
         match self.gate.check(effect) {
             Verdict::Allow => {}

@@ -39,6 +39,9 @@ pub enum Needs {
     /// Beyond any sandbox: a command the model said must reach further (the network, a file
     /// outside the workspace), or a change no sandbox lets through (inside `.git`).
     Open,
+    /// Beyond any sandbox, but read-only: it sends data off the machine and changes nothing on
+    /// it, so a read-only mode allows it without asking (ARCHITECTURE.md B1a, B6, K5).
+    ReadOnlyNetwork,
 }
 
 /// The answer to an effect.

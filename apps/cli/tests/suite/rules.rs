@@ -187,6 +187,41 @@ fn plan_mode_stays_read_only_whatever_is_allowed() {
     assert!(!home.path().join("a.md").exists());
 }
 
+/// A read-only web search is allowed in `plan` without a rule or someone at a terminal (K5, B1a);
+/// the isolated harness has no `EXA_API_KEY`, so the tool says so instead of reaching the network.
+#[test]
+fn plan_mode_allows_web_search_without_a_rule() {
+    let home = Home::new();
+    let model = Model::start(vec![
+        Reply::call("web_search", json!({"query": "rust"})),
+        Reply::done("Done."),
+    ]);
+    let out = home.exec(&model, &["exec", "--mode", "plan", "x"], "");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let told = said(&model, 1);
+    assert!(
+        told.contains("EXA_API_KEY") && !told.contains("not allowed"),
+        "{told}"
+    );
+}
+
+#[test]
+fn plan_mode_web_search_still_obeys_a_deny_rule() {
+    let home = Home::new();
+    let model = Model::start(vec![
+        Reply::call("web_search", json!({"query": "rust"})),
+        Reply::done("Done."),
+    ]);
+    let args = ["exec", "--mode", "plan", "--deny", "bash", "x"];
+    let out = home.exec(&model, &args, "");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let told = said(&model, 1);
+    assert!(
+        told.contains("not allowed") && told.contains("bash"),
+        "{told}"
+    );
+}
+
 #[test]
 fn a_rule_that_cannot_be_read_is_not_ready() {
     let home = Home::new();

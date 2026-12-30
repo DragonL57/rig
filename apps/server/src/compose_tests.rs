@@ -57,6 +57,71 @@ fn status_shows_the_mode() {
     });
 }
 
+/// In `plan` a web search is a read-only exchange beyond the sandbox: no rule and no person are
+/// needed for the gate to let it through to the tool. The fake web port keeps the test offline
+/// whatever `EXA_API_KEY` the machine has, so it fails only on the key or the exchange
+/// (B1a, C5, K5, B6).
+#[test]
+fn plan_allows_web_search_without_a_rule_or_a_person() {
+    use crate::testing::{Scratch, ScriptedChat, quiet, setup};
+
+    type Sent = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+    struct Recording(Sent);
+
+    impl contracts::web::Web for Recording {
+        fn exchange(
+            &self,
+            request: &contracts::web::Request<'_>,
+            _: &mut dyn FnMut(contracts::web::Part<'_>) -> bool,
+        ) -> Result<(), contracts::web::WebError> {
+            self.0
+                .lock()
+                .map_err(|poisoned| contracts::web::WebError::Unsent(poisoned.to_string()))?
+                .push((request.address.to_owned(), request.body.to_vec()));
+            Err(contracts::web::WebError::Unsent("offline".into()))
+        }
+    }
+
+    let mut replies = vec![crate::testing::call(
+        "w",
+        "web_search",
+        json!({"query": "rust"}),
+    )];
+    replies.extend(answers(1));
+    let scratch = Scratch::new();
+    let (mut shared, seat) = setup(&scratch, crate::modes::built("plan"), false);
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    shared.web = Arc::new(Recording(Arc::clone(&sent)));
+    let chat = ScriptedChat::new(replies);
+    let models = Models {
+        chat: &chat,
+        live: None,
+        namer: None,
+    };
+    let output = quiet();
+    let mut report = String::new();
+    assemble(&shared, seat, models, &output, &Interrupt::new(), |rig| {
+        rig.task("search");
+        report.clone_from(&crate::testing::results(rig)[0].1);
+        assert!(!report.contains("not allowed"), "{report}");
+        assert!(!report.contains("read-only"), "{report}");
+        0
+    });
+    let sent = sent.lock().unwrap();
+    assert!(sent.len() <= 1, "{sent:?}");
+    if sent.is_empty() {
+        assert!(report.contains("EXA_API_KEY"), "{report}");
+    } else {
+        let (address, body) = &sent[0];
+        assert_eq!(address, "https://api.exa.ai/search");
+        assert!(
+            String::from_utf8_lossy(body).contains("\"query\":\"rust\""),
+            "{body:?}"
+        );
+        assert!(report.contains("Exa search failed"), "{report}");
+    }
+}
+
 #[test]
 fn a_session_that_panics_ends_its_background_work_and_does_not_hang() {
     let begun = std::time::Instant::now();

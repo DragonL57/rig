@@ -31,7 +31,7 @@ pub(crate) struct JobsTool<'scope, 'env> {
 /// the sandbox.
 fn watched(command: &str, dir: &std::path::Path, needs: Needs) -> String {
     let outside = match needs {
-        Needs::Open => "  (outside the sandbox)",
+        Needs::Open | Needs::ReadOnlyNetwork => "  (outside the sandbox)",
         Needs::Sandbox => "",
     };
     format!(
