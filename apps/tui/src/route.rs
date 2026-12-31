@@ -35,11 +35,10 @@ impl App {
 
     /// What only a lane has, and what is the interface's as a whole (a lane started, the
     /// sessions listed, a lane shown, the jobs, the composer's words, a quit). An agent's view
-    /// has no lane: its mode, steps and counts go unheard. `at` is the session the event came
+    /// has no lane: its steps and counts go unheard. `at` is the session the event came
     /// from.
     pub(super) fn lane_event(&mut self, at: usize, event: Event) -> Option<Action> {
         match (event, self.views.sessions[at].lane.as_deref_mut()) {
-            (Event::Mode(mode), Some(lane)) => lane.mode = mode,
             (Event::Step(step), Some(lane)) => {
                 lane.steps.push(step);
                 let over = lane.steps.len().saturating_sub(STEPS);
@@ -64,14 +63,7 @@ impl App {
                     self.push(at, Block::text(self.width, text, cells::user));
                 }
             }
-            (
-                Event::Mode(_)
-                | Event::Step(_)
-                | Event::Total(_)
-                | Event::Queue { .. }
-                | Event::Steered(_),
-                None,
-            ) => {}
+            (Event::Step(_) | Event::Total(_) | Event::Queue { .. } | Event::Steered(_), None) => {}
             // Each session's jobs, in the order of the sessions.
             (Event::Jobs(rows), _) => {
                 let lane = self.views.lane_of(at);

@@ -1,1 +1,1 @@
-Sandbox: where the context says commands run in a sandbox, one that must write outside the workspace, reach the network or open a socket (a server) sets `escalate`: the person is asked to let it run as it is.
+Sandbox: commands run with no network by default (a safe place for builds and tests). Set `network: true` on `bash` only when the command needs the internet, a socket, or to write outside the sandbox: it then runs outside the sandbox with your normal access.

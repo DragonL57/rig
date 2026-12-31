@@ -121,18 +121,6 @@ fn a_key_pasted_at_login_is_said_saved_once_and_where_from_the_home_directory() 
 }
 
 #[test]
-fn slash_mode_offers_the_modes_the_server_says() {
-    let model = Model::start(vec![]);
-    let mut term = Term::start(&model, &[]);
-    term.type_text("/mode by");
-    let screen = term.wait_for("bypass", LONG);
-    assert!(
-        screen.contains("Everything runs without asking"),
-        "{screen}"
-    );
-}
-
-#[test]
 fn model_offers_a_provider_keyed_only_in_this_terminal() {
     let model = Model::start(vec![]);
     let key_here = [("ANTHROPIC_API_KEY", "sk-ant-test-0123456789")];
@@ -163,7 +151,7 @@ fn a_new_kept_for_after_the_task_says_how_to_open_a_session() {
         Reply::call("bash", serde_json::json!({"command": until_file("go")})),
         Reply::done("Done."),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("wait a little").press(key::ENTER);
     term.wait_for("Running for i in", LONG);
     term.type_text("/clear").press(key::TAB);
@@ -173,17 +161,13 @@ fn a_new_kept_for_after_the_task_says_how_to_open_a_session() {
 }
 
 #[test]
-fn a_mistyped_command_or_mode_says_what_there_is_and_asks_the_model_nothing() {
+fn a_mistyped_command_says_what_there_is_and_asks_the_model_nothing() {
     let model = Model::start(vec![]);
     let mut term = Term::start(&model, &[]);
     term.type_text("/frobnicate").press(key::ENTER);
     term.wait_for("unknown command /frobnicate: /help lists them", LONG);
-    term.type_text("/mode planning").press(key::ENTER);
-    term.wait_for("unknown mode planning: default, plan, bypass", LONG);
-    // Still in the mode it was, not the nearest name.
     term.type_text("/status").press(key::ENTER);
-    let screen = term.wait_for("workspace  ", LONG);
-    assert!(screen.contains("mode       default"), "{screen}");
+    term.wait_for("workspace  ", LONG);
     assert!(model.requests().is_empty(), "{:?}", model.requests());
 }
 

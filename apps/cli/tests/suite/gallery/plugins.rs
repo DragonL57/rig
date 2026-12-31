@@ -28,7 +28,7 @@ fn plugins() {
         Reply::call("bash", json!({"command": "echo done"})),
         Reply::done("It is sunny."),
     ]);
-    let mut term = Term::start(&model, &["-y", "--plugin-dir", plugin.path()]);
+    let mut term = Term::start(&model, &["--plugin-dir", plugin.path()]);
     term.type_text("what is the weather?").press(key::ENTER);
     term.wait_for("Worked for", LONG);
     scene.shot(&term, "mcp-calls");

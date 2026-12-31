@@ -6,7 +6,7 @@ use protocol::{Asked, Choice as Offered, ToClient};
 use super::*;
 use crate::app::App;
 use crate::style;
-use crate::test_support::{approve, history, key, live_area, render, replies, typed};
+use crate::test_support::{history, key, live_area, render, replies, typed};
 
 fn asked(choices: &[&str], multiple: bool) -> Question {
     Question {
@@ -146,7 +146,7 @@ fn a_withdrawn_question_closes_unanswered_and_the_prompt_comes_back() {
     assert_eq!(
         live_area(&app, now),
         format!(
-            "{rule}\n❯ Type a task, / for commands\n{rule}\ndefault mode · shift+tab to cycle",
+            "{rule}\n❯ Type a task, / for commands\n{rule}\n",
             rule = "─".repeat(60)
         )
     );
@@ -154,22 +154,14 @@ fn a_withdrawn_question_closes_unanswered_and_the_prompt_comes_back() {
 
 #[test]
 fn each_pick_sends_what_it_means() {
-    let approval = answer(&Open::Approval(1), Picked::Option(1));
-    assert_eq!(
-        approval,
-        (Some((1, Reply::Approval(Approval::Always))), None)
-    );
-    let said = answer(&Open::Approval(2), Picked::Typed(2, String::new()));
-    let no = Reply::Approval(Approval::No(None));
-    assert_eq!(said, (Some((2, no)), Some(String::new())));
     let typed = answer(&Open::Question(3), Picked::Typed(0, String::new()));
     let empty = Reply::Question(Some(Answer::default()));
-    assert_eq!(typed, (Some((3, empty)), None));
+    assert_eq!(typed, Some((3, empty)));
     let skipped = answer(&Open::Question(4), Picked::Cancelled);
-    assert_eq!(skipped, (Some((4, Reply::Question(None))), None));
+    assert_eq!(skipped, Some((4, Reply::Question(None))));
     let cancelled = answer(&Open::Choice(5), Picked::Cancelled);
-    assert_eq!(cancelled, (Some((5, Reply::Choice(None))), None));
-    assert_eq!(answer(&Open::Quit, Picked::Option(0)), (None, None));
+    assert_eq!(cancelled, Some((5, Reply::Choice(None))));
+    assert_eq!(answer(&Open::Quit, Picked::Option(0)), None);
 }
 
 /// The one answer the person gave to question 1.
@@ -361,50 +353,59 @@ fn code_in_a_question_is_drawn_as_code_not_in_backticks() {
     ");
 }
 
-/// A command longer than a window of 80 by 24 can show: its harm first, then what hides it.
+/// A question longer than a window of 80 by 24 can show: its harm first, then what hides it.
 fn tall() -> String {
     format!("rm -rf build ; echo {}", "padding ".repeat(400))
 }
 
-#[test]
-fn a_command_taller_than_the_window_is_printed_whole_and_its_start_stays_in_the_question() {
-    let now = Instant::now();
-    let mut app = App::new(80, 24, vec![]);
-    let command = tall();
-    app.asked(1, "", approve("bash", &command), now);
-    let printed = history(&mut app);
-    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        words(&printed).contains(command.trim()),
-        "the whole command is in the scrollback: {printed}"
-    );
-    let screen = render(&mut app, now);
-    let rows: Vec<&str> = screen.lines().collect();
-    assert_eq!(rows[0], "• Run this command?");
-    assert!(rows[1].starts_with("  rm -rf build ; echo"), "{screen}");
-    assert!(screen.contains("more rows above"), "{screen}");
-    assert!(screen.contains("❯ 1. Yes") && screen.contains("esc no · ctrl-c stop"));
-    assert_eq!(history(&mut app), "", "it is printed once");
-    // The words typed to refuse take rows of their own: the command's start stays.
-    app.settling = None;
-    press(&mut app, &[KeyCode::Char('3')], now);
-    let screen = render(&mut app, now);
-    assert!(
-        screen.starts_with("• Run this command?\n  rm -rf build"),
-        "{screen}"
-    );
+fn long_question(text: &str) -> Asked {
+    Asked::Question {
+        question: Question {
+            id: "q".into(),
+            text: text.into(),
+            choices: vec![protocol::Choice {
+                label: "Yes".into(),
+                ..protocol::Choice::default()
+            }],
+            multiple: false,
+            ..Question::default()
+        },
+        at: 0,
+        of: 1,
+        headers: vec![],
+    }
 }
 
 #[test]
-fn a_tall_command_is_printed_again_when_the_screen_is_and_a_short_one_never() {
+fn a_question_taller_than_the_window_is_printed_whole_and_its_start_stays_in_the_question() {
     let now = Instant::now();
     let mut app = App::new(80, 24, vec![]);
-    app.asked(1, "", approve("bash", &tall()), now);
+    let text = tall();
+    app.asked(1, "", long_question(&text), now);
+    let printed = history(&mut app);
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        words(&printed).contains(text.trim()),
+        "the whole question is in the scrollback: {printed}"
+    );
+    let screen = render(&mut app, now);
+    let rows: Vec<&str> = screen.lines().collect();
+    assert!(rows[0].starts_with("• rm -rf build ; echo"), "{screen}");
+    assert!(screen.contains("more rows above"), "{screen}");
+    assert!(screen.contains("❯ 1. Yes") && screen.contains("enter select · esc skip"));
+    assert_eq!(history(&mut app), "", "it is printed once");
+}
+
+#[test]
+fn a_tall_question_is_printed_again_when_the_screen_is_and_a_short_one_never() {
+    let now = Instant::now();
+    let mut app = App::new(80, 24, vec![]);
+    app.asked(1, "", long_question(&tall()), now);
     history(&mut app);
     app.input(crate::event::Input::Resize(70, 24), now);
     assert!(history(&mut app).contains("rm -rf build"));
     app.frame(ToClient::Resolved { id: 1 }, now);
-    app.asked(2, "", approve("bash", "rm -rf build"), now);
+    app.asked(2, "", long_question("rm -rf build"), now);
     assert_eq!(history(&mut app), "");
     assert!(!render(&mut app, now).contains("above"));
 }

@@ -8,13 +8,11 @@ use std::sync::{Arc, Mutex, TryLockError};
 use agent::agent::Rules;
 use contracts::chat::ToolCall;
 use contracts::hooks::{Hooks, Outcome};
-use contracts::tool::{Tool, ToolError, ToolSpec};
+use contracts::tool::{Tool, ToolSpec};
 use tools::mcp::{Mcp, Pool, Servers};
 
 use super::{Base, Lane};
-use crate::gate::Refusal;
 use crate::lean::Brief;
-use crate::output::{Output, logged};
 use crate::sync::lock;
 
 pub(crate) struct Offer<'a> {
@@ -61,7 +59,7 @@ impl<'a> Offers<'a> {
     ) -> T {
         let (base, lane) = (self.base, self.lane);
         let hidden = || lock(lane.hidden).clone();
-        let calls = Calls::new(base.output, self.hooks);
+        let calls = Calls::new(self.hooks);
         let rig = itself().inspect_err(|why| {
             // Said where it is missed: most sessions have no server.
             if !self.pool.is_empty() {
@@ -129,45 +127,23 @@ impl<'a> Offer<'a> {
     }
 }
 
-/// Each call a program makes, as one of the model's own: kept in the log, and shown to the plugins'
-/// hooks (G5).
+/// Each call a program makes, as one of the model's own: shown to the plugins' hooks (G5).
 pub(crate) struct Calls<'a> {
-    output: &'a Output,
     hooks: Option<&'a dyn Hooks>,
-    /// The program that makes them, by the id it gives each, and the person's no to it.
-    program: Mutex<(String, Refusal)>,
 }
 
 impl<'a> Calls<'a> {
-    pub(crate) fn new(output: &'a Output, hooks: Option<&'a dyn Hooks>) -> Self {
-        Self {
-            output,
-            hooks,
-            program: Mutex::default(),
-        }
+    pub(crate) fn new(hooks: Option<&'a dyn Hooks>) -> Self {
+        Self { hooks }
     }
 }
 
 impl Hooks for Calls<'_> {
     fn call(&self, call: &ToolCall, run: &dyn Fn() -> Outcome) -> Outcome {
-        let refusal = {
-            let mut program = lock(&self.program);
-            if program.0 != call.id {
-                *program = (call.id.clone(), Refusal::default());
-            }
-            program.1.clone()
-        };
-        if let Some(why) = refusal.given() {
-            return Err(ToolError::Failed(format!("not made: {why}")));
-        }
-        let who = self.output.who();
-        logged::call(&who, call);
-        let outcome = refusal.over(|| match self.hooks {
+        match self.hooks {
             Some(hooks) => hooks.call(call, run),
             None => run(),
-        });
-        logged::result(&who, call, &outcome);
-        outcome
+        }
     }
 
     /// A program ends when it does: only an agent's answer is asked of them.

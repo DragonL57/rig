@@ -16,6 +16,8 @@ const TOOLS: &[&str] = &[
     "mcp",
     "ask",
     "web_search",
+    "web_fetch",
+    "find_similar",
 ];
 
 /// Run the plan command, returning its exit code: 1 when a plan has problems.

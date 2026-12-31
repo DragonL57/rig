@@ -55,11 +55,6 @@ impl Process {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.pending.swap(true, Ordering::SeqCst)
     }
-
-    /// Whether the tasks running were stopped.
-    pub(crate) fn stopping(&self) -> bool {
-        self.pending.load(Ordering::SeqCst)
-    }
 }
 
 /// One session's task: whether it runs, and whether it was stopped, by itself or by the process.

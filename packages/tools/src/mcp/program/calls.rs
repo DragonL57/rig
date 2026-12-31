@@ -131,8 +131,12 @@ impl Program<'_> {
                 let answer = self.read(&server, &uri);
                 (format!("read of {server}"), uri, answer)
             }
-            What::Sh { command, input } => {
-                let answer = self.sh(&command, input.as_deref());
+            What::Sh {
+                command,
+                input,
+                network,
+            } => {
+                let answer = self.sh(&command, input.as_deref(), network);
                 ("sh".to_owned(), command, answer)
             }
         };
@@ -221,9 +225,12 @@ impl Program<'_> {
         })
     }
 
-    fn sh(&self, command: &str, input: Option<&str>) -> Result<Value, Undone> {
-        let call = json!({"command": shell::whole(command, input)});
-        let run = || self.mcp.shell.ran(command, input);
+    fn sh(&self, command: &str, input: Option<&str>, network: bool) -> Result<Value, Undone> {
+        let mut call = json!({"command": shell::whole(command, input)});
+        if network {
+            call["network"] = json!(true);
+        }
+        let run = || self.mcp.shell.ran(command, input, network);
         let ran = self.hooked("bash", call, &run, &|ran| ran.report())?;
         // One that failed is thrown with all it said; the program is not told of the rest.
         if ran.code == 0 {

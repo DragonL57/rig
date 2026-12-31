@@ -36,9 +36,6 @@ fn line(mark: Mark, text: &str) -> Result<(), Failure> {
 
 pub(crate) fn doctor(args: &DoctorArgs) -> Result<i32, Failure> {
     let mut ok = report(shell())?;
-    if let Err(why) = crate::modes::Modes::load() {
-        ok &= report((Mark::Fail, format!("settings: {why}")))?;
-    }
     let choice = choice::resolve(&args.models, choice::saved(), None)?;
     // The provider in use, and every other one signed in to: the catalog lists hundreds.
     for provider in Provider::all() {

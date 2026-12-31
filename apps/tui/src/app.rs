@@ -45,7 +45,6 @@ pub(crate) enum Action {
 /// A question open, by the id its reply goes under.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Open {
-    Approval(u64),
     Question(u64),
     Choice(u64),
     Adjustable(u64),
@@ -58,11 +57,9 @@ impl Open {
     /// The id of the server's question; `None` for the interface's own.
     pub(crate) fn id(self) -> Option<u64> {
         match self {
-            Self::Approval(id)
-            | Self::Question(id)
-            | Self::Choice(id)
-            | Self::Adjustable(id)
-            | Self::Line(id) => Some(id),
+            Self::Question(id) | Self::Choice(id) | Self::Adjustable(id) | Self::Line(id) => {
+                Some(id)
+            }
             Self::Quit => None,
         }
     }
@@ -109,8 +106,6 @@ pub(crate) struct App {
     pub(super) closed: Option<String>,
     /// What runs, in every session (asked of the server): quitting stops it.
     pub(super) work: Box<dyn Fn() -> Vec<protocol::Running> + Send>,
-    /// The modes `/mode` offers, each with what it does, as the server says them.
-    pub(super) modes: Vec<(String, String)>,
     /// Lanes the server keeps open at most.
     pub(crate) max_lanes: usize,
     /// What the interface sends next: commands and replies, in order.
@@ -157,7 +152,6 @@ impl App {
             older: 0,
             closed: None,
             work: Box::new(Vec::new),
-            modes: vec![],
             max_lanes: 8,
             outbox: vec![],
             motion: super::motion::Motion::default(),
@@ -272,21 +266,13 @@ impl App {
         }
     }
 
-    /// The server asks the person, for `session`'s task: an approval and the model's questions
-    /// wait their turn; a choice of the lane's own waits until it is shown.
+    /// The server asks the person, for `session`'s task: the model's questions wait their turn;
+    /// a choice of the lane's own waits until it is shown.
     pub(crate) fn asked(&mut self, id: u64, session: &str, asked: protocol::Asked, now: Instant) {
         let at = (self.views.find(session)).unwrap_or_else(|| self.views.home());
         let lane = self.views.lane_of(at);
         let label = self.label(lane);
         match asked {
-            protocol::Asked::Approve {
-                tool,
-                summary,
-                again,
-            } => {
-                let select = questions::approval(&tool, &summary, &again, label.as_deref());
-                self.ask(lane, select, Open::Approval(id), now);
-            }
             protocol::Asked::Question {
                 question,
                 at,

@@ -38,7 +38,6 @@ use self::wire::Client;
 use crate::autocompact::Compacting;
 use crate::cli::RunOptions;
 use crate::error::Failure;
-use crate::modes::Modes;
 use crate::server::Peer;
 
 pub(super) fn run(options: RunOptions) -> Result<i32, Failure> {
@@ -51,9 +50,6 @@ pub(super) fn run(options: RunOptions) -> Result<i32, Failure> {
     {
         return Err(Failure::Usage("rig acp receives its working directory and attachments from the client; -C, --image, --json, --schema, -o and --atif do not apply".into()));
     }
-    let rules = crate::rules::Rules::new(&options.allow, &options.deny).map_err(Failure::Usage)?;
-    let modes = Modes::load()?.with(&rules);
-    modes.choose(options.mode.as_deref(), options.yes)?;
     let pipe = Pipe::open()
         .map_err(|why| Failure::Environment(format!("could not open ACP stdio: {why}")))?;
     let mail = pipe.mail();
@@ -63,7 +59,6 @@ pub(super) fn run(options: RunOptions) -> Result<i32, Failure> {
         common: Common {
             compacting: Compacting::of(options.autocompact),
             options,
-            modes,
         },
         pipe,
         peer,
@@ -111,7 +106,6 @@ enum Phase {
 /// What every session of the connection goes by.
 struct Common {
     options: RunOptions,
-    modes: Modes,
     /// How their conversations are kept to their size: one choice, whichever session makes it.
     compacting: Compacting,
 }

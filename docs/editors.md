@@ -14,8 +14,7 @@ Client Protocol (ACP) agent. They launch `rig acp` directly, with no daemon, por
    it does not share your terminal's `PATH`. Do not put credentials in project settings.
 
 For a first run, open a project and send: “Read the README and summarize the project in two
-sentences. Do not change files.” To enforce read-only operation, use
-`["acp", "--mode", "plan"]`.
+sentences. Do not change files.”
 
 ## Zed
 
@@ -118,7 +117,7 @@ This sends a one-shot prompt from the current directory. It checks the same ACP 
 working directory and saved model as an editor:
 
 ```sh
-npx --yes acpx@0.22.0 --agent 'rig acp --mode plan' \
+npx --yes acpx@0.22.0 --agent 'rig acp' \
   exec 'Read the README and summarize the project in two sentences.'
 ```
 
@@ -127,13 +126,12 @@ The client and agent negotiate v1 or v2 automatically.
 
 ## In the thread
 
-- **Mode, model and reasoning:** the thread's selectors change them from the next message on.
-  `plan` is read-only, `bypass` runs everything without asking. A model chosen here is saved for
-  the next `rig` session too.
+- **Model and reasoning:** the thread's selectors change them from the next message on. A model
+  chosen here is saved for the next `rig` session too.
 - **Auto-compact:** how a [long conversation](usage.md#a-long-conversation) is made less when it
   comes to its size, `trim` or `summary`, in the same menu; the size itself with `/autocompact 200k`.
   Both are saved for every session, in the terminal too.
-- **Commands:** type `/` for `/init`, `/diff`, `/status`, `/usage`, `/mode` and `/autocompact`.
+- **Commands:** type `/` for `/init`, `/diff`, `/status`, `/usage` and `/autocompact`.
 - **Agents:** when the agent starts agents of its own, an editor that shows subagents lists each
   one with its task, its work and its state, and asks you on its behalf. You can stop one; it
   stays in the list.
@@ -141,12 +139,10 @@ The client and agent negotiate v1 or v2 automatically.
 ## Local MCP tools
 
 If the client forwards a local stdio MCP server, `rig` connects to it on the first prompt and
-can list and call its tools. A remote one (Streamable HTTP) is connected at its first use, and
-each use asks for network access as a command that needs it does: allowed in `bypass`, refused
-in `plan`, asked otherwise. Configure the server in the client, not in `rig`. When testing a
-local server, ask “Which MCP servers do you have, and what can each one's tools do?” The child runs
-under [the session's normal mode and command rules](modes.md). For example, a server that needs
-network access does not get it from the default sandbox just because it came from an editor.
+can list and call its tools. A remote one (Streamable HTTP) is connected at its first use with
+network access, as a `bash` call with `network: true` is. Configure the server in the client,
+not in `rig`. When testing a local server, ask “Which MCP servers do you have, and what can
+each one's tools do?” The child runs under [the session's sandbox and trust policy](modes.md).
 Connection settings are not carried across sessions. See the [ACP reference](reference.md#rig-acp)
 for the stdio and HTTP formats and limits.
 

@@ -148,8 +148,8 @@ impl Servers<'_> {
         };
         let scope = shell::permit(self.gate, effect).map_err(Failure::Refused)?;
         // A plugin's server is the plugin's own program, as its hooks are (G4, G6): the person
-        // installed it, so the workspace's sandbox would keep nothing from it. A read-only mode
-        // still keeps it reading (its data folder aside), and the gate still answers each call.
+        // installed it, so the workspace's sandbox would keep nothing from it. A `ReadOnly`
+        // verdict still keeps it reading (its data folder aside), and the gate answers each call.
         Ok(match (&server.plugin, scope) {
             (Some(_), Scope::Workspace) => Scope::Open,
             (Some(_) | None, Scope::Open) => Scope::Open,
@@ -162,8 +162,8 @@ impl Servers<'_> {
     /// does there no sandbox keeps, so only an allow lets it through.
     fn permit_http(&self, entry: &Entry, address: &str, using: Use<'_>) -> Result<Scope, Failure> {
         let server = &entry.server;
-        // A rule is matched against the whole address; the person is shown it with its query
-        // folded, and the arguments with every secret taken out, the session's id among them.
+        // The whole address is the effect's subject, shown with its query folded and the
+        // arguments with every secret taken out, the session's id among them.
         let place = shown(address);
         let (subject, summary) = match using {
             Use::List => (
@@ -193,7 +193,7 @@ impl Servers<'_> {
             Verdict::Allow => Ok(Scope::Open),
             Verdict::Deny(why) => Err(Failure::Refused(why)),
             Verdict::Workspace | Verdict::ReadOnly => Err(Failure::Refused(
-                "MCP server over HTTP was refused by the current mode".into(),
+                "MCP server over HTTP needs network access outside the sandbox".into(),
             )),
         }
     }

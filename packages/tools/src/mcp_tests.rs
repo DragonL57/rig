@@ -608,14 +608,14 @@ fn each_use_of_an_http_server_asks_the_gate_as_an_effect_beyond_the_sandbox() {
     assert_eq!(handshakes, 1);
 }
 
-/// Only an allow lets rig on the network: a mode that keeps commands in the workspace or reading,
+/// Only an allow lets rig on the network: a verdict that keeps commands in the sandbox,
 /// or that refuses, refuses the server, and nothing is sent.
 #[test]
-fn a_mode_that_does_not_allow_the_network_refuses_an_http_server() {
-    let mode = "MCP server over HTTP was refused by the current mode";
+fn a_gate_that_does_not_allow_the_network_refuses_an_http_server() {
+    let need = "MCP server over HTTP needs network access outside the sandbox";
     for (answer, why) in [
-        (Verdict::Workspace, mode),
-        (Verdict::ReadOnly, mode),
+        (Verdict::Workspace, need),
+        (Verdict::ReadOnly, need),
         (
             Verdict::Deny("denied by bash(*)".into()),
             "denied by bash(*)",

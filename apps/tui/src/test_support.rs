@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use protocol::{Asked, Command, End, Event, Input as Sent, Label, Outcome};
+use protocol::{Command, End, Event, Input as Sent, Label, Outcome};
 
 use super::app::App;
 use super::event::{Input, Out};
@@ -106,11 +106,10 @@ pub(crate) fn done(report: &str) -> Outcome {
     }
 }
 
-/// A call that failed, or that the person refused when `declined`.
-pub(crate) fn failed(why: &str, declined: bool) -> Outcome {
+/// A call that failed with `why`.
+pub(crate) fn failed(why: &str) -> Outcome {
     Outcome::Failed {
         why: why.into(),
-        declined,
         pictures: vec![],
     }
 }
@@ -150,18 +149,6 @@ pub(crate) fn replies(app: &mut App) -> Vec<(u64, protocol::Reply)> {
     replies
 }
 
-/// The modes, each with what it does, as the server says them.
-pub(crate) fn modes() -> Vec<(String, String)> {
-    [
-        ("default", "Works in the workspace without asking"),
-        ("plan", "Read-only: file changes are refused"),
-        ("bypass", "Everything runs without asking (-y)"),
-        ("review", "The person's own mode."),
-    ]
-    .map(|(n, w)| (n.to_string(), w.to_string()))
-    .to_vec()
-}
-
 /// The commands the interface sent so far other than entries, taken.
 pub(crate) fn commands(app: &mut App) -> Vec<Command> {
     let mut commands = vec![];
@@ -173,15 +160,6 @@ pub(crate) fn commands(app: &mut App) -> Vec<Command> {
         }
     });
     commands
-}
-
-/// Whether an effect of `tool` may happen, as the server asks it.
-pub(crate) fn approve(tool: &str, summary: &str) -> Asked {
-    Asked::Approve {
-        tool: tool.into(),
-        summary: summary.into(),
-        again: "this command".into(),
-    }
 }
 
 /// The lane's queue as the server shows it: whether it waits, the words steered, the entries

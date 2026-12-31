@@ -38,13 +38,11 @@ mod lean;
 #[cfg(unix)]
 mod logs;
 #[cfg(unix)]
-mod modes;
 #[cfg(unix)]
 mod pipes;
 #[cfg(unix)]
 mod repo;
 #[cfg(unix)]
-mod rules;
 #[cfg(unix)]
 mod sessions;
 #[cfg(unix)]

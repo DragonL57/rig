@@ -1,4 +1,4 @@
-//! The footer row of the live area: the mode, the live context fill, and the spend.
+//! The footer row of the live area: the live context fill, and the spend.
 
 use std::time::Instant;
 
@@ -12,7 +12,7 @@ use crate::time::in_quit_window;
 use crate::wrap::{cut, width};
 use protocol::JobKind;
 
-/// The footer row: the mode, the live context fill, and the spend at the right edge.
+/// The footer row: the live context fill, and the spend at the right edge.
 pub(super) fn render(app: &App, now: Instant, width: usize) -> Line<'static> {
     let spent = app.lane().total.as_ref().map(spent).unwrap_or_default();
     let left = footer(app, now, &spent, width);
@@ -30,7 +30,7 @@ fn footer(app: &App, now: Instant, spent: &str, available: usize) -> String {
         } else {
             ""
         };
-        // In place of the mode's line while it lasts: a short window to read it in.
+        // In place of the live line while it lasts: a short window to read it in.
         return format!("{back}ctrl-c again to quit");
     }
     // A second Ctrl-C while the task stops ends rig at once, or asks while another session works.
@@ -43,28 +43,18 @@ fn footer(app: &App, now: Instant, spent: &str, available: usize) -> String {
     if app.escaped.is_some_and(window) && app.composer.is_empty() && app.busy().is_none() {
         return "esc again to rewind".into();
     }
-    let mode = format!("{} mode · shift+tab to cycle", app.lane().mode);
-    let mode = match running(app) {
-        Some(running) => format!("{mode} · {running}"),
-        None => mode,
-    };
-    let mode = if app.busy().is_some() && !app.composer.is_empty() {
-        format!("{mode} · enter tells the task now · tab keeps it for after")
-    } else {
-        mode
-    };
-    let Some(fill) = context_fill(app) else {
-        return mode;
-    };
-    let mut left = format!("{mode} · {fill}");
-    // The cycle hint gives way before the spend does.
-    let hint = " · shift+tab to cycle";
-    if width(&left) + 2 + width(spent) > available
-        && let Some(at) = left.find(hint)
-    {
-        left.replace_range(at..at + hint.len(), "");
+    let mut parts: Vec<String> = running(app).into_iter().collect();
+    if app.busy().is_some() && !app.composer.is_empty() {
+        parts.push("enter tells the task now · tab keeps it for after".into());
     }
-    left
+    if let Some(fill) = context_fill(app) {
+        parts.push(fill);
+    }
+    // The context fill gives way before the spend does, a part at a time.
+    while parts.len() > 1 && width(&parts.join(" · ")) + 2 + width(spent) > available {
+        parts.pop();
+    }
+    parts.join(" · ")
 }
 
 /// How full the model's window is, from the last request's tokens, as `14%/983k`.

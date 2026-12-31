@@ -2,38 +2,25 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
 
-use protocol::{Approval, Command, End, Reply, ToClient};
+use protocol::{Answer, Command, End, Reply, ToClient};
 
 use super::*;
-use crate::style;
 use crate::test_support::{
-    approve as approve_asked, call, commands, ctrl, ctrl_shift, done, failed, history,
-    in_session as from, key, lane_started, live_area, modes, mouse, queue, ran, render, replies,
-    result, select, sent, sent_texts, typed,
+    call, commands, ctrl, ctrl_shift, done, history, in_session as from, key, lane_started,
+    live_area, mouse, queue, ran, render, replies, result, select, sent, sent_texts, typed,
 };
 use protocol::Event;
 
 fn app() -> App {
-    let commands = [
-        ("help", "the commands"),
-        ("mode", "show or switch the mode"),
-        ("new", "start over"),
-    ];
-    let mut app = App::new(
+    let commands = [("help", "the commands"), ("new", "start over")];
+    App::new(
         60,
         20,
         commands
             .iter()
             .map(|(n, w)| (n.to_string(), w.to_string()))
             .collect(),
-    );
-    app.modes = modes();
-    app
-}
-
-/// When a question was opened that takes keys at `now`: an approval ignores them at first.
-fn opened(now: Instant) -> Instant {
-    now.checked_sub(Duration::from_millis(300)).unwrap_or(now)
+    )
 }
 
 #[test]
@@ -153,7 +140,7 @@ fn ctrl_c_with_a_selection_copies_even_while_a_question_is_open() {
     for input in select((start, row), (start + 11, row)) {
         app.input(input, now);
     }
-    app.asked(1, "", approve_asked("bash", "run cargo test"), opened(now));
+    let _asked = question(&mut app, "", "Which file?", now);
     assert!(
         matches!(
             app.input(ctrl('c'), now),
@@ -161,7 +148,7 @@ fn ctrl_c_with_a_selection_copies_even_while_a_question_is_open() {
         ),
         "a selection owns Ctrl-C even when a question is open"
     );
-    assert_eq!(replies(&mut app), [], "the approval was not answered");
+    assert_eq!(replies(&mut app), [], "the question was not answered");
     assert!(commands(&mut app).is_empty(), "no interrupt was sent");
     assert!(app.busy().is_some(), "the task keeps running");
 }
@@ -643,58 +630,6 @@ fn esc_twice_on_an_empty_prompt_says_what_the_second_does() {
 }
 
 #[test]
-fn an_approval_is_answered_with_a_key() {
-    let now = Instant::now();
-    let mut app = app();
-    // Approvals come while a task works.
-    app.event(Event::TaskStarted("a task".into()), now);
-    app.asked(1, "", approve_asked("bash", "run cargo test"), opened(now));
-    app.input(key(KeyCode::Char('3')), now);
-    typed(&mut app, "use make", now);
-    app.input(key(KeyCode::Enter), now);
-    let no = Reply::Approval(Approval::No(Some("use make".into())));
-    assert_eq!(replies(&mut app), [(1, no)]);
-    assert!(app.questions.is_empty());
-    app.asked(2, "", approve_asked("bash", "rm -rf build"), opened(now));
-    assert_eq!(app.input(ctrl('c'), now), Some(Action::Stop(String::new())));
-    assert_eq!(
-        replies(&mut app),
-        [(2, Reply::Approval(Approval::No(None)))]
-    );
-}
-
-#[test]
-fn keys_typed_ahead_as_an_approval_opens_do_not_answer_it() {
-    let now = Instant::now();
-    let mut app = app();
-    // Approvals come while a task works.
-    app.event(Event::TaskStarted("a task".into()), now);
-    app.asked(1, "", approve_asked("bash", "rm -rf build"), now);
-    // Typed for the composer just as the question opened: j, k, digits and Enter go nowhere.
-    let soon = now + Duration::from_millis(120);
-    typed(&mut app, "jk2", soon);
-    app.input(key(KeyCode::Enter), soon);
-    assert_eq!(replies(&mut app), []);
-    assert!(!app.questions.is_empty(), "the approval is still open");
-    let later = now + Duration::from_millis(300);
-    app.input(key(KeyCode::Char('3')), later);
-    typed(&mut app, "use make", later);
-    app.input(key(KeyCode::Enter), later);
-    let no = Reply::Approval(Approval::No(Some("use make".into())));
-    assert_eq!(replies(&mut app), [(1, no)]);
-    app.asked(2, "", approve_asked("bash", "rm -rf build"), now);
-    // Ctrl-C still stops at once.
-    assert_eq!(
-        app.input(ctrl('c'), soon),
-        Some(Action::Stop(String::new()))
-    );
-    assert_eq!(
-        replies(&mut app),
-        [(2, Reply::Approval(Approval::No(None)))]
-    );
-}
-
-#[test]
 fn slash_offers_the_commands_and_enter_takes_the_marked_one() {
     let now = Instant::now();
     let mut app = app();
@@ -705,9 +640,7 @@ fn slash_offers_the_commands_and_enter_takes_the_marked_one() {
     ❯ /
     ────────────────────────────────────────────────────────────
       /help       the commands
-      /mode       show or switch the mode
       /new        start over
-    default mode · shift+tab to cycle
     ");
     typed(&mut app, "n", now);
     insta::assert_snapshot!(render(&mut app, now), @"
@@ -715,7 +648,6 @@ fn slash_offers_the_commands_and_enter_takes_the_marked_one() {
     ❯ /n
     ────────────────────────────────────────────────────────────
       /new        start over
-    default mode · shift+tab to cycle
     ");
     assert_eq!(app.input(key(KeyCode::Enter), now), None);
     assert_eq!(
@@ -729,76 +661,6 @@ fn slash_offers_the_commands_and_enter_takes_the_marked_one() {
         sent_texts(&mut app).is_empty(),
         "the desk opens it, not the lane"
     );
-    typed(&mut app, "/m", now);
-    app.input(key(KeyCode::Tab), now);
-    typed(&mut app, "plan", now);
-    insta::assert_snapshot!(render(&mut app, now), @"
-    ────────────────────────────────────────────────────────────
-    ❯ /mode plan
-    ────────────────────────────────────────────────────────────
-    mode  ›  current: default · ↑↓ choose · tab complete · ente…
-      plan         Read-only: file changes are refused
-    default mode · shift+tab to cycle
-    ");
-    app.input(key(KeyCode::Enter), now);
-    assert_eq!(sent_texts(&mut app), ["/mode plan"]);
-}
-
-#[test]
-fn command_drill_down_shows_modes_and_preserves_argument_entry() {
-    let now = Instant::now();
-    let mut app = app();
-    app.event(queue(true, &[], &[], &[]), now);
-    typed(&mut app, "/mo", now);
-    app.input(key(KeyCode::Enter), now);
-    assert_eq!(
-        sent_texts(&mut app),
-        ["/mode"],
-        "a part runs the marked one"
-    );
-    let sent = |app: &mut App, text: &str| {
-        typed(app, text, now);
-        app.input(key(KeyCode::Enter), now);
-        sent_texts(app).pop()
-    };
-    assert_eq!(sent(&mut app, "/mode").as_deref(), Some("/mode"));
-    assert_eq!(sent(&mut app, "/plan").as_deref(), Some("/plan"));
-    typed(&mut app, "/mode ", now);
-    insta::assert_snapshot!(render(&mut app, now), @"
-    ────────────────────────────────────────────────────────────
-    ❯ /mode
-    ────────────────────────────────────────────────────────────
-    mode  ›  current: default · ↑↓ choose · tab complete · ente…
-      default      Works in the workspace without asking
-      plan         Read-only: file changes are refused
-      bypass       Everything runs without asking (-y)
-      review       The person's own mode.
-    default mode · shift+tab to cycle
-    ");
-    typed(&mut app, "rev", now);
-    app.input(key(KeyCode::Tab), now);
-    assert_eq!(sent(&mut app, "").as_deref(), Some("/mode review"));
-    assert_eq!(
-        sent(&mut app, "/permissions by").as_deref(),
-        Some("/permissions bypass"),
-        "a part runs the mode marked"
-    );
-}
-
-#[test]
-fn freeform_plan_task_and_unknown_mode_are_not_replaced_by_suggestions() {
-    let now = Instant::now();
-    let mut app = app();
-    typed(&mut app, "/plan fix the tests", now);
-    assert!(app.offers().is_empty());
-    app.input(key(KeyCode::Enter), now);
-    typed(&mut app, "/mode custom", now);
-    assert!(app.offers().is_empty());
-    app.input(key(KeyCode::Enter), now);
-    assert_eq!(
-        sent_texts(&mut app),
-        ["/plan fix the tests", "/mode custom"]
-    );
 }
 
 #[test]
@@ -806,28 +668,6 @@ fn leaving_ends_every_wait() {
     let mut app = app();
     app.leave();
     assert_eq!(commands(&mut app), [Command::Leave]);
-}
-
-#[test]
-fn a_call_the_person_refused_says_what_they_said_not_an_error() {
-    let now = Instant::now();
-    let mut app = app();
-    let git_log = ran("git log");
-    app.event(call("c1", "bash", &git_log), now);
-    app.asked(1, "", approve_asked("bash", "git log"), opened(now));
-    app.input(key(KeyCode::Char('3')), now);
-    typed(&mut app, "not this repository", now);
-    app.input(key(KeyCode::Enter), now);
-    // The answer came seconds later: the row says no time, as the command took none.
-    let later = now + Duration::from_secs(4);
-    let outcome = failed("not allowed: the person declined it", true);
-    app.event(result("c1", "bash", &git_log, outcome), later);
-    let lines = crate::test_support::rows(app.take_history());
-    assert_eq!(lines[0].spans[0].style, style::waiting());
-    insta::assert_snapshot!(lines.iter().map(style::plain).collect::<Vec<_>>().join("\n"), @r"
-    • Skipped git log
-      └ You said no: not this repository
-    ");
 }
 
 #[test]
@@ -935,30 +775,13 @@ fn slash_then_arrows_then_enter_runs_the_command_chosen() {
     typed(&mut app, "/", now);
     app.input(key(KeyCode::Down), now);
     app.input(key(KeyCode::Enter), now);
-    assert_eq!(sent_texts(&mut app), ["/mode"]);
+    assert_eq!(
+        commands(&mut app),
+        vec![Command::Open {
+            target: protocol::Target::New
+        }]
+    );
     assert!(app.composer.is_empty());
-}
-
-#[test]
-fn a_refusal_is_drawn_on_the_call_refused_not_on_another_that_failed_meanwhile() {
-    let now = Instant::now();
-    let mut app = app();
-    let (refused, other) = (ran("git log"), ran("false"));
-    app.event(call("refused", "bash", &refused), now);
-    app.event(call("other", "bash", &other), now);
-    app.asked(1, "", approve_asked("bash", "git log"), opened(now));
-    app.input(key(KeyCode::Esc), now);
-    assert_eq!(app.lane().declined.as_deref(), Some(""));
-    let declined = "not allowed: the person declined it; do not try the same thing another way";
-    for (id, label, outcome) in [
-        ("other", other, failed("exit 1", false)),
-        ("refused", refused, failed(declined, true)),
-    ] {
-        app.event(result(id, "bash", &label, outcome), now);
-    }
-    let shown = history(&mut app);
-    assert!(!shown.contains("Skipped false"), "{shown}");
-    assert!(shown.contains("Skipped git log"), "{shown}");
 }
 
 /// Two lanes, A (shown, started first) and B, each with its name.
@@ -1037,10 +860,29 @@ fn exit_typed_in_any_lane_quits_the_interface() {
     );
 }
 
-/// An approval of `summary` from lane `id`; the id its reply goes under.
-fn approve(app: &mut App, id: &str, summary: &str, at: Instant) -> u64 {
+/// One question of the model's from lane `id`, with `text`; the id its reply goes under.
+fn question(app: &mut App, id: &str, text: &str, at: Instant) -> u64 {
     let asked = next_id();
-    app.asked(asked, id, approve_asked("bash", summary), at);
+    app.asked(
+        asked,
+        id,
+        protocol::Asked::Question {
+            question: protocol::Question {
+                id: "q".into(),
+                text: text.into(),
+                choices: vec![protocol::Choice {
+                    label: "Yes".into(),
+                    ..protocol::Choice::default()
+                }],
+                multiple: false,
+                ..protocol::Question::default()
+            },
+            at: 0,
+            of: 1,
+            headers: vec![],
+        },
+        at,
+    );
     asked
 }
 
@@ -1057,11 +899,11 @@ fn choose(app: &mut App, id: &str, now: Instant) -> u64 {
 }
 
 #[test]
-fn hidden_lane_approval_opens_labelled() {
+fn hidden_lane_question_opens_labelled() {
     let now = Instant::now();
     let mut app = lanes(now);
     app.show("B");
-    let _answer = approve(&mut app, "A", "cargo test -p jobs", now);
+    let _answer = question(&mut app, "A", "cargo test -p jobs", now);
     let shown = live_area(&app, now);
     assert!(
         shown.contains("session fix the flaky jobs test (in the background)"),
@@ -1074,7 +916,7 @@ fn hidden_lane_with_no_name_yet_asks_as_the_session_list_names_it() {
     let now = Instant::now();
     let mut app = lanes(now);
     app.event(lane_started("C", ""), now);
-    let _answer = approve(&mut app, "C", "cargo test -p jobs", now);
+    let _answer = question(&mut app, "C", "cargo test -p jobs", now);
     let shown = render(&mut app, now);
     assert!(
         shown.contains("session New session (in the background)"),
@@ -1083,10 +925,10 @@ fn hidden_lane_with_no_name_yet_asks_as_the_session_list_names_it() {
 }
 
 #[test]
-fn own_lane_approval_has_no_label() {
+fn own_lane_question_has_no_label() {
     let now = Instant::now();
     let mut app = lanes(now);
-    let _answer = approve(&mut app, "A", "cargo test -p jobs", now);
+    let _answer = question(&mut app, "A", "cargo test -p jobs", now);
     let shown = live_area(&app, now);
     assert!(shown.contains("cargo test -p jobs"), "{shown}");
     assert!(!shown.contains("session "), "{shown}");
@@ -1096,23 +938,29 @@ fn own_lane_approval_has_no_label() {
 fn second_question_waits() {
     let now = Instant::now();
     let mut app = lanes(now);
-    let a = approve(&mut app, "A", "first command", opened(now));
-    let b = approve(&mut app, "B", "second command", opened(now));
+    let a = question(&mut app, "A", "first command", now);
+    let b = question(&mut app, "B", "second command", now);
     let shown = live_area(&app, now);
     assert!(shown.contains("first command"), "{shown}");
     assert!(!shown.contains("second command"), "{shown}");
     assert!(shown.contains("1 more question waiting"), "{shown}");
     app.input(key(KeyCode::Char('1')), now);
-    assert_eq!(replies(&mut app), [(a, Reply::Approval(Approval::Yes))]);
+    assert_eq!(
+        replies(&mut app),
+        [(
+            a,
+            Reply::Question(Some(Answer {
+                choices: vec![0],
+                note: None
+            }))
+        )]
+    );
     let later = now + Duration::from_millis(300);
     let shown = live_area(&app, later);
     assert!(shown.contains("second command"), "{shown}");
     assert!(!shown.contains("more question"), "{shown}");
     app.input(key(KeyCode::Esc), later);
-    assert_eq!(
-        replies(&mut app),
-        [(b, Reply::Approval(Approval::No(None)))]
-    );
+    assert_eq!(replies(&mut app), [(b, Reply::Question(None))]);
     assert!(app.questions.is_empty());
 }
 
@@ -1136,11 +984,17 @@ fn held_choice_does_not_block_other_lanes() {
     let now = Instant::now();
     let mut app = lanes(now);
     let _picked = choose(&mut app, "B", now);
-    let a = approve(&mut app, "A", "cargo build", opened(now));
+    let a = question(&mut app, "A", "cargo build", now);
     app.input(key(KeyCode::Char('1')), now);
     assert_eq!(
         replies(&mut app),
-        [(a, Reply::Approval(Approval::Yes))],
+        [(
+            a,
+            Reply::Question(Some(Answer {
+                choices: vec![0],
+                note: None
+            }))
+        )],
         "B's choice still waits for B"
     );
 }
@@ -1182,12 +1036,9 @@ fn ctrl_c_in_question_stops_the_asker() {
     let mut app = lanes(now);
     app.frame(from("A", Event::TaskStarted("a's task".into())), now);
     app.show("B");
-    let a = approve(&mut app, "A", "rm -rf build", now);
+    let a = question(&mut app, "A", "rm -rf build", now);
     assert_eq!(app.input(ctrl('c'), now), Some(Action::Stop("A".into())));
-    assert_eq!(
-        replies(&mut app),
-        [(a, Reply::Approval(Approval::No(None)))]
-    );
+    assert_eq!(replies(&mut app), [(a, Reply::Question(None))]);
 }
 
 #[test]
@@ -1241,7 +1092,7 @@ fn a_background_questions_label_goes_once_its_lane_is_shown() {
     let now = Instant::now();
     let mut app = lanes(now);
     app.show("B");
-    let _asked = approve(&mut app, "A", "cargo test -p jobs", now);
+    let _asked = question(&mut app, "A", "cargo test -p jobs", now);
     app.show("A");
     let shown = live_area(&app, now);
     assert!(shown.contains("cargo test -p jobs"), "{shown}");
@@ -1431,7 +1282,7 @@ fn an_entry_goes_to_the_lane_shown_tab_keeps_it_for_after_and_the_screen_shows_w
 fn a_withdrawn_question_closes_only_itself_and_nothing_is_replied() {
     let now = Instant::now();
     let mut app = lanes(now);
-    let a = approve(&mut app, "A", "cargo test", opened(now));
+    let a = question(&mut app, "A", "cargo test", now);
     let b = choose(&mut app, "B", now);
     app.frame(ToClient::Resolved { id: b }, now);
     assert_eq!(app.questions.len(), 1, "A's question is still open");
@@ -1449,17 +1300,17 @@ fn next_id() -> u64 {
 }
 
 #[test]
-fn a_choice_after_a_withdrawn_approval_takes_keys_at_once() {
+fn a_choice_after_a_withdrawn_question_takes_keys_at_once() {
     let now = Instant::now();
     let mut app = lanes(now);
-    let asked = approve(&mut app, "A", "cargo build", now);
+    let asked = question(&mut app, "A", "cargo build", now);
     app.frame(ToClient::Resolved { id: asked }, now);
     let picked = choose(&mut app, "A", now);
     app.input(key(KeyCode::Enter), now + Duration::from_millis(10));
     assert_eq!(
         replies(&mut app),
         [(picked, Reply::Choice(Some(0)))],
-        "not swallowed by the approval's settling"
+        "not swallowed by the question's settling"
     );
 }
 
@@ -1504,36 +1355,13 @@ fn lanes_ending_as_the_person_quits_leave_the_screen_as_it_is() {
 }
 
 #[test]
-fn ctrl_c_on_a_line_typed_in_a_question_goes_back_to_its_options_then_stops() {
+fn ctrl_c_in_a_question_closes_it_and_stops_the_task() {
     let now = Instant::now();
     let mut app = app();
     app.event(Event::TaskStarted("a task".into()), now);
-    app.asked(1, "", approve_asked("bash", "rm -rf build"), opened(now));
-    app.input(key(KeyCode::Char('3')), now);
-    typed(&mut app, "use make", now);
-    assert_eq!(app.input(ctrl('c'), now), None, "one step back");
-    assert_eq!(replies(&mut app), []);
-    let shown = render(&mut app, now);
-    assert!(!shown.contains("use make"), "{shown}");
-    assert!(shown.contains("❯ 3. No"), "back on the options: {shown}");
+    let asked = question(&mut app, "", "Which file?", now);
     assert_eq!(app.input(ctrl('c'), now), Some(Action::Stop(String::new())));
-    assert_eq!(
-        replies(&mut app),
-        [(1, Reply::Approval(Approval::No(None)))]
-    );
-}
-
-#[test]
-fn an_approval_says_esc_answers_no_and_ctrl_c_stops() {
-    let now = Instant::now();
-    let mut app = app();
-    app.event(Event::TaskStarted("a task".into()), now);
-    app.asked(1, "", approve_asked("bash", "rm -rf build"), opened(now));
-    let shown = render(&mut app, now);
-    assert!(
-        shown.contains("enter select · esc no · ctrl-c stop"),
-        "{shown}"
-    );
+    assert_eq!(replies(&mut app), [(asked, Reply::Question(None))]);
 }
 
 #[test]

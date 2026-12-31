@@ -10,31 +10,23 @@ use crate::commands::autocompact;
 use crate::commands::entry::{Entry, entry};
 use crate::commands::extras;
 use crate::compose::Rig;
-use crate::mode;
 
 /// Each command: its name, and what it does.
-const OFFERED: [(&str, &str); 6] = [
+const OFFERED: [(&str, &str); 5] = [
     ("init", "Write an AGENTS.md for this project"),
     ("diff", "The changes since the last commit, new files too"),
-    (
-        "status",
-        "The model, the workspace, the mode and the session",
-    ),
+    ("status", "The model, the workspace and the session"),
     ("usage", "What this session spent"),
-    ("mode", "Show the modes, or switch to one"),
     (
         "autocompact",
         "The size a conversation is compacted at, and how",
     ),
 ];
 /// Those that take input, and the hint for each.
-const TAKES: [(&str, &str); 2] = [
-    ("mode", "a mode, as plan"),
-    (
-        "autocompact",
-        "a size, as 200k, auto or max, and a way, trim or summary",
-    ),
-];
+const TAKES: [(&str, &str); 1] = [(
+    "autocompact",
+    "a size, as 200k, auto or max, and a way, trim or summary",
+)];
 
 /// The commands, as `version` shapes them.
 pub(super) fn available(version: Version) -> Value {
@@ -100,15 +92,6 @@ pub(super) fn run(rig: &mut Rig, text: &str) -> Run {
         Some(Entry::Autocompact(size)) => Run::Said(match size.is_empty() {
             true => autocompact::current(rig),
             false => autocompact::set(rig, &size),
-        }),
-        Some(Entry::Modes) => Run::Said(mode::list(&rig.mode.get(), rig.shared.modes.all())),
-        Some(Entry::Switch(name)) => Run::Said(match rig.shared.modes.named(&name) {
-            Some(mode) => {
-                let said = mode::switched(&mode);
-                rig.switch(mode);
-                said
-            }
-            None => format!("Unknown mode {name}: {}\n", rig.shared.modes.names()),
         }),
         _ => Run::Task(text.to_string()),
     }

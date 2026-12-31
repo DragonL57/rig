@@ -47,16 +47,6 @@ impl App {
         if let Some(lane) = &mut view.lane {
             lane.steps.clear();
         }
-        let lane = self.views.lane_of(at);
-        if let Outcome::Failed { declined: true, .. } = outcome
-            && let Some(lane) = self.views.sessions[lane].lane.as_deref_mut()
-            && let Some(said) = lane.declined.take()
-        {
-            // No time on it: what passed was the person's answer, and the call never ran.
-            return Block::drawn(width, move |width| {
-                tool_cell::declined(&label, &said, width)
-            });
-        }
         let took = (started.map(|started| elapsed_ms(now, started)))
             .filter(|took| *took >= TOOK)
             .map(cells::duration);

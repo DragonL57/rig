@@ -189,7 +189,7 @@ fn the_footer_fill_updates_live_between_two_replies_in_one_task() {
             event(json!({}), Some((134_000, 567)), Some("stop")),
         ]),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("what does calc.py hold?").press(key::ENTER);
     let screen = term.wait_for("2%/1M", LONG);
     assert!(!screen.contains("context left"), "{screen}");

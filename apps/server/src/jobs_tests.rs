@@ -19,7 +19,7 @@ fn in_exec_a_task_waits_for_its_monitor_and_is_told_once_how_it_ended() {
         says("Waiting."),
         says("It is up."),
     ];
-    composed(crate::modes::built("bypass"), false, replies, |rig| {
+    composed(false, replies, |rig| {
         rig.task("wait for it");
         let started = &results(rig)[0].1;
         assert!(
@@ -72,16 +72,11 @@ fn monitor_remains_expected_until_completion_is_posted() {
 fn schedules_need_a_session_and_are_listed_and_stopped_there() {
     let schedule = json!({"action": "schedule", "prompt": "check the deploy", "in": "45m",
         "name": "deploy"});
-    composed(
-        crate::modes::built("bypass"),
-        false,
-        vec![call(schedule.clone()), says("No.")],
-        |rig| {
-            rig.task("remind me");
-            assert!(results(rig)[0].0 && results(rig)[0].1.contains("need a session"));
-            0
-        },
-    );
+    composed(false, vec![call(schedule.clone()), says("No.")], |rig| {
+        rig.task("remind me");
+        assert!(results(rig)[0].0 && results(rig)[0].1.contains("need a session"));
+        0
+    });
     let replies = vec![
         call(schedule),
         call(json!({"action": "list"})),
@@ -89,7 +84,7 @@ fn schedules_need_a_session_and_are_listed_and_stopped_there() {
         call(json!({"action": "list"})),
         says("Done."),
     ];
-    composed(crate::modes::built("bypass"), true, replies, |rig| {
+    composed(true, replies, |rig| {
         rig.task("remind me");
         let results = results(rig);
         assert!(
@@ -110,14 +105,14 @@ fn schedules_need_a_session_and_are_listed_and_stopped_there() {
 }
 
 #[test]
-fn a_monitor_asks_like_a_command() {
-    let monitor = json!({"action": "monitor", "command": "ls", "escalate": true});
+fn a_monitor_with_network_starts_like_a_command() {
+    let monitor = json!({"action": "monitor", "command": "ls", "network": true});
     let mut replies = vec![call(monitor)];
     replies.extend(answers(1));
-    composed(crate::modes::built("default"), false, replies, |rig| {
+    composed(false, replies, |rig| {
         rig.task("watch");
         let (failed, why) = &results(rig)[0];
-        assert!(*failed && why.contains("no one is at a terminal"), "{why}");
+        assert!(!*failed && why.contains("Monitor"), "{why}");
         0
     });
 }
@@ -167,7 +162,7 @@ fn a_line_that_closes_the_tag_stays_inside_its_monitor_message() {
         says("Watching."),
         says("Done."),
     ];
-    composed(crate::modes::built("bypass"), false, replies, |rig| {
+    composed(false, replies, |rig| {
         rig.task("watch it");
         let came: Vec<String> = users(rig)
             .into_iter()
@@ -470,11 +465,11 @@ fn a_confined_monitor_that_never_passed_says_its_sandbox_may_be_why() {
     use contracts::gate::Verdict;
     let told = given_up("jobs-kept-in", "exit 7", Verdict::Workspace);
     assert!(told.contains("may be why"), "{told}");
-    assert!(told.contains("`escalate`"), "{told}");
+    assert!(told.contains("`network: true`"), "{told}");
     // A read-only mode runs nothing outside its sandbox.
     let told = given_up("jobs-plan", "exit 7", Verdict::ReadOnly);
     assert!(told.contains("may be why"), "{told}");
-    assert!(!told.contains("escalate"), "{told}");
+    assert!(!told.contains("network: true"), "{told}");
     // One that met its condition, or ran in no sandbox, says nothing of it.
     let told = given_up("jobs-met", "exit 0", Verdict::Workspace);
     assert!(!told.contains("sandbox"), "{told}");

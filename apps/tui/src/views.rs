@@ -96,7 +96,6 @@ impl SessionView {
     pub(super) fn new(id: String, parent: Option<String>, name: String) -> Self {
         let lane = parent.is_none().then(|| {
             Box::new(LaneState {
-                mode: "default".into(),
                 ..LaneState::default()
             })
         });
@@ -166,13 +165,10 @@ pub(crate) struct LaneState {
     pub background: Vec<String>,
     /// What the session spent in all, as the server last said it.
     pub total: Option<protocol::Total>,
-    pub mode: String,
     /// The latest steps under the call running (what an agent it started does).
     pub steps: Vec<String>,
     /// The person stopped the task running.
     pub stopping: bool,
-    /// The person said no to a call, and what they said: for the call refused.
-    pub declined: Option<String>,
     /// Its own choices, asked while it was not shown: they wait until it is.
     pub held: Vec<(super::select::Select, super::app::Open)>,
 }

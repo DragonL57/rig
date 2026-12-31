@@ -3,7 +3,6 @@
 //! interface in this process, over channels to its server on a thread. Each task is run, reported
 //! and recorded; Ctrl-C stops it (see `interrupt`), not the process.
 
-mod effects;
 mod ended;
 mod front;
 mod interface;
@@ -30,13 +29,9 @@ use crate::context::late::Late;
 use crate::context::{self, Answer, Environment};
 use crate::desk;
 use crate::error::Failure;
-use crate::gate::Tty;
 use crate::input;
 use crate::interrupt;
-use crate::mode;
-use crate::modes::Modes;
 use crate::plugins::Plugins;
-use crate::rules::Rules;
 use crate::server::Ui;
 
 pub(crate) use self::ended::Ended;
@@ -66,18 +61,12 @@ pub(crate) fn private() -> Vec<PathBuf> {
     config.chain([sessions::store().dir]).collect()
 }
 
-/// The context of a session in the workspace at `root`, `mode` as it is described to the model
-/// and `path` the shell's `PATH`; the time is now. It is gathered where the agent is built, on the
-/// lane's thread, after the lane has said it started: git's answers about the repository take
-/// tens of milliseconds, seconds in a large tree, and meanwhile a person types and an ACP
-/// client's other sessions go on.
-pub(crate) fn gathered(
-    root: &Path,
-    mode: String,
-    answer: Answer,
-    skills: String,
-    path: OsString,
-) -> Late {
+/// The context of a session in the workspace at `root`, `answer` how its answers are drawn,
+/// `skills` and `path` the shell's `PATH`; the time is now. It is gathered where the agent is
+/// built, on the lane's thread, after the lane has said it started: git's answers about the
+/// repository take tens of milliseconds, seconds in a large tree, and meanwhile a person types
+/// and an ACP client's other sessions go on.
+pub(crate) fn gathered(root: &Path, answer: Answer, skills: String, path: OsString) -> Late {
     let (root, now) = (root.to_path_buf(), crate::clock::now());
     Late::new(move || {
         let repository = workspace(&root).map_or_else(
@@ -87,7 +76,6 @@ pub(crate) fn gathered(
         context::gather(&Environment {
             root: &root,
             private: &private(),
-            mode: &mode,
             now,
             runtimes: &context::runtimes(&path),
             answer,
@@ -168,10 +156,6 @@ pub(crate) fn run(
 ) -> Result<i32, Failure> {
     let workspace = root(&options)?;
     let schema = options.schema.as_deref().map(input::schema).transpose()?;
-    let rules = Rules::new(&options.allow, &options.deny).map_err(Failure::Usage)?;
-    // Before anything else of the settings: a file that cannot be read stops the run here.
-    let modes = Modes::load()?.with(&rules);
-    let mode = modes.choose(options.mode.as_deref(), options.yes)?;
     // A picture asked for that cannot be attached stops the run before a model is paid for.
     for path in &options.images {
         attach::read(path).map_err(|why| Failure::Usage(format!("--image {why}")))?;
@@ -195,7 +179,7 @@ pub(crate) fn run(
         return Err(Failure::Environment(choice.provider.how_to_sign_in()));
     }
     let work = work(prompt, kind)?;
-    let (terminal, asks) = (Tty::available(), kind == Kind::Session);
+    let asks = kind == Kind::Session;
     let path = std::env::var_os("PATH").unwrap_or_default();
     let plugins = Plugins::loaded(&options.plugin_dirs);
     let skills = plugins.skills();
@@ -241,8 +225,7 @@ pub(crate) fn run(
     } else {
         Answer::Plain
     };
-    let described = mode::describe(&mode, terminal, asks);
-    let fresh = gathered(workspace.root(), described, answer, skills, path);
+    let fresh = gathered(workspace.root(), answer, skills, path);
     // A session that goes on is told what it did before; a new one has done nothing.
     let context = fresh.resumed(&session, workspace.root());
     let shared = Shared {
@@ -251,10 +234,7 @@ pub(crate) fn run(
         workspace,
         history,
         fresh,
-        started: mode,
-        modes,
         choice,
-        terminal,
         asks,
         asking: Default::default(),
         drawing: Some(front.drawing()),
@@ -268,7 +248,6 @@ pub(crate) fn run(
         ui: ready.ui(),
         schema,
         mcp: None,
-        mode: None,
     };
     interrupt::install();
     Ok(ready.run(&shared, seat, front))

@@ -8,7 +8,6 @@ use crate::cli::Cli;
 use crate::compose::{Models, assemble};
 use crate::exit;
 use crate::interrupt::Interrupt;
-use crate::mode::Mode;
 use crate::output::Output;
 use crate::testing::{Captured, Scratch, ScriptedChat};
 
@@ -24,18 +23,12 @@ struct Done {
 /// Run one task through the whole composition, with a scripted model: one command, then an
 /// answer. Nothing but the models is faked.
 /// `unwritable`: `-o` names a file in a directory that does not exist.
-fn compose_one(mode: Mode, unwritable: bool, schema: Option<crate::shape::Checked>) -> Done {
-    compose_ending(
-        mode,
-        unwritable,
-        schema,
-        vec![crate::testing::says("Done.")],
-    )
+fn compose_one(unwritable: bool, schema: Option<crate::shape::Checked>) -> Done {
+    compose_ending(unwritable, schema, vec![crate::testing::says("Done.")])
 }
 
 /// `compose_one` with what the model replies after its command.
 fn compose_ending(
-    mode: Mode,
     unwritable: bool,
     schema: Option<crate::shape::Checked>,
     ending: Vec<Completion>,
@@ -56,13 +49,12 @@ fn compose_ending(
         "3",
         "make a file",
     ];
-    let (mut shared, mut seat) = crate::testing::setup(&scratch, mode, false);
+    let (mut shared, mut seat) = crate::testing::setup(&scratch, false);
     shared.options = Cli::try_parse_from(args).unwrap().run;
     shared.workspace = Workspace::new(&work).unwrap();
     seat.schema = schema;
-    // A command that must leave the sandbox: asked of the person in the default mode.
-    let arguments = json!({"command": "echo hi > made.txt", "escalate": true});
-    let mut script = vec![crate::testing::call("c1", "bash", arguments)];
+    let patch = json!("*** Begin Patch\n*** Add File: made.txt\n+hi\n*** End Patch");
+    let mut script = vec![crate::testing::call("c1", "apply_patch", patch)];
     script.extend(ending);
     let chat = ScriptedChat::new(script);
     let models = Models {
@@ -99,7 +91,7 @@ fn compose_ending(
 
 #[test]
 fn a_composed_task_reports_in_order_writes_its_answer_and_is_saved() {
-    let done = compose_one(crate::modes::built("bypass"), false, None);
+    let done = compose_one(false, None);
     let types: Vec<&str> = done
         .events
         .iter()
@@ -127,23 +119,8 @@ fn a_composed_task_reports_in_order_writes_its_answer_and_is_saved() {
 }
 
 #[test]
-fn with_no_one_to_approve_nothing_runs_and_the_model_is_told_why() {
-    let done = compose_one(crate::modes::built("default"), false, None);
-    let result = &done.events[3];
-    assert_eq!(result["type"], "tool.result");
-    assert_eq!(result["failed"], true);
-    assert!(
-        result["output"]
-            .as_str()
-            .unwrap()
-            .contains("no one is at a terminal")
-    );
-    assert!(!done.made);
-}
-
-#[test]
 fn a_failed_answer_file_is_in_the_exit_code_the_report_gives() {
-    let done = compose_one(crate::modes::built("bypass"), true, None);
+    let done = compose_one(true, None);
     let completed = done.events.last().unwrap();
     assert_eq!(done.code, exit::ENVIRONMENT);
     assert_eq!(completed["exit_code"], exit::ENVIRONMENT);
@@ -159,7 +136,6 @@ fn with_a_schema_and_no_data_the_answer_file_holds_no_prose() {
         ..Completion::default()
     };
     let done = compose_ending(
-        crate::modes::built("bypass"),
         false,
         Some(crate::shape::Checked::new(json!({"type": "object"}))),
         vec![prose.clone(), prose.clone(), prose.clone(), prose],

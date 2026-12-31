@@ -14,19 +14,11 @@ base=${2:-origin/main}
 out=${RIG_OUT:-breaking-changes.json}
 prompt=$(sed -e "s|{SPEC}|$spec|g" -e "s|{BASE}|$base|g" "$here/prompt.md")
 
-# The default mode, with no one to ask. The commands the --allow lines name run as they are,
-# outside the sandbox, so the check can read where none can be set up (some containers). A
-# command line that would make one of them write a file or run another program
-# (`git diff --output=FILE`, `rg --pre`) matches no allow rule, so it runs as any other command
-# does: in the workspace's sandbox, with no network, never writing .git, free to write the
-# working tree (on Linux it only reads); where no sandbox
-# can be set up, it is refused. A patch changes the workspace's files. Run it on a checkout you
-# can throw away. stdin is closed: with the prompt on the command line, an open stdin (a CI
-# runner's, `ssh` without -n) would be read to its end first.
+# Commands run in the sandbox with no network by default: reading commands can work on Linux, and
+# writing one needs the model to pass `network: true`. A patch changes the workspace's files. Run
+# it on a checkout you can throw away. stdin is closed: with the prompt on the command line, an
+# open stdin (a CI runner's, `ssh` without -n) would be read to its end first.
 rig exec \
-  --allow 'bash(git diff *)' --allow 'bash(git show *)' --allow 'bash(git log *)' \
-  --allow 'bash(git status *)' --allow 'bash(ls *)' --allow 'bash(grep *)' \
-  --allow 'bash(cat *)' --allow 'bash(head *)' --allow 'bash(rg *)' \
   --schema "@$here/schema.json" -o "$out" "$prompt" </dev/null >/dev/null || {
     code=$?
     # 1: no data matched the schema, so the change was not judged; 2: out of turns,

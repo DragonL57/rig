@@ -71,7 +71,7 @@ fn carry_out(workspace: &Workspace, gate: &dyn Gate, patch: &str) -> Result<Tool
             // A read-only verdict runs a command in the sandbox; a file written cannot be (B5).
             Verdict::ReadOnly => {
                 return Err(ToolError::Failed(format!(
-                    "not allowed: {} is read-only here, and a patch changes files",
+                    "not allowed: the gate is read-only, so {} cannot be changed",
                     step.subject
                 )));
             }

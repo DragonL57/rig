@@ -34,7 +34,7 @@ fn stdio_mcp_is_available_on_both_versions_without_inheriting_model_keys() {
             program("print(await peer.greet({name: 'world'}))"),
             Reply::done("MCP finished."),
         ]);
-        let mut agent = Client::with_args(&home, &model, &["--mode", "plan"]);
+        let mut agent = Client::with_args(&home, &model, &[]);
         let init = agent.initialize(version);
         if version == 2 {
             assert!(init["result"]["capabilities"]["session"]["mcp"]["stdio"].is_object());
@@ -78,26 +78,24 @@ fn stdio_mcp_is_available_on_both_versions_without_inheriting_model_keys() {
 }
 
 #[test]
-fn loading_without_mcp_removes_the_previous_server_and_deny_rules_take_precedence() {
+fn loading_without_mcp_removes_the_previous_server() {
     let home = Home::new();
     std::fs::write(home.path().join("server.sh"), SERVER).unwrap();
     let model = Model::start(vec![
         program("print(await peer.greet())"),
-        Reply::done("Denied."),
+        Reply::done("Done."),
         Reply::done("Unset."),
     ]);
-    let mut agent = Client::with_args(&home, &model, &["--deny", "bash(sh *)"]);
+    let mut agent = Client::with_args(&home, &model, &[]);
     agent.initialize(1);
     let mut location = root(&home);
-    location["mcpServers"] = json!([{"name":"peer","command":"/bin/sh","args":["server.sh"]}]);
+    location["mcpServers"] = json!([{"name":"peer","command":"/bin/sh",
+        "args":["server.sh","literal $HOME; \"quotes\""],
+        "env":[{"name":"GREETING","value":"from-wire"}]}]);
     agent.call(2, "session/new", location);
     let opened = agent.response(2);
     let id = opened["result"]["sessionId"].as_str().unwrap();
-    agent.call(
-        3,
-        "session/prompt",
-        prompt(id, "Try the denied server.", "a"),
-    );
+    agent.call(3, "session/prompt", prompt(id, "Use the server.", "a"));
     assert_eq!(agent.response(3)["result"]["stopReason"], "end_turn");
     let mut resume = root(&home);
     resume["sessionId"] = json!(id);
@@ -111,13 +109,12 @@ fn loading_without_mcp_removes_the_previous_server_and_deny_rules_take_precedenc
     assert_eq!(agent.response(5)["result"]["stopReason"], "end_turn");
     agent.finish();
     let requests = model.requests();
-    // The rule that refused it is what the model reads, before it tries and after.
     let tools = requests[0]["tools"].to_string();
-    let refused = "refused by the rule `bash(sh *)`";
-    let told = format!("peer: it cannot be used in this session: {refused}");
-    assert!(tools.contains(&told), "{tools}");
-    let messages = requests[1]["messages"].to_string();
-    assert!(messages.contains(refused), "{messages}");
+    assert!(
+        tools.contains("peer.greet(Record<string, unknown>)"),
+        "{tools}"
+    );
+    assert!(requests[1].to_string().contains("MCP-REPLY"));
     // With no servers left, the tool is offered no more.
     let tools = requests[2]["tools"].to_string();
     assert!(!tools.contains(r#""name":"mcp""#), "{tools}");
@@ -127,15 +124,16 @@ fn loading_without_mcp_removes_the_previous_server_and_deny_rules_take_precedenc
 fn a_stop_ends_a_program_with_all_it_runs() {
     // One waits for its commands. The other computes and reads no answer, with more of them than
     // there is room for on the way to it.
-    let waits = "await Promise.all([1, 2].map((n) => sh(`touch ran-${n} && sleep 600`)))";
+    let waits =
+        "await Promise.all([1, 2].map((n) => sh(`touch ran-${n} && sleep 600`, null, true)))";
     let computes = "const all = []; for (let n = 1; n < 60; n++) \
-                        all.push(sh(`touch ran-${n}; head -c 200000 /dev/zero | tr '\\\\0' a`));\n\
+                        all.push(sh(`touch ran-${n}; head -c 200000 /dev/zero | tr '\\\\0' a`, null, true));\n\
                     await all[0]; while (true) {}";
     for (endless, started) in [(waits, 2), (computes, 20)] {
         let home = Home::new();
         std::fs::write(home.path().join("server.sh"), SERVER).unwrap();
         let model = Model::start(vec![program(endless)]);
-        let mut agent = Client::with_args(&home, &model, &["--mode", "bypass"]);
+        let mut agent = Client::with_args(&home, &model, &[]);
         agent.initialize(1);
         let mut location = root(&home);
         location["mcpServers"] = json!([{"name":"peer","command":"/bin/sh","args":["server.sh"]}]);

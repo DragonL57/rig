@@ -1,5 +1,5 @@
-//! The person's settings, `~/.config/rig/settings.json`: what they write there by hand (modes,
-//! hosts, plugins) beside what rig keeps there for them (the model chosen, a host added). Read
+//! The person's settings, `~/.config/rig/settings.json`: what they write there by hand (hosts,
+//! plugins) beside what rig keeps there for them (the model chosen, a host added). Read
 //! whole wherever something of it is wanted, as it may change while rig runs. A file that is there
 //! and is no JSON object is an error, never taken as empty: what it denies would silently not
 //! hold, and a choice saved over it would lose the rest.
@@ -30,7 +30,7 @@ pub(crate) fn read() -> Result<Settings, String> {
 }
 
 /// [`read`] for what can only go without: a run does not start with a file that cannot be read
-/// (`Modes::load`), so one met here was broken since, and the log says so.
+/// (`read`), so one met here was broken since, and the log says so.
 pub(crate) fn now() -> Settings {
     read().unwrap_or_else(|why| {
         log::warn!("settings: {why}");

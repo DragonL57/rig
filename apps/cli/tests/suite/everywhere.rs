@@ -79,7 +79,7 @@ fn a_real_task_initializes_the_spec_and_a_question_does_not() {
     let model = Model::start(vec![Reply::done("A gate asks before an effect.")]);
     let out = home.exec(
         &model,
-        &["exec", "-C", dir, "--spec", "auto", "-y", "what is a gate?"],
+        &["exec", "-C", dir, "--spec", "auto", "what is a gate?"],
         "",
     );
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
@@ -88,15 +88,7 @@ fn a_real_task_initializes_the_spec_and_a_question_does_not() {
     let model = Model::start(vec![Reply::done("Fixed.")]);
     let out = home.exec(
         &model,
-        &[
-            "exec",
-            "-C",
-            dir,
-            "--spec",
-            "auto",
-            "-y",
-            "fix the failing test",
-        ],
+        &["exec", "-C", dir, "--spec", "auto", "fix the failing test"],
         "",
     );
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
@@ -128,11 +120,11 @@ fn a_task_runs_a_posix_command_and_a_patch_and_answers() {
     let command = "printf '%s\\n' 'c:\\\\dir' \"it's \\\"quoted\\\"\" '*.none' > out.txt\n\
                    tr a-z A-Z < out.txt; exit 3";
     let model = Model::start(vec![
-        Reply::call("bash", json!({ "command": command })),
+        Reply::call("bash", json!({ "command": command, "network": true })),
         Reply::create("docs/made.txt", "one\ntwo"),
         Reply::done("Both done."),
     ]);
-    let out = home.exec(&model, &["exec", "-y", "do both"], "");
+    let out = home.exec(&model, &["exec", "do both"], "");
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     assert_eq!(text(&out.stdout), "Both done.\n");
     let told = said(&model, 1);
@@ -144,31 +136,29 @@ fn a_task_runs_a_posix_command_and_a_patch_and_answers() {
     assert_eq!(made, "one\ntwo\n");
 }
 
-/// A command no one can allow does not run where nothing confines it (B3): with no sandbox the
-/// default mode refuses each, and the model is told there is none; a patch is still made.
+/// Where nothing confines commands (Windows), `bash` runs with the person's normal access (B3):
+/// the command makes its file, no refusal comes back, and the context claims no missing sandbox.
 #[cfg(windows)]
 #[test]
-fn with_no_sandbox_a_command_no_one_allowed_is_refused() {
+fn with_no_sandbox_a_command_runs_with_normal_access() {
     let home = Home::new();
-    let command = json!({"command": "echo hi > made.txt"});
+    let command = json!({ "command": "echo hi > made.txt" });
     let model = Model::start(vec![
         Reply::call("bash", command.clone()),
-        Reply::create("patched.txt", "one"),
         Reply::done("Done."),
     ]);
     let out = home.exec(&model, &["exec", "do it"], "");
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), "Done.\n");
     let told = said(&model, 1);
-    assert!(told.contains("not allowed"), "{told}");
-    assert!(!home.path().join("made.txt").exists());
-    assert!(home.path().join("patched.txt").exists());
+    assert!(!told.contains("not allowed"), "{told}");
+    assert!(home.path().join("made.txt").exists());
     let context = model.requests()[0].to_string();
-    assert!(context.contains("no sandbox"), "{context}");
+    assert!(!context.contains("no sandbox"), "{context}");
     let model = Model::start(vec![Reply::call("bash", command), Reply::done("Done.")]);
-    home.exec(&model, &["exec", "--mode", "plan", "read"], "");
+    home.exec(&model, &["exec", "read"], "");
     let told = said(&model, 1);
-    assert!(told.contains("Windows has no sandbox"), "{told}");
-    assert!(!home.path().join("made.txt").exists());
+    assert!(!told.contains("Windows has no sandbox"), "{told}");
 }
 
 /// `rig acp` and its two pipes.
@@ -247,11 +237,11 @@ fn an_editors_turn_runs_and_a_cancelled_one_ends_with_its_command() {
         Reply::done("Read."),
         Reply::call(
             "bash",
-            json!({"command": "echo up > up.txt; sleep 5; echo late > late.txt"}),
+            json!({"command": "echo up > up.txt; sleep 5; echo late > late.txt", "network": true}),
         ),
         Reply::done("Never said."),
     ]);
-    let args = ["acp", "--mode", "bypass"];
+    let args = ["acp"];
     let mut editor = Editor::start(home.with_model(&model, &args));
     editor.ask(1, "initialize", &json!({"protocolVersion": 1}));
     let place = json!({"cwd": home.path(), "mcpServers": []});

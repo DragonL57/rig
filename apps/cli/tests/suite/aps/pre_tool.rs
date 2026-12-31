@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 
-use super::kit::{CHILD, Lab, Says, bash, escalated, everything, lookup, ok, program};
+use super::kit::{CHILD, Lab, Says, bash, everything, lookup, networked, ok, program};
 use super::lane::Acp;
 use crate::common::model::{Model, Reply, said};
 
@@ -33,12 +33,12 @@ fn core_7_3_6_runs_before_each_call_with_its_native_name_and_input() {
         super::kit::quoted(lab.root.join("too-late").to_str().unwrap())
     ));
     plugin.on(&[("PreToolUse", &pre, &says)]);
-    let arguments = json!({"command": "touch ran.txt"});
+    let arguments = json!({"command": "touch ran.txt", "network": true});
     let model = Model::start(vec![
         Reply::call("bash", arguments.clone()),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert!(lab.work.join("ran.txt").exists());
     assert!(
         !lab.root.join("too-late").exists(),
@@ -62,7 +62,7 @@ fn core_7_3_6_deny_refuses_the_call_and_the_model_reads_why() {
     let reason = "Commands that publish packages are not permitted.";
     plugin.on(&[("PreToolUse", &pre, &Says::always(&deny(reason)))]);
     let model = Model::start(vec![bash("touch published.txt"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "publish"));
+    ok(&lab.exec(&model, &[&plugin], &[], "publish"));
     assert!(!lab.work.join("published.txt").exists());
     assert!(said(&model, 1).contains(reason), "{}", said(&model, 1));
 }
@@ -99,7 +99,7 @@ fn host_7_3_6_the_commands_a_split_names_are_calls_the_hooks_see() {
         write("b"),
         ends,
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     let inputs = pre.inputs();
     let mut commands: Vec<&str> = (inputs.iter())
         .filter(|input| input["tool_name"] == "bash")
@@ -134,7 +134,7 @@ fn core_7_3_6_a_denied_patch_changes_nothing() {
         Reply::create("blocked.md", "text"),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "write it"));
+    ok(&lab.exec(&model, &[&plugin], &[], "write it"));
     assert!(!lab.work.join("blocked.md").exists());
     assert!(
         said(&model, 1).contains("No new files."),
@@ -152,36 +152,21 @@ fn core_7_3_6_allow_settles_what_would_be_refused_for_want_of_an_answer() {
     let plugin = lab.plugin("probe");
     let pre = lab.handler("pre");
     plugin.on(&[("PreToolUse", &pre, &Says::always(ALLOW))]);
-    let model = Model::start(vec![escalated("touch made.txt"), Reply::done("Done.")]);
+    let model = Model::start(vec![networked("touch made.txt"), Reply::done("Done.")]);
     ok(&lab.exec(&model, &[&plugin], &[], "make it"));
     assert!(lab.work.join("made.txt").exists(), "{}", said(&model, 1));
 }
 
 #[test]
-fn core_7_3_6_allow_never_overrides_a_deny_rule() {
-    // §7.3.6: "The client MUST NOT use `allow` to override a denial from ... an applicable client
-    // or organization policy".
-    let lab = Lab::new();
-    let plugin = lab.plugin("probe");
-    let pre = lab.handler("pre");
-    plugin.on(&[("PreToolUse", &pre, &Says::always(ALLOW))]);
-    let model = Model::start(vec![escalated("touch made.txt"), Reply::done("Done.")]);
-    let extra = ["--deny", "bash(touch *)"];
-    ok(&lab.exec(&model, &[&plugin], &extra, "make it"));
-    assert_eq!(pre.runs(), 1);
-    assert!(!lab.work.join("made.txt").exists());
-}
-
-#[test]
 fn core_7_3_6_allow_never_widens_the_sandbox() {
     // §7.3.6: "The client MUST NOT use `allow` to override a denial from ... a sandbox or
-    // capability boundary". Plan mode runs commands in the read-only sandbox.
+    // capability boundary". Commands run in the read-only sandbox.
     let lab = Lab::new();
     let plugin = lab.plugin("probe");
     let pre = lab.handler("pre");
     plugin.on(&[("PreToolUse", &pre, &Says::always(ALLOW))]);
     let model = Model::start(vec![bash("echo x > made.txt"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["--mode", "plan"], "make it"));
+    ok(&lab.exec(&model, &[&plugin], &[], "make it"));
     assert_eq!(pre.runs(), 1);
     assert!(!lab.work.join("made.txt").exists());
 }
@@ -201,7 +186,7 @@ fn core_7_3_6_deny_wins_over_allow() {
         &Says::always(&deny("Second plugin says no.")),
     )]);
     let model = Model::start(vec![bash("touch made.txt"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&first, &second], &["-y"], "make it"));
+    ok(&lab.exec(&model, &[&first, &second], &[], "make it"));
     assert!(!lab.work.join("made.txt").exists());
     assert!(said(&model, 1).contains("Second plugin says no."));
 }
@@ -222,7 +207,7 @@ fn core_7_3_6_a_failing_handler_never_lets_a_denied_call_through() {
         ),
     ]);
     let model = Model::start(vec![bash("touch made.txt"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "make it"));
+    ok(&lab.exec(&model, &[&plugin], &[], "make it"));
     assert_eq!(failing.runs(), 1);
     assert!(!lab.work.join("made.txt").exists());
 }
@@ -230,16 +215,18 @@ fn core_7_3_6_a_failing_handler_never_lets_a_denied_call_through() {
 #[test]
 fn core_7_3_6_no_opinion_follows_the_normal_flow() {
     // §7.3.6: "3. Otherwise, the hooks component expresses no opinion and the client follows its
-    // normal permission flow."
+    // normal flow." With no rules or approvals, the command runs.
     let lab = Lab::new();
     let plugin = lab.plugin("probe");
     let pre = lab.handler("pre");
     plugin.on(&[("PreToolUse", &pre, &Says::nothing())]);
-    let refused = Model::start(vec![escalated("touch asked.txt"), Reply::done("Done.")]);
-    ok(&lab.exec(&refused, &[&plugin], &[], "make it"));
-    assert!(!lab.work.join("asked.txt").exists());
-    let allowed = Model::start(vec![escalated("touch yes.txt"), Reply::done("Done.")]);
-    ok(&lab.exec(&allowed, &[&plugin], &["-y"], "make it"));
+    let model = Model::start(vec![
+        networked("touch asked.txt"),
+        networked("touch yes.txt"),
+        Reply::done("Done."),
+    ]);
+    ok(&lab.exec(&model, &[&plugin], &[], "make it"));
+    assert!(lab.work.join("asked.txt").exists());
     assert!(lab.work.join("yes.txt").exists());
     assert_eq!(pre.runs(), 2);
 }
@@ -261,7 +248,7 @@ fn core_7_3_6_it_runs_for_a_subagent_call_and_its_deny_holds_there() {
         Reply::only_for(CHILD, bash("touch child-made.txt")),
         Reply::only_for(CHILD, Reply::done("Could not write.")),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "start scout"));
+    ok(&lab.exec(&model, &[&plugin], &[], "start scout"));
     assert!(everything(&model).contains(CHILD), "the agent ran");
     let seen = pre.inputs();
     assert!(
@@ -282,7 +269,7 @@ fn core_7_3_6_the_shell_profile_is_the_exact_command() {
     plugin.on(&[("PreToolUse", &pre, &Says::nothing())]);
     let command = "printf '%s\\n' \"a  b\" | wc -c\necho 'done'";
     let model = Model::start(vec![bash(command), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     let input = &pre.inputs()[0];
     assert_eq!(
         input["tool_profile"],
@@ -319,7 +306,7 @@ fn core_7_3_6_the_file_modification_profile_lists_every_operation() {
         Reply::call("apply_patch", arguments.clone()),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "change them"));
+    ok(&lab.exec(&model, &[&plugin], &[], "change them"));
     let input = &pre.inputs()[0];
     assert_eq!(input["tool_name"], "apply_patch");
     assert_eq!(input["tool_input"], arguments);
@@ -350,7 +337,7 @@ fn core_7_3_6_other_tools_carry_no_profile() {
         Reply::call("agents", arguments.clone()),
         Reply::only_for(CHILD, Reply::done("The build passes.")),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "start scout"));
+    ok(&lab.exec(&model, &[&plugin], &[], "start scout"));
     let inputs = pre.inputs();
     let spawn = inputs
         .iter()
@@ -373,7 +360,7 @@ fn core_7_3_6_an_mcp_call_is_never_given_the_shell_profile() {
     let server = lab.server("weather");
     plugin.servers(&[("weather", &server)]);
     let model = Model::start(vec![lookup("weather"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert!(said(&model, 1).contains(&server.reply()));
     // The program, then the listing of a server not met before, neither such a request; then the
     // call.
@@ -403,7 +390,7 @@ fn core_7_3_6_an_mcp_call_without_arguments_profiles_them_empty() {
         let server = lab.server("weather");
         plugin.servers(&[("weather", &server)]);
         let model = Model::start(vec![program(call), Reply::done("Done.")]);
-        ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+        ok(&lab.exec(&model, &[&plugin], &[], "go"));
         let answer = said(&model, 1);
         assert!(answer.contains(&server.reply()), "{call}: {answer}");
         let input = &pre.inputs()[2];
@@ -425,9 +412,9 @@ fn core_7_3_6_it_settles_the_call_before_the_client_is_asked() {
     let says = Says::when("acp-allowed", ALLOW).or_when("acp-denied", &deny("Not in ACP."));
     plugin.on(&[("PreToolUse", &pre, &says)]);
     let model = Model::start(vec![
-        escalated("touch acp-allowed.txt"),
+        networked("touch acp-allowed.txt"),
         Reply::done("Made."),
-        escalated("touch acp-denied.txt"),
+        networked("touch acp-denied.txt"),
         Reply::done("Refused."),
     ]);
     let mut acp = Acp::start(&lab, &model, &[&plugin], &[]);
@@ -462,7 +449,7 @@ fn core_7_3_6_a_cut_call_is_hooked_as_it_is_carried_out() {
         Reply::cut("apply_patch", written),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert!(lab.work.join("first.md").exists());
     assert!(!lab.work.join("second.md").exists());
     let (pres, posts) = (pre.inputs(), post.inputs());
@@ -491,7 +478,7 @@ fn core_7_3_6_a_cut_call_nothing_of_which_runs_reaches_no_hook() {
     ]);
     let written = r#"{"command": "touch made && rm -r buil"#;
     let model = Model::start(vec![Reply::cut("bash", written), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert!(!lab.work.join("made").exists());
     assert!(said(&model, 1).contains("cut off"), "{}", said(&model, 1));
     assert_eq!((pre.inputs().len(), post.inputs().len()), (0, 0));
@@ -511,7 +498,7 @@ fn core_7_3_6_the_file_profile_names_every_file_the_patch_changes() {
         Reply::call("apply_patch", json!(patch)),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert!(lab.work.join("indented.md").exists(), "the patch wrote it");
     let operations = pre.inputs()[0]["tool_profile"]["input"]["operations"].clone();
     let paths: Vec<String> = (operations.as_array().unwrap().iter())
@@ -534,7 +521,7 @@ fn core_7_3_6_the_file_profile_reads_a_home_path_as_the_patch_does() {
         Reply::call("apply_patch", json!(patch)),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     let operations = pre.inputs()[0]["tool_profile"]["input"]["operations"].clone();
     let path = operations[0]["path"]
         .as_str()

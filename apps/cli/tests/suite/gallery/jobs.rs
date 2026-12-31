@@ -32,7 +32,7 @@ fn jobs() {
         Reply::done("The deploy is out: `deployed` exists."),
         Reply::done("The build ended: it printed `built`."),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("build in the background and watch the deploy")
         .press(key::ENTER);
     term.wait_for("Worked for", LONG);

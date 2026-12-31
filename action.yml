@@ -24,20 +24,6 @@ inputs:
     description: A JSON Schema, inline or @path. The answer is then data matching it.
     required: false
     default: ''
-  allow:
-    description: >-
-      Rules for what runs as it is, without asking, one per line, e.g. bash(gh pr view *). An allowed
-      command runs outside the sandbox, with the network (in plan mode, still in its sandbox).
-    required: false
-    default: ''
-  deny:
-    description: Rules that refuse, one per line, e.g. bash(git push *). A deny wins in every mode.
-    required: false
-    default: ''
-  mode:
-    description: A mode by name (default, plan, bypass, or one from settings.json).
-    required: false
-    default: ''
   provider:
     description: The model catalog's provider id. Sets RIG_PROVIDER.
     required: false
@@ -78,8 +64,8 @@ inputs:
     default: ''
   args:
     description: >-
-      More rig exec arguments (--verbose), split on blanks and lines; quotes are not read, so a rule
-      goes in allow or deny. They come from the workflow, so they are trusted.
+      More rig exec arguments (--verbose), split on blanks and lines; quotes are not read. They come
+      from the workflow, so they are trusted.
     required: false
     default: ''
   privileges:
@@ -144,9 +130,6 @@ runs:
         INPUT_PROMPT: ${{ inputs.prompt }}
         INPUT_PROMPT_FILE: ${{ inputs.prompt-file }}
         INPUT_SCHEMA: ${{ inputs.schema }}
-        INPUT_ALLOW: ${{ inputs.allow }}
-        INPUT_DENY: ${{ inputs.deny }}
-        INPUT_MODE: ${{ inputs.mode }}
         INPUT_PROVIDER: ${{ inputs.provider }}
         INPUT_MODEL: ${{ inputs.model }}
         INPUT_REASONING: ${{ inputs.reasoning }}

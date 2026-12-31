@@ -8,9 +8,9 @@
     "name": {"type": "string", "description": "monitor: a short name (`build`, `deploy-check`)."},
     "every": {"type": "integer", "description": "monitor: seconds from one check to the next."},
     "timeout_ms": {"type": "integer", "description": "monitor: when the wait ends, in milliseconds."},
-    "escalate": {
+    "network": {
       "type": "boolean",
-      "description": "monitor: run it outside the sandbox, once the person allows it."
+      "description": "monitor: run it outside the sandbox with network access."
     },
     "job": {"type": "string", "description": "stop: the job's name or id."}
   }

@@ -1,5 +1,5 @@
 //! What a client is told of a call as data, beside its title, on both versions: the command and
-//! where it runs, the files, how it ended; and the text it asks the person to approve.
+//! where it runs, the files, and how it ended.
 
 use serde_json::{Value, json};
 
@@ -34,7 +34,7 @@ fn a_call_says_its_command_its_files_and_how_it_ended_as_data() {
             Reply::call("bash", json!({"command":"ls","workdir":"nowhere"})),
             Reply::done("Done."),
         ]);
-        let mut agent = Client::with_args(&home, &model, &["--yolo"]);
+        let mut agent = Client::start(&home, &model);
         agent.initialize(version);
         let session = agent.open(&home);
         agent.call(3, "session/prompt", prompt(&session, "Work.", "a"));
@@ -62,40 +62,5 @@ fn a_call_says_its_command_its_files_and_how_it_ended_as_data() {
         );
         agent.close(&session);
         agent.finish();
-    }
-}
-
-#[test]
-fn what_would_redraw_a_command_is_escaped_where_the_person_approves_it() {
-    for version in [1, 2] {
-        let home = Home::new();
-        let model = Model::start(vec![
-            Reply::call(
-                "bash",
-                json!({"command":"touch \u{202e}made","escalate":true}),
-            ),
-            Reply::done("Done."),
-        ]);
-        let mut agent = Client::start(&home, &model);
-        agent.initialize(version);
-        let session = agent.open(&home);
-        agent.call(3, "session/prompt", prompt(&session, "Work.", "a"));
-        let mut seen = vec![agent.next()];
-        while seen.last().unwrap()["method"] != "session/request_permission" {
-            seen.push(agent.next());
-        }
-        let asked = seen.last().unwrap();
-        let text = match version {
-            1 => &asked["params"]["toolCall"]["title"],
-            _ => &asked["params"]["description"],
-        };
-        assert!(
-            text.as_str().unwrap().contains(r"touch \u{202e}made"),
-            "{asked}"
-        );
-        // Nor in the call it is about, which the client shows beside the question.
-        for message in &seen {
-            assert!(!message.to_string().contains('\u{202e}'), "{message}");
-        }
     }
 }

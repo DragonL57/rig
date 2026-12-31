@@ -147,7 +147,7 @@ impl<'a> Brake<'a> {
         };
     }
 
-    /// Move the deadline `by` later: the time spent waiting on the person (an approval, a
+    /// Move the deadline `by` later: the time spent waiting on the person (a
     /// question) is not the task's, as the time at the prompt line is not.
     pub(crate) fn extend(&self, by: Duration) {
         let mut armed = lock(&self.armed);

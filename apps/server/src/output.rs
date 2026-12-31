@@ -50,7 +50,7 @@ pub struct Drawn {
 pub type Drawing = fn() -> Drawn;
 
 /// The `--json` event schema: a public contract (see CHANGELOG.md).
-pub(crate) const SCHEMA: u32 = 8;
+pub(crate) const SCHEMA: u32 = 9;
 
 /// What the model read of a call: its report, or why it failed.
 fn told(outcome: &Result<ToolOutput, ToolError>) -> &str {

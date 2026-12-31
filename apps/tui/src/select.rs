@@ -7,14 +7,13 @@
 //! switch, a number picks only in the tab shown, and a search looks in every one.
 //!
 //! ```text
-//! • Run this command?
-//!   cargo test --workspace
+//! • How far should the fix go?
 //!
-//! ❯ 1. Yes
-//!   2. Yes, and don't ask again for bash
-//!   3. No, and tell rig what to do differently
+//! ❯ 1. Only the bug
+//!   2. Bug and tests
+//!   3. Something else: type it
 //!
-//!   enter select · esc no · ctrl-c stop
+//!   enter select · esc skip
 //! ```
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

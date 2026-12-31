@@ -8,8 +8,6 @@ use tools::workspace::Workspace;
 use crate::choice::Choice;
 use crate::cli::RunOptions;
 use crate::context::late::Late;
-use crate::mode::Mode;
-use crate::modes::Modes;
 use crate::output::Drawing;
 use crate::plugins::Plugins;
 use crate::server::Ui;
@@ -23,16 +21,10 @@ pub(crate) struct Shared {
     pub history: Sessions,
     /// The context with no earlier session: what a new lane starts with, and `/new` again.
     pub fresh: Late,
-    /// The mode a new lane starts in.
-    pub started: Mode,
-    /// Every mode a session can switch to, the command line's rules joined to each.
-    pub modes: Modes,
     /// The provider, model and reasoning level a new lane thinks with.
     pub choice: Choice,
     /// How a conversation is kept to its size, asked at each request (C10).
     pub compacting: crate::autocompact::Compacting,
-    /// Whether someone can approve: at a terminal, or in the editor a lane's `ui` asks.
-    pub terminal: bool,
     /// Whether `ask` is offered: in a session, not in `exec`, where one task runs unattended.
     pub asks: bool,
     /// The person the run has, asked one question at a time (`gate::one_question`, K3), at the
@@ -46,7 +38,7 @@ pub(crate) struct Shared {
     pub web: std::sync::Arc<dyn contracts::web::Web>,
 }
 
-/// What one lane is built from beside what it shares: it starts in the shared mode and choice.
+/// What one lane is built from beside what it shares: the context, the session and its writer.
 pub(crate) struct Seat {
     /// The agent's context block: the environment, the instructions, an earlier session;
     /// gathered where the agent is built (`context::late`).
@@ -61,9 +53,6 @@ pub(crate) struct Seat {
     /// An ACP lane's MCP servers, never the desk's: the editor's, local or over HTTP, with the
     /// plugins' already beside them. None: the plugins' alone.
     pub mcp: Option<std::sync::Arc<tools::mcp::Pool>>,
-    /// The mode the lane works in, held by its ACP connection too, so a mode the client picks
-    /// takes effect at the next question, even in the task running; none: the lane's own.
-    pub mode: Option<std::sync::Arc<crate::mode::ModeCell>>,
 }
 
 impl Shared {
@@ -81,7 +70,6 @@ impl Shared {
             ui,
             schema: None,
             mcp: None,
-            mode: None,
         })
     }
 }

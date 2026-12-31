@@ -554,10 +554,9 @@ pub(crate) fn bash(command: &str) -> Reply {
     Reply::call("bash", json!({ "command": command }))
 }
 
-/// The model runs `command` with `bash`, asking to leave the sandbox: what the default mode asks
-/// the person, and `exec` with no one to ask refuses, unless something settles it.
-pub(crate) fn escalated(command: &str) -> Reply {
-    Reply::call("bash", json!({"command": command, "escalate": true}))
+/// The model runs `command` with `bash` outside the sandbox, with network access.
+pub(crate) fn networked(command: &str) -> Reply {
+    Reply::call("bash", json!({"command": command, "network": true}))
 }
 
 /// A model that answers `text` at once.

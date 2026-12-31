@@ -47,7 +47,6 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         with:
           model: anthropic/claude-haiku-5.5
-          allow: bash
           prompt: |
             Describe pull request #$PR of $GH_REPO for a reviewer who has not read it yet. The
             working tree is the pull request merged into its base. gh is signed in, read only:

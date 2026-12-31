@@ -1,5 +1,5 @@
 //! The questions the lanes put to the person, one open at a time: the others wait their turn in
-//! the order they came. A lane that is not shown is named on its approvals and questions, and
+//! the order they came. A lane that is not shown is named on its questions, and
 //! they ignore keys for a moment as they come up (what was typed for the composer must not answer
 //! them); its own choices (`/login`'s, `/model`'s and `/rewind`'s steps) wait until it is shown.
 
@@ -19,8 +19,8 @@ const SETTLE: Duration = Duration::from_millis(300);
 pub(crate) struct Asked {
     pub(crate) select: Select,
     pub(crate) open: Open,
-    /// The lane that asked: it waits for the person meanwhile, Ctrl-C stops it, and a refusal's
-    /// words wait there for the call refused. Empty for the interface's own question.
+    /// The lane that asked: it waits for the person meanwhile, and Ctrl-C stops it. Empty for
+    /// the interface's own question.
     pub(crate) asker: String,
     /// Its title is printed whole above it, as the window has no room for it.
     pub(crate) printed: bool,
@@ -42,9 +42,8 @@ impl App {
     }
 
     /// A question from the lane at `lane`: it waits behind those already asked. It ignores keys
-    /// at first when its lane is not shown, and an approval does even from the lane shown.
+    /// at first when its lane is not shown.
     pub(super) fn ask(&mut self, lane: usize, select: Select, open: Open, now: Instant) {
-        let settles = matches!(open, Open::Approval(_)) || lane != self.views.home();
         let asker = self.views.sessions[lane].id.clone();
         self.questions.push_back(Asked {
             select,
@@ -53,7 +52,7 @@ impl App {
             printed: false,
         });
         if self.questions.len() == 1 {
-            self.settling = settles.then(|| now + SETTLE);
+            self.settling = (lane != self.views.home()).then(|| now + SETTLE);
         }
     }
 
@@ -64,8 +63,8 @@ impl App {
         self.height.saturating_sub(1 + waiting)
     }
 
-    /// The question open, where the window has no room for all it asks about (a long command),
-    /// printed whole above itself, once: the person approves only what they can read.
+    /// The question open, where the window has no room for all it asks about, printed whole
+    /// above itself, once: the person answers only what they can read.
     pub(super) fn print_tall(&mut self) {
         let (width, room) = (self.width.max(10), self.question_room());
         if let Some(asked) = self.questions.front_mut().filter(|asked| !asked.printed)
@@ -80,7 +79,7 @@ impl App {
     pub(super) fn ask_own(&mut self, lane: usize, select: Select, open: Open, now: Instant) {
         // The person left: nobody would answer it (held, it would never even be shown).
         if self.left {
-            self.answered("", open, Picked::Cancelled);
+            self.answered(open, Picked::Cancelled);
             return;
         }
         if lane == self.views.home() {
@@ -111,23 +110,15 @@ impl App {
     /// question comes up, ignoring keys for a moment (they were typed for this one).
     pub(super) fn answer_open(&mut self, picked: Picked, now: Instant) -> Option<String> {
         let asked = self.questions.pop_front()?;
-        self.answered(&asked.asker, asked.open, picked);
+        self.answered(asked.open, picked);
         self.settling = (!self.questions.is_empty()).then(|| now + SETTLE);
         Some(asked.asker)
     }
 
-    /// `open` is answered with `picked`: the reply goes to the server; what the person said
-    /// refusing an approval waits for the call refused, in the asker's lane.
-    fn answered(&mut self, asker: &str, open: Open, picked: Picked) {
-        let (reply, said) = questions::answer(&open, picked);
-        if let Some((id, reply)) = reply {
+    /// `open` is answered with `picked`: the reply goes to the server.
+    fn answered(&mut self, open: Open, picked: Picked) {
+        if let Some((id, reply)) = questions::answer(&open, picked) {
             self.outbox.push(Out::Reply(id, reply));
-        }
-        let lane = self.views.find(asker).map(|at| self.views.lane_of(at));
-        if let Some(state) = lane.and_then(|at| self.views.sessions[at].lane.as_deref_mut())
-            && said.is_some()
-        {
-            state.declined = said;
         }
     }
 
@@ -184,7 +175,7 @@ impl App {
             open.extend(held.unwrap_or_default().into_iter().map(|(_, open)| open));
         }
         for open in open {
-            self.answered("", open, Picked::Cancelled);
+            self.answered(open, Picked::Cancelled);
         }
     }
 }

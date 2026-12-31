@@ -45,7 +45,7 @@ fn agents() {
             "The tests agent found two failures in `calc.py`; scout was stopped.",
         )),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("zzmain start two agents and wait")
         .press(key::ENTER);
     term.wait_for("tests", LONG);

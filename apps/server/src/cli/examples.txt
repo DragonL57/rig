@@ -2,12 +2,11 @@ Examples:
   rig                                              a session at the terminal
   rig "fix the failing test in src/parse.rs"       a session that starts with this task
   rig -c                                           go on with the last session here
-  rig --mode plan "how should we split src/parse.rs?"
-                                                  a session that plans before it changes anything
-  rig exec -y "run the tests and fix what fails"   one task, then exit
+  rig --plan "how should we split src/parse.rs?"   a session that plans before it changes anything
+  rig exec "run the tests and fix what fails"      one task, then exit
   git diff | rig -p "review this change"           stdin is added to the prompt
   rig exec - < task.md                             the prompt from stdin
-  rig exec --json -y "update the changelog" | jq -c 'select(.type == "tool.call")'
+  rig exec --json "update the changelog" | jq -c 'select(.type == "tool.call")'
   rig exec --schema '{"type":"object","properties":{"version":{"type":"string"}}}' \
       "which version is this crate?"
   rig exec resume --last now update the README

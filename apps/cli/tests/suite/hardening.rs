@@ -21,7 +21,7 @@ fn a_command_cannot_read_the_key_from_rigs_environment() {
         Reply::call("bash", json!({ "command": command })),
         Reply::done("Done."),
     ]);
-    let out = home.exec(&model, &["exec", "-y", "look"], "");
+    let out = home.exec(&model, &["exec", "look"], "");
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let told = said(&model, 1);
     assert!(told.contains("Permission denied"), "{told}");

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::kit::{
-    HOOKS_SCHEMA, Handler, Lab, PLUGIN_SCHEMA, Plugin, Says, bash, conforms, escalated, lookup, ok,
+    HOOKS_SCHEMA, Handler, Lab, PLUGIN_SCHEMA, Plugin, Says, bash, conforms, lookup, networked, ok,
 };
 use crate::common::model::{Model, Reply, said};
 
@@ -47,7 +47,7 @@ fn every_event(lab: &Lab, dir: &str) -> (Plugin, Vec<Handler>) {
 /// A task with one command and an answer, run with `plugins` and `-y`.
 fn one_call(lab: &Lab, plugins: &[&Plugin]) {
     let model = Model::start(vec![bash("echo one-call"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, plugins, &["-y"], "run it"));
+    ok(&lab.exec(&model, plugins, &[], "run it"));
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn core_7_3_3_each_invocation_is_a_fresh_process_in_the_plugin_root() {
         bash("echo three"),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "run them"));
+    ok(&lab.exec(&model, &[&plugin], &[], "run them"));
     let starts = pre.starts();
     assert_eq!(starts.len(), 3);
     let mut pids: Vec<&str> = starts.iter().map(|start| start.get("pid")).collect();
@@ -143,7 +143,7 @@ fn core_7_3_3_inputs_hold_only_the_properties_the_specification_defines() {
         lookup("weather"),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     for (handler, event) in handlers.iter().zip(EVENTS) {
         assert!(handler.runs() > 0, "{event}");
         for input in handler.inputs() {
@@ -171,14 +171,14 @@ fn core_7_3_3_whitespace_alone_is_no_opinion() {
             &Says::always(r#"{"decision":"allow"}"#),
         ),
     ]);
-    let model = Model::start(vec![escalated("touch made.txt"), Reply::done("Done.")]);
+    let model = Model::start(vec![networked("touch made.txt"), Reply::done("Done.")]);
     ok(&lab.exec(&model, &[&plugin], &[], "make it"));
     assert!(lab.work.join("made.txt").exists(), "{}", said(&model, 1));
 }
 
-/// Whether the escalated command ran when every PreToolUse handler printed one of `outs` and
-/// ended with `code`, each its own handler; no rule or flag allows it.
-fn allowed_by(outs: &[&str], code: i32) -> bool {
+/// Whether the networked command ran when every PreToolUse handler printed one of `outs` and
+/// ended with `code`, each its own handler; invalid output is ignored and the call goes on.
+fn runs_when_ignored(outs: &[&str], code: i32) -> bool {
     let lab = Lab::new();
     let plugin = lab.plugin("probe");
     let handlers: Vec<Handler> = (0..outs.len())
@@ -192,7 +192,7 @@ fn allowed_by(outs: &[&str], code: i32) -> bool {
         .map(|(handler, says)| ("PreToolUse", handler, says))
         .collect();
     plugin.on(&entries);
-    let model = Model::start(vec![escalated("touch made.txt"), Reply::done("Done.")]);
+    let model = Model::start(vec![networked("touch made.txt"), Reply::done("Done.")]);
     ok(&lab.exec(&model, &[&plugin], &[], "make it"));
     for handler in &handlers {
         assert_eq!(handler.runs(), 1, "{}", handler.name);
@@ -201,23 +201,22 @@ fn allowed_by(outs: &[&str], code: i32) -> bool {
 }
 
 #[test]
-fn core_7_3_3_output_beyond_one_object_is_invalid() {
-    // §7.3.3: a status-0 handler writes "optional JSON whitespace, exactly one JSON object
-    // satisfying the event's output schema, and optional JSON whitespace. Any other standard
-    // output from a status-`0` handler is invalid."
+fn core_7_3_3_output_beyond_one_object_is_ignored() {
+    // §7.3.3: output beyond one JSON object is invalid and expresses no decision, so the single
+    // allow-all mode follows its normal flow and runs the command.
     let outs = [
         "{\"decision\":\"allow\"} and more",
         "{\"decision\":\"allow\"}{\"decision\":\"allow\"}",
         "{\"decision\":\"allow\"}\n{\"decision\":\"allow\"}\n",
         "Allowing.\n{\"decision\":\"allow\"}",
     ];
-    assert!(!allowed_by(&outs, 0));
+    assert!(runs_when_ignored(&outs, 0));
 }
 
 #[test]
-fn core_7_3_3_an_object_outside_the_output_schema_is_invalid() {
+fn core_7_3_3_an_object_outside_the_output_schema_is_ignored() {
     // §7.3.3: "exactly one JSON object satisfying the event's output schema"; "In particular,
-    // `{}` is not a no-opinion result."
+    // `{}` is not a no-opinion result." Invalid output is ignored rather than obeyed.
     let outs = [
         "[{\"decision\":\"allow\"}]",
         "{\"decision\":\"allow\",\"why\":\"fine\"}",
@@ -226,14 +225,15 @@ fn core_7_3_3_an_object_outside_the_output_schema_is_invalid() {
         "allow",
         "{}",
     ];
-    assert!(!allowed_by(&outs, 0));
+    assert!(runs_when_ignored(&outs, 0));
 }
 
 #[test]
 fn core_7_3_3_a_nonzero_exit_is_a_failure_not_a_decision() {
-    // §7.3.3: "A nonzero exit status is a handler failure, not a portable decision."
-    assert!(!allowed_by(&["{\"decision\":\"allow\"}"], 1));
-    assert!(!allowed_by(&["{\"decision\":\"allow\"}"], 2));
+    // §7.3.3: "A nonzero exit status is a handler failure, not a portable decision." The model
+    // never sees the handler's output as a decision, and the call proceeds.
+    assert!(runs_when_ignored(&["{\"decision\":\"allow\"}"], 1));
+    assert!(runs_when_ignored(&["{\"decision\":\"allow\"}"], 2));
 }
 
 #[test]
@@ -268,7 +268,7 @@ fn core_7_3_3_standard_error_cannot_keep_a_handler_from_completing() {
     plugin.on(&[("PreToolUse", &loud, &flooding(2, 256))]);
     let model = Model::start(vec![bash("echo hi"), Reply::done("Done.")]);
     let started = Instant::now();
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert_eq!(loud.runs(), 1);
     assert!(
         started.elapsed() < Duration::from_secs(30),
@@ -286,7 +286,7 @@ fn core_7_3_3_standard_output_is_read_while_the_handler_runs() {
     plugin.on(&[("PreToolUse", &wordy, &flooding(1, 256))]);
     let model = Model::start(vec![bash("echo hi"), Reply::done("Done.")]);
     let started = Instant::now();
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert_eq!(wordy.runs(), 1);
     assert!(
         started.elapsed() < Duration::from_secs(30),
@@ -439,7 +439,7 @@ fn a_hook_that_could_not_start_is_said_once() {
     let guards = json!([{"command": "./hooks/guard"}, {"command": "./hooks/node"}]);
     plugin.hooks(&json!({"$schema": HOOKS_SCHEMA, "hooks": {"PreToolUse": guards}}));
     let model = Model::start(vec![bash("true"), bash("true"), Reply::done("Done.")]);
-    let output = lab.exec(&model, &[&plugin], &["-y"], "go");
+    let output = lab.exec(&model, &[&plugin], &[], "go");
     ok(&output);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let mut told: Vec<&str> = (stderr.lines())

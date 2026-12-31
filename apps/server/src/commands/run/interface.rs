@@ -11,7 +11,6 @@ use super::{Attached, Front, NO_INTERFACE, RUN_EXEC, Unready};
 use crate::commands::{entry, update};
 use crate::desk;
 use crate::error::Failure;
-use crate::modes::Modes;
 use crate::server::{Peer, Ui, serve};
 
 /// A session takes the terminal for its interface (the binary's, `front`), its server in this
@@ -67,13 +66,6 @@ pub(crate) fn offer() -> protocol::Offer {
             commands.extend(skills);
             commands
         },
-        // A server's settings that cannot be read refused its run already; here the list is all.
-        modes: (Modes::load()
-            .unwrap_or_else(|_| Modes::built_in())
-            .all()
-            .iter())
-        .map(|mode| (mode.name().to_string(), mode.brief().to_string()))
-        .collect(),
         motion: motion(),
     }
 }

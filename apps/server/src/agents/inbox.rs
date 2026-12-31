@@ -7,11 +7,9 @@
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
-use contracts::gate::{Effect, Gate, Needs, Subject, Verdict};
 use contracts::inbox::Inbox;
 use contracts::tool::ToolSpec;
 
-use super::kit::{BASH, PATCH};
 use super::part::Own;
 use super::spec::{ASIDE, NAME, Splits};
 use super::watch::Watch;
@@ -35,7 +33,6 @@ pub(crate) struct MainInbox<'a> {
     pub splits: Splits,
     /// What the main agent is offered now ([`super::kit::Kit::main`]).
     pub offered: &'a Mutex<Vec<ToolSpec>>,
-    pub gate: &'a dyn Gate,
 }
 
 impl MainInbox<'_> {
@@ -52,33 +49,6 @@ impl MainInbox<'_> {
                 None
             }
         }
-    }
-}
-
-impl MainInbox<'_> {
-    /// Whether the parts of a split could work with the person asked nothing: their files changed
-    /// with patches, their commands run. Else each part would bring up a question for each.
-    fn unasked(&self) -> bool {
-        let settled = |tool, subject, needs| {
-            self.gate.settled(Effect {
-                tool,
-                subject,
-                summary: "",
-                needs,
-            })
-        };
-        // Where nothing confines a command, each is asked as one that runs as it is (B3).
-        let needs = match tools::shell::confines() {
-            true => Needs::Sandbox,
-            false => Needs::Open,
-        };
-        let writes = settled(PATCH, Subject::Path("a"), Needs::Sandbox);
-        let runs = settled(BASH, Subject::Command("cat a"), needs);
-        matches!(writes, Some(Verdict::Allow | Verdict::Workspace))
-            && matches!(
-                runs,
-                Some(Verdict::Allow | Verdict::Workspace | Verdict::ReadOnly)
-            )
     }
 }
 
@@ -107,7 +77,7 @@ impl Inbox for MainInbox<'_> {
         let offered = (crate::sync::lock(self.offered).iter()).any(|tool| tool.name == NAME);
         let may = offered && self.splits == Splits::Yes;
         let may = may && !self.registry.split.load(Ordering::SeqCst);
-        (may && self.unasked()).then(|| ASIDE.into())
+        may.then(|| ASIDE.into())
     }
 
     fn wait(&self) -> Vec<String> {

@@ -102,8 +102,8 @@ run_action() {
     cd "$tmp/run/work" || exit 99
     env -i PATH="$tmp/bin:$PATH" HOME="$tmp" STUB_DIR="$tmp/run" RUNNER_TEMP="$tmp/run/rt" \
       GITHUB_STEP_SUMMARY="$tmp/run/summary" GITHUB_PATH="$tmp/run/path" \
-      GITHUB_ACTION_PATH="$tmp/run/act" INPUT_PROMPT=go INPUT_PROMPT_FILE= INPUT_SCHEMA= INPUT_ALLOW= INPUT_DENY= \
-      INPUT_MODE= INPUT_PROVIDER= INPUT_MODEL= INPUT_REASONING= INPUT_MAX_TURNS= INPUT_TIMEOUT=900 INPUT_BUDGET= \
+      GITHUB_ACTION_PATH="$tmp/run/act" INPUT_PROMPT=go INPUT_PROMPT_FILE= INPUT_SCHEMA= \
+      INPUT_PROVIDER= INPUT_MODEL= INPUT_REASONING= INPUT_MAX_TURNS= INPUT_TIMEOUT=900 INPUT_BUDGET= \
       INPUT_WORKING_DIRECTORY= INPUT_VERSION=system INPUT_ARGS= INPUT_INSTALL_ONLY= INPUT_PRIVILEGES=keep \
       INPUT_INSTRUCTIONS_FROM= "$@" bash -c '
         script=$1 out=$2 prepared=$3
@@ -211,11 +211,9 @@ mkdir -p "$tmp/pf" && printf 'from the file $PR\n' >"$tmp/pf/p.md"
 run_action PR=7 INPUT_PROMPT_FILE="$tmp/pf/p.md" INPUT_PROMPT='then $PR'
 eq "prompt-file first, read as it is" $'from the file $PR\n\nthen 7' "$(cat "$tmp/run/prompt")"
 
-# Rules, one per line, blanks and padding dropped; the other inputs.
-run_action INPUT_ALLOW=$'bash(gh pr view *)\n\n  jobs  \r\nbash(git log *)' INPUT_DENY=$'bash(git push *)\n' INPUT_MODE=plan \
+# The limits and other inputs.
+run_action \
   INPUT_PROVIDER=openrouter INPUT_MODEL=acme/m INPUT_REASONING=low INPUT_ARGS='--foo bar' INPUT_MAX_TURNS=9 INPUT_TIMEOUT=60 INPUT_BUDGET=0.50
-has "rules" "$(args)" "--allow"$'\001'"bash(gh pr view *)"$'\001'"--allow"$'\001'"jobs"$'\001'"--allow"$'\001'"bash(git log *)"$'\001'"--deny"$'\001'"bash(git push *)"$'\001'
-has "mode" "$(args)" "--mode"$'\001'"plan"$'\001'
 has "limits" "$(args)" "--timeout"$'\001'"60"$'\001'"--max-turns"$'\001'"9"$'\001'"--budget"$'\001'"0.50"$'\001'
 has "extra arguments, before the prompt" "$(args)" "--foo"$'\001'"bar"$'\001'"-"$'\001'
 eq "provider, model, reasoning" "openrouter|acme/m|low|0" "$(sed -n 2p "$tmp/run/env")"
@@ -236,7 +234,7 @@ if [ -e "$tmp/run/args" ]; then pass "install-only: false runs rig"; else fail "
 
 # Inputs are checked first, and the reason is in the summary.
 for bad in INPUT_PROMPT= INPUT_MAX_TURNS=many INPUT_MAX_TURNS=0 INPUT_MAX_TURNS=10001 INPUT_TIMEOUT=-1 INPUT_TIMEOUT=86401 INPUT_BUDGET=0 INPUT_BUDGET=-1 INPUT_BUDGET=lots \
-  INPUT_MODE='a b' INPUT_WORKING_DIRECTORY=/nowhere INPUT_PROMPT_FILE=/nowhere; do
+  INPUT_WORKING_DIRECTORY=/nowhere INPUT_PROMPT_FILE=/nowhere; do
   run_action "$bad"
   eq "rejected: $bad" "3 not-ready" "$rc $(output status)"
   if [ -e "$tmp/run/args" ]; then fail "rejected: $bad: rig ran"; fi
@@ -356,8 +354,8 @@ if [ -e "$tmp/run/setpriv" ]; then fail "auto: setpriv ran without sudo"; else p
 has "auto: the summary says so" "$(summary)" "privileges kept"
 run_action "${linux[@]}" STUB_NO_SUDO=1 INPUT_PRIVILEGES=drop
 eq "drop asked, impossible: not ready" "3 not-ready" "$rc $(output status)"
-# A socket of a service that runs things as root (docker's), left world-writable, stops the run
-# whatever its mode: the check skips only everyone's-by-mode sockets that run nothing as root.
+# A socket of a service that runs things as root (docker's), left world-writable, stops the run:
+# the check skips only everyone's-by-mode sockets that run nothing as root.
 perl -MSocket -e 'socket(my $s, PF_UNIX, SOCK_STREAM, 0) or die "socket: $!";
   unlink $ARGV[0]; bind($s, sockaddr_un($ARGV[0])) or die "bind: $!"; chmod 0666, $ARGV[0];' \
   "$tmp/sockets/docker.sock" || fail "socket: could not make the test socket"

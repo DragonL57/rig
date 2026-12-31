@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use contracts::gate::{Effect, Gate, Open, Verdict};
+use contracts::gate::Open;
 use contracts::inbox::Inbox;
 
 use super::*;
@@ -33,7 +33,6 @@ fn with_inbox(output: &Output, work: impl FnOnce(&MainInbox, &Registry, &Jobs)) 
             cwd: "/w".into(),
             splits: Splits::Yes,
             offered: &offering(NAME),
-            gate: &Open,
         };
         work(&inbox, &registry, jobs);
     });
@@ -95,28 +94,13 @@ fn the_waiting_line_is_said_once_until_the_task_ends() {
     });
 }
 
-/// A gate that settles a patch and a command as told, and asks the person where it is told nothing.
-struct Settles(Option<Verdict>, Option<Verdict>);
-
-impl Gate for Settles {
-    fn check(&self, _: Effect) -> Verdict {
-        Verdict::Allow
-    }
-
-    fn settled(&self, effect: Effect) -> Option<Verdict> {
-        match effect.tool {
-            "apply_patch" => self.0.clone(),
-            _ => self.1.clone(),
-        }
-    }
-}
-
 #[test]
-fn the_model_is_asked_how_many_pieces_there_are_only_where_parts_can_work_with_nobody_asked() {
+fn the_agents_aside_is_offered_only_where_splitting_is_available() {
     let output = quiet();
-    let asked_with = |tool: &str, gate: &dyn Gate, splits: Splits| {
+    let asked_with = |tool: &str, splits: Splits, splitting: bool| {
         let mut said = None;
         with_inbox(&output, |inbox, registry, jobs| {
+            registry.split.store(splitting, Ordering::SeqCst);
             let inbox = MainInbox {
                 registry,
                 jobs,
@@ -127,30 +111,15 @@ fn the_model_is_asked_how_many_pieces_there_are_only_where_parts_can_work_with_n
                 cwd: inbox.cwd.clone(),
                 splits,
                 offered: &offering(tool),
-                gate,
             };
             said = inbox.aside();
         });
         said.is_some()
     };
-    let asked = |gate: &dyn Gate, splits: Splits| asked_with(NAME, gate, splits);
-    let workspace = || Some(Verdict::Workspace);
-    assert!(asked(&Settles(workspace(), workspace()), Splits::Yes));
-    // Where commands may only read, a part still reads its files and changes them with patches.
-    assert!(asked(
-        &Settles(workspace(), Some(Verdict::ReadOnly)),
-        Splits::Yes
-    ));
-    // Every command of every part would be a question (no sandbox, a mode that asks).
-    assert!(!asked(&Settles(workspace(), None), Splits::Yes));
-    assert!(!asked(&Settles(None, workspace()), Splits::Yes));
-    // Nothing may be written (`plan`), or the person wants no split.
-    assert!(!asked(
-        &Settles(Some(Verdict::ReadOnly), Some(Verdict::ReadOnly)),
-        Splits::Yes
-    ));
-    assert!(!asked(&Settles(workspace(), workspace()), Splits::No));
+    assert!(asked_with(NAME, Splits::Yes, false));
+    // The person wants no split, a split is already running, or `agents` is not offered.
+    assert!(!asked_with(NAME, Splits::No, false));
+    assert!(!asked_with(NAME, Splits::Yes, true));
     // Asked the lean way it has no `agents` to split with (K10).
-    let settled = Settles(workspace(), workspace());
-    assert!(!asked_with("bash", &settled, Splits::Yes));
+    assert!(!asked_with("bash", Splits::Yes, false));
 }

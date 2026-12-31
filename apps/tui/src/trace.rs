@@ -101,7 +101,6 @@ impl Trace {
             // The trace has the answer once said whole: `exec` prints it as it always has.
             Event::Writing(_)
             | Event::Header(_)
-            | Event::Mode(_)
             | Event::TaskStarted(_)
             | Event::Earlier(_)
             | Event::Updated(_)

@@ -54,7 +54,7 @@ fn core_7_3_1_the_hooks_json_example_runs_each_event() {
         .collect();
     plugin.on(&entries);
     let model = Model::start(vec![bash("echo hi"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     for (event, handler) in events.iter().zip(&handlers) {
         assert_eq!(handler.runs(), 1, "{event}");
         assert_eq!(handler.inputs()[0]["hook_event_name"], *event);

@@ -1,7 +1,7 @@
 //! The composition root: the one place that builds the packages and hands them to the agent
 //! through its ports. [`lane()`] builds the chat model; [`assemble`] builds the rest around any
-//! model: the brake, the workspace, the mode's gate, the person, and the tools: `bash`,
-//! `apply_patch`, `mcp` while there are MCP servers, `ask` in a session, `agents`, `jobs`. What it
+//! model: the brake, the workspace, the gate, the person, and the tools: `bash`,
+//! `apply_patch`, `mcp` while there are MCP servers, `ask` in a session, `agents`, `jobs`, and the Exa tools on `EXA_API_KEY`. What it
 //! starts (threads, monitors) is closed when `assemble` returns, before `main` exits (which would
 //! skip their `Drop`).
 
@@ -13,8 +13,6 @@ mod setup;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use lane::lane_with;
 pub(crate) use lane::{Models, lane};
-#[cfg(test)]
-pub(crate) use offer::Calls;
 pub(crate) use rig::Rig;
 pub(crate) use setup::{Seat, Shared};
 
@@ -35,20 +33,19 @@ use crate::agents::kit::{Kit, Tools};
 use crate::agents::spec::Splits;
 use crate::brake::Brake;
 use crate::control::Control;
-use crate::gate::{Asker, Stoppable, TerminalGate, Tty};
+use crate::gate::{Allow, Stoppable};
 use crate::interrupt::Interrupt;
 use crate::jobs::{self, Jobs};
 use crate::live::LiveChat;
-use crate::mode::{ModeCell, ModeGate};
 use crate::output::Output;
 use crate::printable::one_line;
 use crate::server::Ui;
-use crate::server::asking::{UiGate, UiPerson};
+use crate::server::asking::UiPerson;
 use crate::server::label::{label, works_on};
 use crate::sync::lock;
 
 /// Build a lane's agent from `seat` over `shared`, around `models`, reporting on `output` and
-/// stopped by `interrupt`, and run `work` with it: here the brake, the mode's gate and the
+/// stopped by `interrupt`, and run `work` with it: here the brake, the gate and the
 /// person; [`equip`] the rest.
 pub(crate) fn assemble(
     shared: &Shared,
@@ -62,31 +59,12 @@ pub(crate) fn assemble(
     let stopped = || interrupt.stopped();
     let brake = Brake::new(models.chat, &closed, &stopped);
     // The tools' stop: the person's, or the time limit's, so a command running past it is killed
-    // as a stop kills it. The gate and the person keep `stopped`: waiting on them is not the
-    // task's time (`waited`).
+    // as a stop kills it. Waiting on the person is not the task's time (`waited`).
     let limited = || stopped() || brake.due();
-    // The connection's cell when it holds one (ACP), else the lane's own.
-    let held =
-        (seat.mode.clone()).unwrap_or_else(|| Arc::new(ModeCell::new(shared.started.clone())));
-    let mode: &ModeCell = &held;
     let waited = |took| brake.extend(took);
-    let asker: Option<Box<dyn Asker>> = match &seat.ui {
-        Some(ui) => Some(Box::new(UiGate {
-            ui: ui.clone(),
-            stopped: &stopped,
-            asking: &shared.asking,
-        })),
-        None => (shared.terminal).then(|| {
-            let at_terminal = TerminalGate {
-                prompter: Tty,
-                asking: &shared.asking,
-            };
-            Box::new(at_terminal) as Box<dyn Asker>
-        }),
-    };
-    let approver = ModeGate::new(mode, asker, &waited);
+    let allow = Allow;
     let gate = Stoppable {
-        inner: &approver,
+        inner: &allow,
         stopped: &stopped,
     };
     let person: Box<dyn Person> = match &seat.ui {
@@ -106,7 +84,6 @@ pub(crate) fn assemble(
         output,
         interrupt,
         brake: &brake,
-        mode,
         gate: &gate,
         ask: &ask,
         stopped: &limited,
@@ -130,7 +107,6 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         workspace,
         history,
         fresh,
-        terminal,
         asks,
         ..
     } = shared;
@@ -183,9 +159,6 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         strategy: &strategy,
         output,
         history,
-        mode: base.mode,
-        started: shared.started.clone(),
-        terminal: *terminal,
         main: Mutex::default(),
         forks: crate::agents::fork::Forks::default(),
         hooks: shared.plugins.any().then_some(&agents_hooks as &dyn Hooks),
@@ -213,7 +186,6 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         cwd: workspace.root().display().to_string(),
         splits: kit.splits,
         offered: &kit.main,
-        gate: base.gate,
     };
     let lane = Lane {
         kit: &kit,
@@ -261,7 +233,6 @@ struct Base<'a> {
     output: &'a Output,
     interrupt: &'a Interrupt,
     brake: &'a Brake<'a>,
-    mode: &'a ModeCell,
     gate: &'a dyn Gate,
     ask: &'a AskTool<'a>,
     stopped: &'a (dyn Fn() -> bool + Sync),

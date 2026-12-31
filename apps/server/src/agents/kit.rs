@@ -17,7 +17,6 @@ use tools::shell::BashTool;
 use tools::workspace::Workspace;
 
 use super::spec::Splits;
-use crate::mode::{Mode, ModeCell};
 use crate::output::Output;
 use crate::sync::lock;
 
@@ -30,7 +29,7 @@ pub(super) const LONGEST_MS: u64 = 600_000;
 pub(crate) struct Kit<'a> {
     pub chat: &'a dyn Chat,
     pub workspace: &'a Workspace,
-    /// The main session's gate (the mode, the person, the stop).
+    /// The main session's gate (the scope, the stop).
     pub gate: &'a dyn Gate,
     /// What commands never see, read at each command.
     pub hidden: &'a (dyn Fn() -> Vec<String> + Sync),
@@ -47,10 +46,6 @@ pub(crate) struct Kit<'a> {
     pub strategy: &'a dyn agent::history::Strategy,
     pub output: &'a Output,
     pub history: &'a dyn History,
-    pub mode: &'a ModeCell,
-    /// The mode the context states.
-    pub started: Mode,
-    pub terminal: bool,
     /// The tools the main session offers, set at each task as its model is: an agent is offered the
     /// same, so its requests start as the main session's do and read the provider's prompt cache
     /// from there.

@@ -8,18 +8,18 @@ fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
 }
 
-fn approval() -> Select {
+fn short_list() -> Select {
     Select::new(
         vec![
-            Line::from("Run this command?"),
-            Line::from("  cargo test --workspace"),
+            Line::from("How far should the fix go?"),
+            Line::from("  How far should the fix go?"),
         ],
         vec![
-            Choice::new("Yes"),
-            Choice::new("Yes, and don't ask again for bash"),
-            Choice::new("No, and tell rig what to do differently").types(),
+            Choice::new("Only the bug"),
+            Choice::new("Bug and tests"),
+            Choice::new("Something else: type it").types(),
         ],
-        "esc no",
+        "esc skip",
     )
 }
 
@@ -34,31 +34,31 @@ fn shown(select: &Select, width: usize) -> String {
 }
 
 #[test]
-fn an_approval_reads_as_a_short_list() {
-    insta::assert_snapshot!(shown(&approval(), 60), @"
-    Run this command?
-      cargo test --workspace
+fn a_short_list_reads_as_a_short_list() {
+    insta::assert_snapshot!(shown(&short_list(), 60), @"
+    How far should the fix go?
+      How far should the fix go?
 
-    ❯ 1. Yes
-      2. Yes, and don't ask again for bash
-      3. No, and tell rig what to do differently
+    ❯ 1. Only the bug
+      2. Bug and tests
+      3. Something else: type it
 
-      enter select · esc no
+      enter select · esc skip
     ");
 }
 
 #[test]
 fn arrows_and_numbers_pick() {
-    let mut select = approval();
+    let mut select = short_list();
     assert_eq!(select.key(key(KeyCode::Down)), None);
     assert_eq!(select.key(key(KeyCode::Enter)), Some(Picked::Option(1)));
     assert_eq!(
-        approval().key(key(KeyCode::Char('1'))),
+        short_list().key(key(KeyCode::Char('1'))),
         Some(Picked::Option(0))
     );
-    assert_eq!(approval().key(key(KeyCode::Char('y'))), None);
-    assert_eq!(approval().key(key(KeyCode::Char('9'))), None);
-    assert_eq!(approval().key(key(KeyCode::Esc)), Some(Picked::Cancelled));
+    assert_eq!(short_list().key(key(KeyCode::Char('y'))), None);
+    assert_eq!(short_list().key(key(KeyCode::Char('9'))), None);
+    assert_eq!(short_list().key(key(KeyCode::Esc)), Some(Picked::Cancelled));
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn a_number_picks_nothing_when_there_are_no_options() {
 
 #[test]
 fn an_option_that_types_opens_a_line_and_esc_goes_back() {
-    let mut select = approval();
+    let mut select = short_list();
     assert_eq!(select.key(key(KeyCode::Char('3'))), None);
     for c in "use make".chars() {
         select.key(key(KeyCode::Char(c)));
@@ -81,7 +81,7 @@ fn an_option_that_types_opens_a_line_and_esc_goes_back() {
         select.key(key(KeyCode::Enter)),
         Some(Picked::Typed(2, "use make".into()))
     );
-    let mut select = approval();
+    let mut select = short_list();
     select.key(key(KeyCode::Char('3')));
     assert_eq!(select.key(key(KeyCode::Esc)), None);
     assert_eq!(select.key(key(KeyCode::Esc)), Some(Picked::Cancelled));
@@ -204,16 +204,6 @@ fn a_long_list_shows_a_window_around_the_marked_option() {
     );
     assert!(text.iter().any(|row| row == "↓ 14 more"), "{text:?}");
     assert!(!text.iter().any(|row| row.contains("model 0")));
-}
-
-#[test]
-fn letters_typed_ahead_into_an_approval_pick_nothing() {
-    // Typing a message as the approval opens must not approve ("a" was "don't ask again").
-    let mut select = crate::questions::approval("bash", "echo second", "echo *", None);
-    for c in "also n y".chars() {
-        assert_eq!(select.key(key(KeyCode::Char(c))), None, "{c:?} picked");
-    }
-    assert_eq!(select.key(key(KeyCode::Enter)), Some(Picked::Option(0)));
 }
 
 #[test]

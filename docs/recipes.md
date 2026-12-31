@@ -5,17 +5,10 @@ stdin and write stdout, so the CLIs you already have read the input and post the
 recipe is a line or a few you can run as is; the outputs below are from real runs.
 
 - `rig decide`: one of a few options, about a second, a fraction of a cent. No tools.
-- `rig exec --mode plan`: the agent reads the code and answers. Its commands run in a
-  read-only sandbox: they write no file and open no network (what they print still goes to the
-  model's provider). Its patches are refused.
-- `rig exec`: the `default` mode. Its commands run in a sandbox that writes only inside the
-  workspace, never its `.git`, with no network (on Linux they only
-  read); its patches change the workspace's files. What must reach further is
-  asked at the terminal, and refused where there is none (cron, CI).
-- `rig exec --allow bash`: every command runs as it is, outside the sandbox and with the
-  network, without asking. The agent explores, runs the tests and confirms what it says.
-- `rig exec -y`: everything runs without asking, every command as it is and every patch in the
-  workspace, its `.git` included. Only on input you trust.
+- `rig exec`: the agent reads the code and answers. Its commands run in the OS sandbox, which
+  writes only inside the workspace, never its `.git`, and opens no network (on Linux they only
+  read); its patches change the workspace's files. When a command needs the internet, the model
+  sets `network: true` on `bash`, which runs it outside the sandbox with your normal access.
 
 `exec` ends with an exit code ([the contract](reference.md#exit-codes)), and a run that did not
 answer writes nothing on stdout. The commands of a pipe run at once, so the one after rig acts
@@ -34,7 +27,7 @@ GitHub Action and the two-job pattern, and [In a workflow](#in-a-workflow) below
 A pull request reviewed, the comment posted:
 
 ```bash
-gh pr diff 42 | rig exec --mode plan "Review this diff: bugs and risks only, a short markdown list with file:line." > review.md && gh pr comment 42 -F review.md
+gh pr diff 42 | rig exec "Review this diff: bugs and risks only, a short markdown list with file:line." > review.md && gh pr comment 42 -F review.md
 ```
 
 ```text
@@ -46,14 +39,14 @@ gh pr diff 42 | rig exec --mode plan "Review this diff: bugs and risks only, a s
 The same on GitLab (`glab mr note create` reads the note from stdin):
 
 ```bash
-glab mr diff 42 --raw | rig exec --mode plan "Review this diff: bugs and risks only." > review.md && glab mr note create 42 < review.md
+glab mr diff 42 --raw | rig exec "Review this diff: bugs and risks only." > review.md && glab mr note create 42 < review.md
 ```
 
 A verdict as well as words, for `gh pr review`; the first line writes the schema:
 
 ```bash
 echo '{"type":"object","properties":{"verdict":{"enum":["approve","comment","request-changes"]},"body":{"type":"string"}},"required":["verdict","body"]}' > verdict.json
-gh pr diff 42 | rig exec --mode plan --schema @verdict.json "Review this diff." > review.out &&
+gh pr diff 42 | rig exec --schema @verdict.json "Review this diff." > review.out &&
   gh pr review 42 "--$(jq -r .verdict review.out)" -b "$(jq -r .body review.out)"
 ```
 
@@ -78,7 +71,7 @@ gh issue edit 7 --add-label "$(gh issue view 7 --json title,body | rig decide "W
 
 ```bash
 gh run view 1234 --log-failed | rig decide "Flaky (network, timing) or a real bug?" --choices flaky,real
-gh run view 1234 --log-failed | rig exec --mode plan "Why did CI fail? One paragraph, with the fix."
+gh run view 1234 --log-failed | rig exec "Why did CI fail? One paragraph, with the fix."
 ```
 
 ```text
@@ -109,7 +102,7 @@ first line writes the schema:
 
 ```bash
 echo '{"type":"object","properties":{"kind":{"enum":["test","build","lint","dependency","infra","permissions","timeout"]},"severity":{"enum":["low","medium","high"]},"retry":{"type":"boolean","description":"running it again is likely to pass"},"owner":{"enum":["author","platform","security"]},"summary":{"type":"string"},"next":{"type":"string"}},"required":["kind","severity","retry","owner","summary","next"]}' > incident.json
-gh run view 1234 --log-failed | rig exec --mode plan --schema @incident.json "Classify this CI failure." > incident.out &&
+gh run view 1234 --log-failed | rig exec --schema @incident.json "Classify this CI failure." > incident.out &&
   jq -e .retry incident.out > /dev/null && gh run rerun 1234 --failed
 ```
 
@@ -126,8 +119,8 @@ In a workflow it runs when another one fails, and the rerun is a second job with
 
 ```bash
 git log v1.2.0..HEAD --format=%B | rig decide "What release is this?" --choices "patch,minor=a new feature,major=a breaking change"
-git log v1.2.0..HEAD --oneline | rig exec --mode plan "Release notes in markdown, grouped by kind." > notes.md && gh release create v1.3.0 --notes-file notes.md
-git diff --staged | rig exec --mode plan "Describe what this diff does as a one-line conventional commit message. The message alone." > msg.txt && git commit -F msg.txt
+git log v1.2.0..HEAD --oneline | rig exec "Release notes in markdown, grouped by kind." > notes.md && gh release create v1.3.0 --notes-file notes.md
+git diff --staged | rig exec "Describe what this diff does as a one-line conventional commit message. The message alone." > msg.txt && git commit -F msg.txt
 ```
 
 ## On a schedule
@@ -173,7 +166,6 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         with:
           model: anthropic/claude-haiku-5.5
-          allow: bash
           prompt: |
             Review pull request #$PR with gh and git. Bugs and risks only, as a short markdown list.
   post:
@@ -200,9 +192,9 @@ hands it to the model as data, not as yours, but keep the job safe on its own:
 
 - run the model in a job with a read-only token, and post from a second job that has no model key
   and runs nothing from the pull request;
-- review and triage with `--mode plan` or `decide`, never `-y`. `--allow bash` runs every
-  command outside the sandbox, as `-y` does: where the input is from strangers, allow by name
-  only what needs the network (`--allow 'bash(gh pr view *)'`), and the rest runs in the sandbox;
+- review and triage with `decide` or `rig exec`, keeping the two-job split: where the input is
+  from strangers, `network: true` lets a command reach the internet while the sandbox's file
+  rules stay in place;
 - never run `pull_request_target` with the pull request's code checked out, and let only people
   with write access start the agent.
 

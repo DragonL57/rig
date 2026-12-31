@@ -40,21 +40,6 @@ fn every_command_the_menu_offers_is_one_and_the_help_names_it() {
 }
 
 #[test]
-fn mode_commands_switch_and_list() {
-    assert_eq!(entry("/mode"), Some(Entry::Modes));
-    assert_eq!(entry("/permissions"), Some(Entry::Modes));
-    assert_eq!(entry("/mode plan"), Some(Entry::Switch("plan".into())));
-    assert_eq!(
-        entry("/permissions  review "),
-        Some(Entry::Switch("review".into()))
-    );
-    assert_eq!(entry("\u{1b}[Z"), Some(Entry::CycleMode));
-    assert_eq!(entry("\u{1b}[Z\n"), Some(Entry::CycleMode));
-    assert_eq!(entry("/plan"), Some(Entry::Unknown("plan".into())));
-    assert_eq!(entry("/exit now"), Some(Entry::Unknown("exit now".into())));
-}
-
-#[test]
 fn the_helps_columns_stay_apart() {
     // The bug: `Shift+Left, Right select` ran the keys into what they do.
     let rows = HELP.lines().skip(1).filter(|row| row.starts_with("  "));

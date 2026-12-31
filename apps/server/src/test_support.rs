@@ -24,7 +24,6 @@ use crate::cli::Cli;
 use crate::compose::{Models, Seat, Shared, lane_with};
 use crate::desk::{Work, run};
 use crate::meta::title::Namer;
-use crate::mode::Mode;
 use crate::output::Output;
 use crate::server::{Peer, Ui};
 use crate::sync::lock;
@@ -147,10 +146,10 @@ pub fn call(name: &str, arguments: Value) -> Completion {
     }
 }
 
-/// A session in `scratch` that starts in `mode`, with no terminal and no interface; its
+/// A session in `scratch`, with no terminal and no interface; its
 /// sessions are kept in `scratch` too. What its lanes share, and its first lane's seat.
 #[expect(clippy::unwrap_used, reason = "test support: a failure fails the test")]
-pub(crate) fn setup(scratch: &Scratch, mode: Mode, asks: bool) -> (Shared, Seat) {
+pub(crate) fn setup(scratch: &Scratch, asks: bool) -> (Shared, Seat) {
     let history = session::Sessions {
         dir: scratch.path().join("sessions"),
     };
@@ -164,11 +163,8 @@ pub(crate) fn setup(scratch: &Scratch, mode: Mode, asks: bool) -> (Shared, Seat)
         workspace: Workspace::new(scratch.path()).unwrap(),
         history,
         fresh: crate::context::late::Late::said(String::new()),
-        started: mode,
-        modes: crate::modes::Modes::built_in(),
         choice: crate::choice::Choice::new(crate::providers::Provider::openrouter(), "test/model"),
         compacting: crate::autocompact::Compacting::default(),
-        terminal: false,
         asks,
         asking: Mutex::default(),
         drawing: None,
@@ -182,7 +178,6 @@ pub(crate) fn setup(scratch: &Scratch, mode: Mode, asks: bool) -> (Shared, Seat)
         ui: None,
         schema: None,
         mcp: None,
-        mode: None,
     };
     (shared, seat)
 }
@@ -243,8 +238,7 @@ pub(crate) fn served_titled(
     person: impl FnOnce(Link, &Server),
 ) -> Scratch {
     let scratch = Scratch::new();
-    let bypass = crate::modes::Modes::built_in().named("bypass").unwrap();
-    let (shared, seat) = setup(&scratch, bypass, true);
+    let (shared, seat) = setup(&scratch, true);
     #[expect(
         clippy::disallowed_methods,
         reason = "the seam's channels, as the binary makes them"

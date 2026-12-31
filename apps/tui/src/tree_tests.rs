@@ -73,7 +73,7 @@ fn each_session_is_a_row_the_shown_one_marked() {
     ────────────────────────────────────────────────────────────
     ❯ Viewing agent tests · a task you type goes to go
     ────────────────────────────────────────────────────────────
-    default mode · shift+tab to cycle
+
 
     * go  Messaging agent tests · run them
     ├ ✓ scout  done

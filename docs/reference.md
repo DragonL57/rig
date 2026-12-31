@@ -26,7 +26,7 @@ With `--json`, a closed stdout (`rig exec --json ... | head -1`) ends the run qu
 
 | Event | Fields |
 | --- | --- |
-| `run.started` | `schema` (8), `goal`, `session`, `model`, `workspace` |
+| `run.started` | `schema` (9), `goal`, `session`, `model`, `workspace` |
 | `tool.call` | `id`, `name`, `arguments` |
 | `tool.result` | `id`, `name`, `failed`, `fatal`, `output` |
 | `turn` | One model turn: `model`, `input_tokens`, `cached_tokens`, `output_tokens`, `cost_usd`, `model_ms`, `first_word_ms` (how long after it was asked for the reply began to come), `read_tokens_per_second` (the prompt, beside what a cache held; a local server says it) and `written_tokens_per_second`; `null` where it is not known |
@@ -102,8 +102,7 @@ Sign in from the editor or beforehand. A client that is not signed in gets `-320
 `logout` (v1) and `auth/logout` (v2) forget every saved sign-in, the keys `/login`
 saved for added hosts among them; a host's key written in `settings.json` stays, named on stderr. A key in the environment, `/login`
 in a normal `rig` session, or a local model (`rig acp --provider ollama -m qwen3:8b`) needs none of
-this. Without a mode override, the normal sandbox applies, and the client receives requests for
-operations that need approval.
+this. Commands run in the normal sandbox, and the client receives no approval requests.
 
 A v2 client also gets the draft methods for how rig reaches its models (advertised as
 `auth.status` and `providers`):
@@ -130,16 +129,15 @@ does not have, a value its option does not offer, a boolean for one of rig's sel
 left out, and the response's `configOptions` show what the session has; an option given twice,
 or a value type rig does not know, refuses the request with `-32602` and opens nothing.
 
-Each session reports its settings as config options: `mode` (default, plan, bypass, and your own
-modes), `model` (the signed-in providers' models, as `provider/model`), `thought_level` (the
+Each session reports its settings as config options: `model` (the signed-in providers' models,
+as `provider/model`), `thought_level` (the
 reasoning levels the model offers) and `compaction` (how a
 [long conversation](usage.md#a-long-conversation) is made less: `trim` or `summary`; its category is
 rig's own, `_compaction`). `session/set_config_option` changes one from the next task on; a model
 chosen is saved as `/model` saves it. The way of compacting holds from the next request, is saved as
-`/autocompact` saves it, and is one for all sessions: each one open is told. v1 also reports the
-modes as `modes` and takes `session/set_mode`; a change through either is told through the other.
+`/autocompact` saves it, and is one for all sessions: each one open is told.
 
-The prompt box offers `/init` (a task for the model), `/diff`, `/status`, `/usage`, `/mode [name]`
+The prompt box offers `/init` (a task for the model), `/diff`, `/status`, `/usage`
 and `/autocompact [size] [way]`, which rig answers itself without asking the model. The terminal's other
 commands are the editor's own there (a new session, a model picker, sign-in).
 
@@ -216,11 +214,12 @@ v1 advertises `mcpCapabilities.http`, v2 `session.mcp.http`. The address must be
 credentials in it (`user:password@`), no fragment, and only visible ASCII; the headers may not
 replace the ones MCP's transport sets itself (`Accept`, `Content-Type`, `MCP-Protocol-Version`,
 `MCP-Session-Id`, `Last-Event-ID`, and HTTP's own). rig connects at the first use, never before.
-Each listing and each call is asked of the gate as network access, the whole address and the
-operation as what a rule matches (for example `bash(http://127.0.0.1:4100/mcp tools/call *)`;
-an address with a query needs a rule that names it), and the call's arguments in what the person
-reads, the address's query folded to `?…`: the default mode asks, `plan` refuses, `bypass` allows;
-a refusal's reason is what the model reads. The server then has 6 s to start. Neither the model
+Each listing and each call is asked of the gate as network access with `Needs::Open` and the whole
+address and the operation as `Subject::Address` (for example
+`http://127.0.0.1:4100/mcp tools/call *`; an address with a query names it), and the call's
+arguments in what the person reads, the address's query folded to `?…`
+(`packages/tools/src/mcp/launch.rs`, `permit_http`). There is one allow-all gate, so every effect
+is allowed and no mode or rule decides it. The server then has 6 s to start. Neither the model
 nor the person reads the headers' values (a switch such as `true`, or a number of up to three
 digits, is no secret and stays), a credential apart from its scheme (the token of
 `Bearer <token>`) too, the values of the address's query or the session's id. A redirect is not

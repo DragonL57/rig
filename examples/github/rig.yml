@@ -16,7 +16,7 @@
 # person to approve them, so your tests run on rig's change once someone does (or pushes to it).
 # With a GitHub App (the variable RIG_APP_ID and the secret RIG_APP_KEY, docs/ci.md says
 # how), the post job pushes and opens pull requests with its token instead, and they run at once.
-# Adapt: `model`, the prompt, `allow` and `deny`.
+# Adapt: `model` and the prompt.
 #
 # Security: only people with write access can ask. The model job's token reads and nothing else;
 # the post job holds the write token and no model key, and runs git on the pull request's branch
@@ -180,11 +180,6 @@ jobs:
         with:
           model: anthropic/claude-haiku-5.5
           args: ${{ steps.request.outputs.args }}
-          allow: |
-            bash
-          deny: |
-            bash(git push *)
-            bash(git commit *)
           prompt: |
             $ASKER asked you for something on $KIND #$NUMBER of $GH_REPO. The working tree is that
             $KIND's code (a pull request's head; for an issue, the branch of the draft an earlier

@@ -24,7 +24,7 @@ fn log(home: &Home) -> Option<String> {
 #[test]
 fn a_task_leaves_each_call_with_its_arguments_its_failure_and_how_it_ended_in_the_log() {
     let (home, model) = (Home::new(), a_failing_call());
-    let out = home.exec(&model, &["exec", "-y", "run nothing"], "");
+    let out = home.exec(&model, &["exec", "run nothing"], "");
     assert_eq!(out.status.code(), Some(0));
     let log = log(&home).expect("the log is written");
     // The call as the model made it: what a bug report needs, and what the screen leaves out.
@@ -56,7 +56,7 @@ fn a_task_leaves_each_call_with_its_arguments_its_failure_and_how_it_ended_in_th
 #[test]
 fn rust_log_chooses_what_is_kept() {
     let (home, model) = (Home::new(), a_failing_call());
-    let mut command = home.with_model(&model, &["exec", "-y", "run nothing"]);
+    let mut command = home.with_model(&model, &["exec", "run nothing"]);
     command.env("RUST_LOG", "off");
     let _ = home.exec_command(command, "");
     assert!(
@@ -65,7 +65,7 @@ fn rust_log_chooses_what_is_kept() {
     );
 
     let (home, model) = (Home::new(), a_failing_call());
-    let mut command = home.with_model(&model, &["exec", "-y", "run nothing"]);
+    let mut command = home.with_model(&model, &["exec", "run nothing"]);
     command.env("RUST_LOG", "rig=debug");
     let _ = home.exec_command(command, "");
     let log = log(&home).expect("the log is written");

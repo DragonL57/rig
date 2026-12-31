@@ -8,7 +8,6 @@ use std::fmt::Write as _;
 use crate::commands::{login, model};
 use crate::compose::Rig;
 use crate::exit;
-use crate::mode;
 use crate::server::Ui;
 use protocol::Event;
 
@@ -16,7 +15,6 @@ use super::entry::{Entry, HELP, entry};
 
 /// The session in `ui`, after `first` when it is given.
 pub(crate) fn run(rig: &mut Rig, ui: &Ui, first: Option<&str>) -> i32 {
-    ui.send(Event::Mode(rig.mode.get().name().to_string()));
     ui.send(header(rig));
     if !rig.session.turns.is_empty() {
         let turns = rig.session.turns.iter().map(crate::server::wire::turn);
@@ -105,25 +103,9 @@ fn command(rig: &mut Rig, ui: &Ui, entry: Entry) -> Option<String> {
         }
         Entry::Usage => note(&super::extras::usage(rig)),
         Entry::Status => note(&status(rig)),
-        Entry::Modes => note(&mode::list(&rig.mode.get(), rig.shared.modes.all())),
-        Entry::Switch(name) => match rig.shared.modes.named(&name) {
-            Some(mode) => {
-                note(&mode::switched(&mode));
-                rig.switch(mode);
-            }
-            None => note(&format!(
-                "unknown mode {name}: {}\n",
-                rig.shared.modes.names()
-            )),
-        },
         Entry::Reasoning(up) => {
             let said = model::step_reasoning(rig, up);
             note(&said);
-        }
-        Entry::CycleMode => {
-            let mode = rig.shared.modes.after(&rig.mode.get());
-            note(&mode::switched(&mode));
-            rig.switch(mode);
         }
         Entry::Unknown(command) => {
             // A plugin's skill, typed as a command (G3).
@@ -145,17 +127,12 @@ fn command(rig: &mut Rig, ui: &Ui, entry: Entry) -> Option<String> {
 /// `/status`: what the next task runs with.
 pub(crate) fn status(rig: &Rig) -> String {
     format!(
-        "model      {} ({})\nworkspace  {}\nmode       {}\ncompact    {}\nsession    {} ({} tasks)\n",
+        "model      {} ({})\nworkspace  {}\ncompact    {}\nsession    {} ({} tasks)\n",
         rig.choice.label(),
         login::signed(&rig.choice, rig.shared.workspace.env()),
         super::sessions::home_relative(rig.shared.workspace.root()),
-        rig.mode.get().name(),
         super::autocompact::holds(rig),
         rig.session.id,
         rig.session.turns.len(),
     )
 }
-
-#[cfg(test)]
-#[path = "repl_tests.rs"]
-mod tests;

@@ -20,9 +20,9 @@ fn an_agent_is_shown_from_the_list_stopped_with_x_and_let_go_by_rewind() {
         Reply::call("bash", json!({"command": command})),
         Reply::call("bash", json!({"command": command})),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("start scout").press(key::ENTER);
-    term.wait_for("scout", LONG);
+    term.wait_for("Spawned scout", LONG);
     // ↓ into the list (on main), ↓ to scout, Enter shows its view; ← goes back to main.
     term.press(key::DOWN).press(key::DOWN).press(key::ENTER);
     term.wait_for("◆ agent scout", LONG);
@@ -69,7 +69,7 @@ fn the_parts_of_a_job_leave_the_list_as_the_next_ones_begin() {
         write("dogwood"),
         Reply::done("The next are written."),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("the first two").press(key::ENTER);
     term.wait_for("The first are written.", LONG);
     let listed = |term: &Term, name: &str| {

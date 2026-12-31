@@ -1,7 +1,7 @@
 use super::*;
 use std::path::Path;
 
-use contracts::gate::Gate;
+use contracts::gate::{Effect, Gate, Needs, Verdict};
 
 use crate::mcp::config::Server;
 use crate::mcp::fakes::{Shop, Watching};
@@ -65,6 +65,7 @@ fn a_call_is_shown_to_the_hooks_as_it_is_sent_and_what_they_add_is_the_models() 
         let sh = What::Sh {
             command: "cat; exit 3".into(),
             input: Some("in".into()),
+            network: false,
         };
         let ran = program.answer(sh, None);
         let expected = json!({"code": 3, "stdout": "in", "stderr": ""});
@@ -286,4 +287,51 @@ fn only_what_the_server_says_reads_is_noted_and_anything_else_ends_what_was_ahea
         assert!(program.noted(&call("cancel", json!({})), true).is_none());
         assert!(program.noted(&What::Types(String::new()), true).is_none());
     });
+}
+
+#[test]
+fn sh_with_network_asks_the_gate_for_an_open_command_and_shows_the_hook_payload() {
+    struct Seeing {
+        needs: Mutex<Vec<Needs>>,
+        summaries: Mutex<Vec<String>>,
+    }
+    impl Gate for Seeing {
+        fn check(&self, effect: Effect) -> Verdict {
+            crate::lock(&self.needs).push(effect.needs);
+            crate::lock(&self.summaries).push(effect.summary.to_owned());
+            Verdict::Allow
+        }
+        fn settled(&self, _: Effect) -> Option<Verdict> {
+            None
+        }
+    }
+    let seeing = Seeing {
+        needs: Mutex::new(vec![]),
+        summaries: Mutex::new(vec![]),
+    };
+    let hooks = Watching::default();
+    let shop = Shop::new(None);
+    shop.gated_shell(&contracts::gate::Open, &seeing, &hooks, |mcp| {
+        let answer = Program::new(mcp).answer(
+            What::Sh {
+                command: "echo hi".into(),
+                input: None,
+                network: true,
+            },
+            None,
+        );
+        assert_eq!(
+            answer,
+            Ok(json!({"code": 0, "stdout": "hi\n", "stderr": ""}))
+        );
+    });
+    assert_eq!(*crate::lock(&seeing.needs), [Needs::Open]);
+    assert_eq!(*crate::lock(&seeing.summaries), ["echo hi  (with network)"]);
+    let shown = crate::lock(&hooks.shown);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].name, "bash");
+    assert_eq!(
+        shown[0].arguments,
+        json!({"command": "echo hi", "network": true})
+    );
 }

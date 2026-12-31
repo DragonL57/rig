@@ -6,7 +6,6 @@ use std::time::Duration;
 
 mod agents;
 mod answers;
-mod approval;
 mod attach;
 mod autocompact;
 mod commands;

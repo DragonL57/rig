@@ -26,19 +26,16 @@ use crate::interrupt::Interrupt;
 use crate::jobs::{Jobs, JobsTool, Shells};
 use crate::live::LiveChat;
 use crate::meta::title::Titling;
-use crate::mode::{self, Mode, ModeCell};
 use crate::output::Output;
 use crate::providers::Provider;
 use crate::server::Ui;
 use crate::shape::Checked;
 use crate::sync::lock;
-use protocol::Event;
 
 /// The built agent and what a task needs around it; one per lane, for every task it runs.
 pub(crate) struct Rig<'a> {
     pub agent: Agent<'a>,
-    /// What the session's lanes share: the options, the workspace, the session store, the modes
-    /// (the command line's rules joined to each).
+    /// What the session's lanes share: the options, the workspace, the session store.
     pub shared: &'a Shared,
     pub output: &'a Output,
     pub brake: &'a Brake<'a>,
@@ -67,12 +64,8 @@ pub(crate) struct Rig<'a> {
     pub context: &'a Late,
     /// The conversation so far: the next task goes on from it.
     pub conversation: Option<Conversation>,
-    /// The mode now: the gate and the person read it at each question.
-    pub mode: &'a ModeCell,
     /// The gate that answers effects outside the conversation (B3).
     pub gate: &'a dyn Gate,
-    /// The mode the model last heard of.
-    pub told: Mode,
     /// The interface the session is shown in, at a terminal.
     pub ui: Option<Ui>,
     /// The pictures the person attached to the next task.
@@ -111,7 +104,6 @@ pub(super) fn drive(
         ui,
         schema,
         mcp,
-        mode: _,
     } = seat;
     let (shared, hooks) = (base.shared, plugged(base, &session, schema.as_ref()));
     let hooks: Option<&dyn Hooks> = shared.plugins.any().then_some(&hooks as &dyn Hooks);
@@ -155,7 +147,9 @@ pub(super) fn drive(
             forks: &lane.kit.forks,
         };
         let websearch = tools::websearch::WebSearchTool::new(base.shared.web.as_ref(), base.gate);
-        let rest: [&dyn Tool; 3] = [&agents, &jobs_tool, &websearch];
+        let webfetch = tools::websearch::WebFetchTool::new(base.shared.web.as_ref(), base.gate);
+        let similar = tools::websearch::FindSimilarTool::new(base.shared.web.as_ref(), base.gate);
+        let rest: [&dyn Tool; 5] = [&agents, &jobs_tool, &websearch, &webfetch, &similar];
         lane.tools.with_jobs(&shells, |own| {
             offers.with([own, &rest], |offer| {
                 let agent = Agent {
@@ -192,9 +186,7 @@ pub(super) fn drive(
                     plan: lock(&base.plan).take(),
                     context: &context,
                     conversation: None,
-                    mode: base.mode,
                     gate: base.gate,
-                    told: shared.started.clone(),
                     ui,
                     attached: vec![],
                     opening: crate::plugins::Opening::New,
@@ -288,15 +280,6 @@ impl Rig<'_> {
         }
     }
 
-    /// Work in `mode` from the next question on.
-    pub(crate) fn switch(&mut self, mode: Mode) {
-        let name = mode.name().to_string();
-        self.mode.set(mode);
-        if let Some(ui) = &self.ui {
-            ui.send(Event::Mode(name));
-        }
-    }
-
     /// How a conversation that began now would be asked.
     pub(crate) fn rules(&self) -> Rules {
         let shared = self.shared;
@@ -314,19 +297,5 @@ impl Rig<'_> {
                 Rules::Lean => self.context.plain(),
             };
         }
-    }
-
-    /// The conversation the next task goes on from, told first when the mode changed since the
-    /// model last heard of it (in the context, or in an earlier note). Nothing is said when it
-    /// did not change, so the conversation's prefix stays the same for the prompt cache.
-    pub(crate) fn told_of_mode(&mut self) -> Option<Conversation> {
-        let conversation = self.conversation.take();
-        let mode = self.mode.get();
-        if mode == self.told {
-            return conversation;
-        }
-        let note = mode::notice(&mode, self.shared.terminal, self.shared.asks);
-        self.told = mode;
-        Some(self.agent.tell(conversation, &note))
     }
 }

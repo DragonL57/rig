@@ -34,7 +34,7 @@ pub(super) struct Mail {
 
 impl Mail {
     /// The session threads must never wait on the client (W6). End an overloaded connection
-    /// rather than silently continue with missing state or permission updates.
+    /// rather than silently continue with missing state or updates.
     pub(super) fn post(&self, input: Input) {
         if let Err(TrySendError::Full(_)) = self.send.try_send(input) {
             self.overflow.store(true, Ordering::Release);

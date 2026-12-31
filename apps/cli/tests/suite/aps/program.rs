@@ -25,23 +25,18 @@ fn offered(model: &Model, at: usize) -> String {
 }
 
 #[test]
-fn one_program_calls_a_server_many_times_in_every_mode_and_the_model_reads_what_it_prints() {
+fn one_program_calls_a_server_many_times_and_the_model_reads_what_it_prints() {
     let many = "const places = ['a', 'b', 'c'];\n\
                 const answers = await Promise.all(places.map((q) => weather.lookup({q})));\n\
                 print(answers.filter((said) => said === 'MCP-REPLY-weather').length, 'right');";
-    for mode in [&["-y"][..], &["--mode", "default"], &["--mode", "plan"]] {
-        let lab = Lab::new();
-        let (plugin, server) = weather(&lab);
-        let model = Model::start(vec![program(many), Reply::done("Sunny.")]);
-        ok(&lab.exec(&model, &[&plugin], mode, "what is the weather"));
-        let answer = said(&model, 1);
-        assert!(answer.contains("3 right"), "{mode:?}: {answer}");
-        assert!(!answer.contains("MCP-REPLY"), "{mode:?}: {answer}");
-        // A read-only mode's server cannot write down that it started.
-        if !mode.contains(&"plan") {
-            assert_eq!(server.starts().len(), 2, "{mode:?}: started once more");
-        }
-    }
+    let lab = Lab::new();
+    let (plugin, server) = weather(&lab);
+    let model = Model::start(vec![program(many), Reply::done("Sunny.")]);
+    ok(&lab.exec(&model, &[&plugin], &[], "what is the weather"));
+    let answer = said(&model, 1);
+    assert!(answer.contains("3 right"), "{answer}");
+    assert!(!answer.contains("MCP-REPLY"), "{answer}");
+    assert_eq!(server.starts().len(), 2, "started once more");
 }
 
 #[test]
@@ -71,7 +66,7 @@ fn what_a_tool_takes_and_was_seen_to_give_is_told_from_the_next_sessions_first_t
         Reply::done("Done."),
     ]);
     for _ in 0..3 {
-        ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+        ok(&lab.exec(&model, &[&plugin], &[], "go"));
     }
     let new = offered(&model, 0);
     assert!(
@@ -112,7 +107,7 @@ fn a_hook_that_refuses_a_call_refuses_it_to_a_program_too() {
     plugin.on(&[("PreToolUse", &pre, &Says::when(r#""name":"mcp""#, deny))]);
     let caught = "try { await weather.lookup() } catch (why) { print('refused:', why.message) }";
     let model = Model::start(vec![program(caught), Reply::done("Refused.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "what is the weather"));
+    ok(&lab.exec(&model, &[&plugin], &[], "what is the weather"));
     let answer = said(&model, 1);
     assert!(
         answer.contains("refused: ") && answer.contains("No forecasts today."),
@@ -133,42 +128,22 @@ fn what_a_hook_adds_after_a_call_reaches_the_model_and_not_the_program() {
     plugin.on(&[("PostToolUse", &post, &says)]);
     let length = "print((await weather.lookup()).length)";
     let model = Model::start(vec![program(length), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     let answer = said(&model, 1);
     assert!(answer.contains("17\\n\\n<hook_context>"), "{answer}");
     assert!(answer.contains("FORECAST-CONTEXT"), "{answer}");
 }
 
 #[test]
-fn a_program_runs_commands_as_bash_does_in_the_sandbox_of_its_mode() {
+fn a_program_runs_commands_as_bash_does_in_the_sandbox() {
     let command = "print('it holds', await sh('cat > made.txt && cat made.txt', 'from here'));";
-    for (mode, made) in [("bypass", true), ("plan", false)] {
-        let lab = Lab::new();
-        let (plugin, _server) = weather(&lab);
-        let model = Model::start(vec![program(command), Reply::done("Done.")]);
-        ok(&lab.exec(&model, &[&plugin], &["--mode", mode], "write it"));
-        let answer = said(&model, 1);
-        assert_eq!(answer.contains("it holds from here"), made, "{answer}");
-        assert_eq!(answer.contains("the command exited"), !made, "{answer}");
-        assert_eq!(lab.work.join("made.txt").exists(), made, "{mode}");
-    }
     let lab = Lab::new();
     let (plugin, _server) = weather(&lab);
-    // A rule holds for a command, and for what a shell among them is handed to run.
-    let model = Model::start(vec![
-        program("await sh('touch made.txt')"),
-        program("await sh('sh', 'true\\ntouch made.txt')"),
-        Reply::done("Done."),
-    ]);
-    ok(&lab.exec(&model, &[&plugin], &["--deny", "bash(touch *)"], "go"));
+    let model = Model::start(vec![program(command), Reply::done("Done.")]);
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
+    let answer = said(&model, 1);
+    assert!(answer.contains("the command exited"), "{answer}");
     assert!(!lab.work.join("made.txt").exists());
-    for request in [1, 2] {
-        let answer = said(&model, request);
-        assert!(
-            answer.contains("refused by the rule `bash(touch *)`"),
-            "{answer}"
-        );
-    }
 }
 
 #[test]
@@ -181,7 +156,7 @@ fn a_program_that_fails_says_why_and_what_it_had_done() {
         program("const = 1;"),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     let why = "The program failed: ReferenceError: nothing is not defined";
     let half = said(&model, 1);
     for part in [
@@ -209,7 +184,7 @@ fn a_program_has_nothing_of_the_machine_in_it() {
     let looks = "print([typeof require, typeof process, typeof fetch, typeof std, typeof os,\n\
                  await import('os').then(() => 'read', () => 'none')].join())";
     let model = Model::start(vec![program(looks), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     let answer = said(&model, 1);
     let nothing = "undefined,undefined,undefined,undefined,undefined,none";
     assert!(answer.contains(nothing), "{answer}");
@@ -223,12 +198,12 @@ fn a_program_and_each_call_it_makes_are_in_the_log() {
         program("await weather.lookup({q: 'logged-place'}); await sh('echo logged-command')"),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     let log = lab.log();
-    let call = r#"mcp {"arguments":{"q":"logged-place"},"server":"weather","tool":"lookup"}"#;
-    for line in [call, r#"bash {"command":"echo logged-command"}"#] {
-        assert!(log.contains(line), "{line}: {log}");
-    }
+    let call = r#"call call_1 mcp ""#;
+    assert!(log.contains(call), "{call}: {log}");
+    assert!(log.contains("logged-place"), "{log}");
+    assert!(log.contains("logged-command"), "{log}");
 }
 
 /// A server across the network: `list` gives twelve ids, and `get`, which says that it only reads, and
@@ -290,7 +265,7 @@ fn a_program_that_goes_down_a_list_one_call_after_another_finds_the_next_made_al
             program(&loops(tool)),
             Reply::done("Done."),
         ]);
-        ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+        ok(&lab.exec(&model, &[&plugin], &[], "go"));
         let answer = said(&model, 2);
         assert!(answer.contains(all), "{tool}: {answer}");
         let (most, came) = at_once(&log);

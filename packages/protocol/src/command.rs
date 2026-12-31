@@ -60,13 +60,11 @@ pub struct Running {
 }
 
 /// What the server offers, handed to the interface as it starts, with the channels (W3): the
-/// commands `/` offers and the modes `/mode` does, each with what it does, and the lanes it opens
-/// at most.
+/// commands `/` offers, each with what it does, and the lanes it opens at most.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Offer {
     pub max_lanes: usize,
     pub commands: Vec<(String, String)>,
-    pub modes: Vec<(String, String)>,
     /// Whether the interface's live area moves: the person's settings may say it is still.
     pub motion: bool,
 }

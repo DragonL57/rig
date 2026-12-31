@@ -71,6 +71,8 @@ enum What {
     Sh {
         command: String,
         input: Option<String>,
+        #[serde(default)]
+        network: bool,
     },
     Types(String),
 }

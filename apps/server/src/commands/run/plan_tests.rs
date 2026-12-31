@@ -27,7 +27,7 @@ impl Chat for Counting {
 #[test]
 fn a_stop_between_waves_sends_no_model_request() {
     let scratch = Scratch::new();
-    let (shared, seat) = setup(&scratch, crate::modes::built("bypass"), false);
+    let (shared, seat) = setup(&scratch, false);
     let chat = Counting {
         calls: AtomicUsize::new(0),
     };

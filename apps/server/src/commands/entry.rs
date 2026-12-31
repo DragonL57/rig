@@ -1,6 +1,6 @@
 //! What is typed at a session's prompt: the slash commands and the help.
 
-use protocol::{LESS_REASONING, MORE_REASONING, SHIFT_TAB};
+use protocol::{LESS_REASONING, MORE_REASONING};
 
 pub(crate) const HELP: &str = include_str!("entry/help.txt");
 
@@ -17,12 +17,6 @@ pub(crate) enum Entry {
     Status,
     Help,
     Exit,
-    /// `/mode`: the modes, the current one marked.
-    Modes,
-    /// `/mode <name>`, a mode's name or not.
-    Switch(String),
-    /// Shift+Tab.
-    CycleMode,
     /// Shift+Up or Shift+Down: the next level the model takes, up or down.
     Reasoning(bool),
     /// `/rewind` (also `/undo`): back to before one of the conversation's tasks.
@@ -43,7 +37,6 @@ pub(crate) fn commands() -> Vec<(String, String)> {
             "login",
             "sign in to a provider, then choose its model and reasoning",
         ),
-        ("mode", "show the modes, or switch: /mode plan"),
         (
             "autocompact",
             "when a conversation is compacted, and how: /autocompact 200k summary",
@@ -57,7 +50,7 @@ pub(crate) fn commands() -> Vec<(String, String)> {
         ("copy", "copy the last answer"),
         ("usage", "what the session spent"),
         ("new", "open a new session; this one goes on"),
-        ("status", "the model, the workspace, the mode, the session"),
+        ("status", "the model, the workspace, the session"),
         ("exit", "quit"),
     ]
     .into_iter()
@@ -83,9 +76,6 @@ pub(crate) fn entry(text: &str) -> Option<Entry> {
     if text == MORE_REASONING || text == LESS_REASONING {
         return Some(Entry::Reasoning(text == MORE_REASONING));
     }
-    if text == SHIFT_TAB {
-        return Some(Entry::CycleMode);
-    }
     let Some(command) = command(text) else {
         return Some(Entry::Task(text.to_string()));
     };
@@ -93,8 +83,6 @@ pub(crate) fn entry(text: &str) -> Option<Entry> {
         .split_once(char::is_whitespace)
         .map_or((command, ""), |(name, rest)| (name, rest.trim()));
     Some(match (name, rest) {
-        ("mode" | "permissions", "") => Entry::Modes,
-        ("mode" | "permissions", name) => Entry::Switch(name.to_string()),
         (name, "") if protocol::EXIT.contains(&name) => Entry::Exit,
         ("login", "") => Entry::Login,
         ("model" | "models", "") => Entry::Model,

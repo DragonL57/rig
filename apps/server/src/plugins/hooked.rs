@@ -1,7 +1,7 @@
 //! The hooks as one agent of a session meets them (G5): `PreToolUse` before each call, before the
-//! gate is asked (a `deny` refuses the call, an `allow` settles what the gate would ask, never a
-//! rule's refusal or the sandbox: [`settled`]), `PostToolUse` after its result, what it adds
-//! appended to the result as data (C5); `Stop` when the root agent would end its task.
+//! gate is asked (a `deny` refuses the call, an `allow` has no effect on the gate or the sandbox),
+//! `PostToolUse` after its result, what it adds appended to the result as data (C5); `Stop` when
+//! the root agent would end its task.
 //!
 //! The host's mapping (§7.3.6): `tool_name` is rig's own, `tool_input` the call's arguments as the
 //! model sent them; `bash` running a command has the shell profile, `apply_patch` the
@@ -9,7 +9,7 @@
 //! it runs a command; no other call has a profile.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ::plugins::Event;
 use ::plugins::answer::Answer;
@@ -25,35 +25,6 @@ use super::{Plugins, contexts, denials, tagged};
 /// The calls the hooks were shown in this process: what makes each `tool_use_id` unique in its
 /// session (§7.3.6), whatever ids the model gave (some give the same one each turn).
 static CALLS: AtomicU64 = AtomicU64::new(1);
-
-thread_local! {
-    /// Whether the call running on this thread had its permission satisfied by an `allow`.
-    static SETTLED: AtomicBool = const { AtomicBool::new(false) };
-    /// Whether the gate refused the call running on this thread: it never ran, so no
-    /// `PostToolUse` follows it (§7.3.7).
-    static REFUSED: AtomicBool = const { AtomicBool::new(false) };
-}
-
-/// The gate refused the call running on this thread.
-pub(crate) fn refused() {
-    REFUSED.with(|refused| refused.store(true, Ordering::SeqCst));
-}
-
-/// Whether the call running on this thread had a hook's `allow`: the gate answers what it would
-/// ask with yes.
-pub(crate) fn settled() -> bool {
-    SETTLED.with(|settled| settled.load(Ordering::SeqCst))
-}
-
-/// Puts the thread's mark back when the call ends, however it ends.
-struct Settling;
-
-impl Drop for Settling {
-    fn drop(&mut self) {
-        SETTLED.with(|settled| settled.store(false, Ordering::SeqCst));
-        REFUSED.with(|refused| refused.store(false, Ordering::SeqCst));
-    }
-}
 
 /// Which agent the hooks are for: `Stop` is the root agent's alone (§7.3.8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,7 +78,6 @@ impl Hooks for Hooked<'_> {
             ..call.clone()
         };
         let pre = common.pre_tool(&call, profile.as_ref());
-        let mut allowed = false;
         if self.plugins.hooks(before) {
             let answers = self.answers(before, &pre);
             let refused = denials(&answers);
@@ -117,21 +87,9 @@ impl Hooks for Hooked<'_> {
                     refused.join(" ")
                 )));
             }
-            allowed = answers.contains(&Answer::Allow);
         }
-        let (outcome, refused) = {
-            let _settling = Settling;
-            SETTLED.with(|settled| settled.store(allowed, Ordering::SeqCst));
-            REFUSED.with(|refused| refused.store(false, Ordering::SeqCst));
-            let outcome = run();
-            (
-                outcome,
-                REFUSED.with(|refused| refused.load(Ordering::SeqCst)),
-            )
-        };
-        // A call the gate refused never ran: it does not reach `PostToolUse` (§7.3.7).
-        let ran = !refused || outcome.is_ok();
-        if !self.plugins.hooks(after) || !ran || matches!(outcome, Err(ToolError::Fatal(_))) {
+        let outcome = run();
+        if !self.plugins.hooks(after) || matches!(outcome, Err(ToolError::Fatal(_))) {
             return outcome;
         }
         let result = match &outcome {

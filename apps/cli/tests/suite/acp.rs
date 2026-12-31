@@ -1,4 +1,4 @@
-//! ACP clients drive the real binary over pipes, including while the model or gate is busy.
+//! ACP clients drive the real binary over pipes, including while the model or person is busy.
 
 #[path = "acp/auth.rs"]
 mod auth;
@@ -52,7 +52,7 @@ fn settled(response: &Value) {
                 .or_else(|| option["configId"].as_str())
         })
         .collect();
-    assert_eq!(ids, ["mode", "model", "thought_level", "compaction"]);
+    assert_eq!(ids, ["model", "thought_level", "compaction"]);
 }
 
 struct Client {
@@ -145,7 +145,10 @@ impl Client {
         self.call(
             1,
             "initialize",
-            json!({"protocolVersion":version,"info":{"name":"test","version":"1"}}),
+            json!({"protocolVersion":version,"info":{"name":"test","version":"1"},
+                "clientInfo":{"name":"test","version":"1"},
+                "capabilities":{"elicitation":{"form":{}}},
+                "clientCapabilities":{"elicitation":{"form":{}}}}),
         );
         self.response(1)
     }
@@ -350,13 +353,10 @@ fn a_session_whose_last_lines_were_cut_inside_a_letter_is_listed_and_resumed() {
 }
 
 #[test]
-fn cancelling_foreground_withdraws_permission_and_held_prompts_before_next_work() {
+fn cancelling_foreground_withdraws_questions_and_held_prompts_before_next_work() {
     let home = Home::new();
     let model = Model::start(vec![
-        Reply::call(
-            "bash",
-            json!({"command":"touch must-not-run","escalate":true}),
-        ),
+        Reply::call("ask", json!({"question":"Proceed?"})),
         Reply::done("Next answer."),
     ]);
     let mut client = Client::start(&home, &model);
@@ -365,13 +365,11 @@ fn cancelling_foreground_withdraws_permission_and_held_prompts_before_next_work(
     client.call(
         3,
         "session/prompt",
-        prompt(&session, "Ask permission.", "a"),
+        prompt(&session, "Ask a question.", "a"),
     );
     assert!(client.response(3)["result"]["messageId"].is_string());
-    let permission = client.wait(|msg| msg["method"] == "session/request_permission");
-    assert_eq!(permission["params"]["sessionId"], session);
-    assert_eq!(permission["params"]["subject"]["type"], "tool_call");
-    assert!(permission["params"]["subject"]["toolCall"]["toolCallId"].is_string());
+    let question = client.wait(|msg| msg["method"] == "elicitation/create");
+    assert_eq!(question["params"]["sessionId"], session);
     client.call(
         4,
         "session/prompt",
@@ -387,9 +385,9 @@ fn cancelling_foreground_withdraws_permission_and_held_prompts_before_next_work(
     assert_eq!(client.response(5)["error"]["code"], -32800);
     client.call(6, "session/prompt", prompt(&session, "Do this next.", "c"));
     let withdrawal = client.wait(|msg| msg["method"] == "$/cancel_request");
-    assert_eq!(withdrawal["params"]["requestId"], permission["id"]);
-    client.send(&json!({"jsonrpc":"2.0","id":permission["id"],"result":{
-        "outcome":{"outcome":"selected","optionId":"allow-once"}
+    assert_eq!(withdrawal["params"]["requestId"], question["id"]);
+    client.send(&json!({"jsonrpc":"2.0","id":question["id"],"result":{
+        "action":"decline"
     }}));
     assert_eq!(client.update("state_update")["stopReason"], "cancelled");
     assert!(client.response(6)["result"]["messageId"].is_string());
@@ -401,30 +399,26 @@ fn cancelling_foreground_withdraws_permission_and_held_prompts_before_next_work(
     assert_eq!(client.update("state_update")["stopReason"], "end_turn");
     client.close(&session);
     client.finish();
-    assert!(!home.path().join("must-not-run").exists());
 }
 
 #[test]
 fn closing_while_blocked_withdraws_the_question_and_synchronizes_without_replay() {
     let home = Home::new();
-    let model = Model::start(vec![Reply::call(
-        "bash",
-        json!({"command":"touch must-not-run","escalate":true}),
-    )]);
+    let model = Model::start(vec![Reply::call("ask", json!({"question":"Wait?"}))]);
     let mut client = Client::start(&home, &model);
     client.initialize(2);
     let session = client.open(&home);
     client.call(
         3,
         "session/prompt",
-        prompt(&session, "Ask before touching.", "a"),
+        prompt(&session, "Ask a question.", "a"),
     );
     let message = client.response(3)["result"]["messageId"].clone();
-    let permission = client.wait(|msg| msg["method"] == "session/request_permission");
+    let question = client.wait(|msg| msg["method"] == "elicitation/create");
     client.call(4, "session/close", json!({"sessionId":session}));
     // The background title can update session info between these two messages.
     let withdrawal = client.wait(|msg| msg["method"] == "$/cancel_request");
-    assert_eq!(withdrawal["params"]["requestId"], permission["id"]);
+    assert_eq!(withdrawal["params"]["requestId"], question["id"]);
     assert_eq!(client.update("state_update")["stopReason"], "cancelled");
     assert_eq!(client.response(4)["result"], json!({}));
     client.call(
@@ -451,24 +445,23 @@ fn closing_while_blocked_withdraws_the_question_and_synchronizes_without_replay(
     client.call(
         7,
         "session/prompt",
-        prompt(&session, "Ask before touching.", "a"),
+        prompt(&session, "Ask a question.", "a"),
     );
     assert_eq!(client.response(7)["result"]["messageId"], message);
     client.close(&session);
     client.finish();
     assert_eq!(model.requests().len(), 1);
-    assert!(!home.path().join("must-not-run").exists());
 }
 
 #[test]
-fn a_second_workspace_runs_while_the_first_waits_for_approval() {
+fn a_second_workspace_runs_while_the_first_waits_for_an_answer() {
     let home = Home::new();
     let first = home.path().join("first");
     let second = home.path().join("second");
     std::fs::create_dir_all(&first).unwrap();
     std::fs::create_dir_all(&second).unwrap();
     let model = Model::start(vec![
-        Reply::call("bash", json!({"command":"touch only-here","escalate":true})),
+        Reply::call("ask", json!({"question":"Proceed?"})),
         Reply::create("also-here", "local"),
         Reply::done("Second workspace done."),
         Reply::done("First workspace done."),
@@ -493,10 +486,10 @@ fn a_second_workspace_runs_while_the_first_waits_for_approval() {
     client.call(
         4,
         "session/prompt",
-        prompt(&a, "Create the first file.", "same"),
+        prompt(&a, "Ask in the first workspace.", "same"),
     );
     assert!(client.response(4)["result"]["messageId"].is_string());
-    let question = client.wait(|msg| msg["method"] == "session/request_permission");
+    let question = client.wait(|msg| msg["method"] == "elicitation/create");
     assert_eq!(question["params"]["sessionId"], a);
     client.call(
         5,
@@ -510,7 +503,7 @@ fn a_second_workspace_runs_while_the_first_waits_for_approval() {
     );
     assert_eq!(client.update("state_update")["stopReason"], "end_turn");
     client.send(&json!({"jsonrpc":"2.0","id":question["id"],"result":{
-        "outcome":{"outcome":"selected","optionId":"allow-once"}
+        "action":"accept","content":{}
     }}));
     assert_eq!(
         client.update("agent_message")["content"][0]["text"],
@@ -520,9 +513,7 @@ fn a_second_workspace_runs_while_the_first_waits_for_approval() {
     client.close(&a);
     client.close(&b);
     client.finish();
-    assert!(first.join("only-here").exists());
     assert!(second.join("also-here").exists());
-    assert!(!second.join("only-here").exists());
     assert!(!first.join("also-here").exists());
 }
 
@@ -623,11 +614,8 @@ fn invalid_content_and_replay_cursors_are_rejected_without_starting_work() {
 fn cancelling_one_request_withdraws_its_key_group_but_keeps_other_held_prompts() {
     let home = Home::new();
     let model = Model::start(vec![
-        Reply::call(
-            "bash",
-            json!({"command":"touch must-not-run","escalate":true}),
-        ),
-        Reply::done("No permission."),
+        Reply::call("ask", json!({"question":"First?"})),
+        Reply::done("No answer."),
         Reply::done("Still queued."),
     ]);
     let mut client = Client::start(&home, &model);
@@ -636,10 +624,10 @@ fn cancelling_one_request_withdraws_its_key_group_but_keeps_other_held_prompts()
     client.call(
         3,
         "session/prompt",
-        prompt(&session, "Request permission.", "a"),
+        prompt(&session, "Ask a question.", "a"),
     );
     assert!(client.response(3)["result"]["messageId"].is_string());
-    let question = client.wait(|msg| msg["method"] == "session/request_permission");
+    let question = client.wait(|msg| msg["method"] == "elicitation/create");
     client.call(4, "session/prompt", prompt(&session, "Drop this.", "b"));
     client.call(5, "session/prompt", prompt(&session, "Drop this.", "b"));
     client.call(6, "session/prompt", prompt(&session, "Keep this.", "c"));
@@ -647,17 +635,11 @@ fn cancelling_one_request_withdraws_its_key_group_but_keeps_other_held_prompts()
     assert_eq!(client.response(4)["error"]["code"], -32800);
     assert_eq!(client.response(5)["error"]["code"], -32800);
     client.send(&json!({"jsonrpc":"2.0","id":question["id"],"result":{
-        "outcome":{"outcome":"selected","optionId":"not-an-offered-option"}
+        "action":"decline"
     }}));
-    let finished_tool = client.update("tool_call_update");
-    assert_eq!(
-        finished_tool["toolCallId"],
-        question["params"]["subject"]["toolCall"]["toolCallId"]
-    );
-    assert_eq!(finished_tool["status"], "failed");
     assert_eq!(
         client.update("agent_message")["content"][0]["text"],
-        "No permission."
+        "No answer."
     );
     assert!(client.response(6)["result"]["messageId"].is_string());
     assert_eq!(
@@ -666,7 +648,6 @@ fn cancelling_one_request_withdraws_its_key_group_but_keeps_other_held_prompts()
     );
     client.close(&session);
     client.finish();
-    assert!(!home.path().join("must-not-run").exists());
     assert_eq!(model.requests().len(), 3);
 }
 

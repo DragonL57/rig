@@ -100,9 +100,10 @@ pub(crate) enum Command {
     ///
     /// For an agent: hand it a self-contained task that is mostly reading or searching and whose
     /// answer is short (many files, a long log, a first pass over a diff), with every path and
-    /// fact it needs, as `rig exec --mode plan --timeout 600 "<task>" 2>/dev/null`: it runs on the
-    /// model the person chose with /login, changes nothing (its commands run in the read-only
-    /// sandbox), and stdout is its answer alone. Check what it says before you act on it.
+    /// fact it needs, as `rig exec --timeout 600 "<task>" 2>/dev/null`: it runs on the
+    /// model the person chose with /login, its commands stay in the workspace sandbox with no
+    /// network until it sets `network: true` on bash for network access or to write outside,
+    /// and stdout is its answer alone. Check what it says before you act on it.
     #[command(visible_alias = "e", args_conflicts_with_subcommands = true)]
     Exec(Box<ExecArgs>),
     /// Serve an Agent Client Protocol v1 or v2 client over stdin and stdout.
@@ -375,43 +376,12 @@ pub(crate) struct RunOptions {
 
     /// A plugin to load, in the Agent Plugins format: a folder with a plugin.json, its skills
     /// listed to the model, its MCP servers called by programs it writes (local ones started in its
-    /// folder; remote ones, Streamable HTTP, asked for network access at each use), its hooks run
+    /// folder; remote ones, Streamable HTTP), its hooks run
     /// around each prompt, each message sent to a running task and each call. Repeat it. Plugins
     /// also come from `plugins` (a list of folders) in ~/.config/rig/settings.json, never from the
     /// repository.
     #[arg(long = "plugin-dir", value_name = "DIR", help_heading = "Workspace")]
     pub plugin_dirs: Vec<PathBuf>,
-
-    /// Allow commands and file changes without asking: --mode bypass. Also accepted as --yolo
-    /// and --dangerously-skip-permissions.
-    #[arg(short = 'y', long, help_heading = "Approvals",
-        aliases = ["yolo", "dangerously-skip-permissions"])]
-    pub yes: bool,
-    /// A named set of rules on what runs without asking: default (work in the workspace, in the
-    /// sandbox; what reaches further is asked), plan (read-only: commands in the read-only
-    /// sandbox, file changes refused, except a read-only web search which is allowed without
-    /// asking), bypass (everything runs, as -y), or your own from `modes` in
-    /// ~/.config/rig/settings.json. The starting mode is `mode` in that file, else default;
-    /// --mode and -y override it for one run. Also accepted as --permission-mode.
-    #[arg(
-        long,
-        value_name = "MODE",
-        help_heading = "Approvals",
-        alias = "permission-mode",
-        conflicts_with = "yes"
-    )]
-    pub mode: Option<String>,
-    /// Run what RULE names without asking, where the mode would ask or, with no one to ask,
-    /// refuse: `bash(cargo test *)` (every part of the command must match),
-    /// `apply_patch(docs/**)`, `jobs`. Repeat it. An allowed command runs as it is, outside the
-    /// sandbox, with the network; in plan mode commands still stay in their read-only sandbox,
-    /// while a read-only web search runs without asking. The syntax is Claude Code's; what
-    /// a pattern covers, and what it never does, is in docs/modes.md#rules.
-    #[arg(long, value_name = "RULE", help_heading = "Approvals")]
-    pub allow: Vec<String>,
-    /// Refuse what RULE names in every mode, -y included: `bash(git push *)`. Repeat it.
-    #[arg(long, value_name = "RULE", help_heading = "Approvals")]
-    pub deny: Vec<String>,
 
     /// Print events as JSON lines on stdout: run.started, tool.call, tool.result, turn,
     /// run.completed. With `exec` or -p.
@@ -452,9 +422,12 @@ pub(crate) struct RunOptions {
     #[arg(long, value_name = "USD", help_heading = "Limits", value_parser = dollars)]
     pub budget: Option<f64>,
 
-    /// Enforce a state machine on tool calls: planning allows reads, acting allows changes,
-    /// checking precedes any change that leaves the workspace, and three checks with the same
-    /// progress number send the task back to planning. The model suggests and the code decides.
+    /// Enforce a state machine on tool calls with four states, Plan, Act, Check and AwaitPerson:
+    /// a read stays in its state, a change moves Plan or Check to Act, a check moves Plan or Act
+    /// to Check, three checks with the same progress number send the task back to Plan, and two
+    /// stalled planning rounds move to AwaitPerson, where nothing may run until the person
+    /// answers. There is no exit arrow: `network: true` leaves the OS sandbox for network
+    /// access, not the state. The model suggests and the code decides.
     #[arg(long, help_heading = "Five parts")]
     pub control: bool,
     /// Plan the work before carrying it out: draft a two-level plan in a fresh context, check

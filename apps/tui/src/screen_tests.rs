@@ -259,7 +259,7 @@ fn consecutive_reads_form_a_compact_chain_even_when_they_finish_in_separate_fram
 }
 
 #[test]
-fn grouped_calls_keep_outputs_and_failures_and_approvals_break_the_chain() {
+fn grouped_calls_keep_outputs_and_failures() {
     use crate::app::App;
     use crate::test_support::{Term, done, failed, ran, result};
     use protocol::Event;
@@ -277,7 +277,7 @@ fn grouped_calls_keep_outputs_and_failures_and_approvals_break_the_chain() {
             "two",
             done("Exit code: 0\nWall time: 0.0 seconds\nOutput:\nsecond output"),
         ),
-        ("bad", failed("permission denied", false)),
+        ("bad", failed("permission denied")),
         (
             "three",
             done("Exit code: 0\nWall time: 0.0 seconds\nOutput:\nthird output"),
@@ -286,15 +286,8 @@ fn grouped_calls_keep_outputs_and_failures_and_approvals_break_the_chain() {
         app.event(result(command, "bash", &ran(command), outcome), now);
         term.draw(&mut app, now);
     }
-    let approve = crate::test_support::approve("bash", "run four");
-    app.asked(1, "", approve, now);
     let shown = term.draw(&mut app, now);
     assert!(shown.contains("• Ran one\n  └ first output\n  ↳ Ran two\n  └ second output\n\n• Ran bad\n  └ permission denied\n\n• Ran three"), "{shown}");
-    assert!(
-        shown.contains("Run this command?") && shown.contains("run four"),
-        "{shown}"
-    );
-    app.frame(protocol::ToClient::Resolved { id: 1 }, now);
     let four = ran("four");
     app.event(
         result(
@@ -306,7 +299,7 @@ fn grouped_calls_keep_outputs_and_failures_and_approvals_break_the_chain() {
         now,
     );
     let shown = term.draw(&mut app, now);
-    assert!(shown.contains("third output\n\n• Ran four"), "{shown}");
+    assert!(shown.contains("third output\n  ↳ Ran four"), "{shown}");
 }
 
 #[test]
@@ -407,10 +400,10 @@ fn a_note_between_calls_of_one_verb_ends_their_chain() {
     let mut term = Term::new(&app);
     app.event(Event::TaskStarted("inspect".into()), now);
     reads(&mut app, &mut term, &["a.rs"], now);
-    app.event(Event::Note("the person changed the mode".into()), now);
+    app.event(Event::Note("the person sent a note".into()), now);
     let shown = reads(&mut app, &mut term, &["b.rs"], now);
     assert!(
-        shown.contains("• Read a.rs\n\nthe person changed the mode\n\n• Read b.rs"),
+        shown.contains("• Read a.rs\n\nthe person sent a note\n\n• Read b.rs"),
         "{shown}"
     );
 }
@@ -594,7 +587,7 @@ fn show_view_draws_a_transcript_window_above_the_live_area() {
 fn show_view_highlights_only_the_transcript_window_not_the_live_area() {
     let mut screen = Screen::new(Vec::new(), false);
     let transcript = lines(&["alpha", "beta", "gamma", "delta"]);
-    let live = lines(&["• Working", "──────", "❯ prompt", "──────", "default mode"]);
+    let live = lines(&["• Working", "──────", "❯ prompt", "──────", "1 monitor"]);
     screen
         .show_view(
             Viewport {
@@ -623,7 +616,7 @@ fn show_view_highlights_only_the_transcript_window_not_the_live_area() {
 #[test]
 fn frame_selected_never_highlights_live_or_chrome_rows() {
     let mut screen = Screen::new(Vec::new(), false);
-    let live = lines(&["• Working", "──────", "❯ prompt", "──────", "default mode"]);
+    let live = lines(&["• Working", "──────", "❯ prompt", "──────", "1 monitor"]);
     screen
         .frame_selected(
             block(&["alpha", "beta"]),
@@ -746,7 +739,7 @@ fn a_history_block_arriving_mid_drag_keeps_its_selection_highlight() {
 #[test]
 fn clearing_a_multi_row_selection_repaints_every_row_plain() {
     let mut screen = Screen::new(Vec::new(), false);
-    let live = lines(&["──────", "❯ prompt", "──────", "default mode"]);
+    let live = lines(&["──────", "❯ prompt", "──────", "1 monitor"]);
     let cursor = Some(Cursor { row: 1, column: 2 });
     screen
         .frame_selected(

@@ -1,6 +1,6 @@
 //! The live area under the history: the call running, with the latest steps under it;
 //! how long the task has worked and how to stop it; what is queued; then the question open, or
-//! the composer with the commands `/` offers and the mode.
+//! the composer with the commands `/` offers.
 //!
 //! ```text
 //! ⠹ Running cargo test --workspace
@@ -12,7 +12,6 @@
 //! ──────────────────────────────────────
 //! ❯ Type a task, / for commands
 //! ──────────────────────────────────────
-//!   plan mode · shift+tab to cycle
 //! ```
 
 use std::time::Instant;
@@ -21,7 +20,7 @@ use ratatui::text::{Line, Span};
 
 use super::app::App;
 use super::cells::{clock, paced};
-use super::keys::{MODE, Offer, mode_typed};
+use super::keys::Offer;
 use super::list::dimmed;
 use super::motion::Motion;
 use super::screen::Cursor;
@@ -131,9 +130,6 @@ pub(crate) fn render(app: &App, now: Instant) -> (Vec<Line<'static>>, Option<Cur
     out.extend(rows);
     out.push(rule);
     let offers = app.offers();
-    if let Some(context) = command_context(&app.composer.text(), &app.lane().mode) {
-        out.push(dimmed(&context, width));
-    }
     out.extend(offer_rows(app, &offers, width));
     out.push(footer::render(app, now, width));
     if offers.is_empty() {
@@ -249,7 +245,6 @@ fn offer_rows(app: &App, offers: &[Offer], width: usize) -> Vec<Line<'static>> {
         };
         let line = match offer {
             Offer::Command(name, what) => row(format!("  /{name:<10}"), what),
-            Offer::Mode(name, what) => row(format!("  {name:<12}"), what),
             Offer::File(path) => Line::from(Span::styled(
                 format!("  {}", cut(&printable(path), width.saturating_sub(2))),
                 name_style,
@@ -260,24 +255,10 @@ fn offer_rows(app: &App, offers: &[Offer], width: usize) -> Vec<Line<'static>> {
     out
 }
 
-/// The line under a mode command being typed: the mode now, and what its keys do.
-fn command_context(text: &str, current: &str) -> Option<String> {
-    let alone = text
-        .strip_prefix('/')
-        .is_some_and(|name| MODE.contains(&name));
-    let keys = match mode_typed(text) {
-        Some(_) => "↑↓ choose · tab complete · enter apply",
-        None if alone => "enter to list",
-        None => return None,
-    };
-    Some(format!("mode  ›  current: {current} · {keys}"))
-}
-
 /// An entry that waits: a key's by what it does, not the sequence it sent.
 fn waiting(text: &str) -> String {
-    use protocol::{LESS_REASONING, MORE_REASONING, SHIFT_TAB};
+    use protocol::{LESS_REASONING, MORE_REASONING};
     match text {
-        SHIFT_TAB => "shift+tab · next mode".into(),
         MORE_REASONING => "more reasoning".into(),
         LESS_REASONING => "less reasoning".into(),
         text => text.to_string(),

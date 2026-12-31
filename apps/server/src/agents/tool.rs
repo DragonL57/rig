@@ -61,20 +61,15 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
         context: Context,
         part: Option<asked::Part>,
     ) -> Result<(String, String), ToolError> {
-        // A fork goes on from the main conversation, whose notes say the mode in force now.
-        let (conversation, told) = match context {
+        let conversation = match context {
             Context::Fork => {
                 let forks = &self.kit.forks;
-                let from = match part {
+                match part {
                     Some(_) => forks.asked(),
                     None => forks.conversation(),
-                };
-                match from {
-                    Some(conversation) => (Some(conversation), self.kit.mode.get()),
-                    None => (None, self.kit.started.clone()),
                 }
             }
-            Context::Fresh => (None, self.kit.started.clone()),
+            Context::Fresh => None,
         };
         let (id, name, past) = {
             let mut state = self.registry.lock();
@@ -113,7 +108,6 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
                     leaves: false,
                 }),
                 conversation,
-                told,
                 status: String::new(),
                 open: true,
                 working: false,

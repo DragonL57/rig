@@ -3,10 +3,10 @@
 //! `/dev/null`, a scratch directory of its own (its `TMPDIR`, removed when it ends), the folders
 //! its caller gives (a plugin server's data folder) and, in the workspace's scope on macOS, the
 //! workspace but any `.git` in it (a nested repository's too; on Linux, where none could be kept,
-//! nothing more); it opens no network or local socket, so it
-//! reaches no other process to act for it. On macOS Seatbelt (`sandbox-exec`, a profile closed by
-//! default), on Linux Landlock and a seccomp filter, on Windows nothing. Where none can be set up,
-//! the command is refused with the reason, never run open.
+//! nothing more); it opens no network or local socket (B6).
+//! On macOS Seatbelt (`sandbox-exec`, a profile closed by default), on Linux Landlock and a seccomp
+//! filter, on Windows nothing. Where none can be set up, a `Workspace` command runs with the
+//! person's normal access, and `confined` refuses it instead.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use std::process::Command;
 #[cfg(unix)]
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use contracts::gate::{Effect, Gate, Needs, Verdict};
+use contracts::gate::{Effect, Gate, Verdict};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -44,22 +44,15 @@ impl Scope {
     }
 }
 
-/// What a command may do, as `gate` answers `effect`; a refusal is its reason. A workspace verdict
-/// where no sandbox can be set up is asked again, as a command that must run as it is (B3, B6).
+/// What a command may do, as `gate` answers `effect`; a refusal is its reason. A `bash` command
+/// that asked for `network: true` runs open (B3, B6).
 pub fn permit(gate: &dyn Gate, effect: Effect) -> Result<Scope, String> {
     let scope = Scope::of(gate.check(effect))?;
-    if scope != Scope::Workspace || available() {
+    if !matches!(scope, Scope::Workspace) || available() {
         return Ok(scope);
     }
-    let summary = format!(
-        "{}  (no sandbox can be set up here: it would run as it is)",
-        effect.summary
-    );
-    Scope::of(gate.check(Effect {
-        summary: &summary,
-        needs: Needs::Open,
-        ..effect
-    }))
+    // No sandbox can be set up here: an open command runs as it is (B3).
+    Ok(Scope::Open)
 }
 
 /// Words a refusal by the sandbox leaves in a command's output, lowercased: the system's own
@@ -81,18 +74,18 @@ pub(super) fn refused(code: i32, output: &str) -> bool {
 }
 
 /// What a command run in `scope` could not do, for the model to judge whether its failure was the
-/// sandbox's, and how to ask for more where the mode lets it; `None` where nothing confined it.
+/// sandbox's, and how to ask for an open command; `None` where nothing confined it.
 pub fn limits(scope: Scope) -> Option<&'static str> {
     match scope {
         Scope::Open => None,
         Scope::Workspace => Some(
-            "commands here write only inside the workspace, never its .git (they only read it \
-             where it holds the home directory, and on Linux), and open no network, not even this \
-             computer's own ports. If the command needs more, run it again with `escalate`: the \
-             person is asked.",
+            "this command is confined: it opens no network, not even this computer's own ports, \
+             and writes only inside the workspace, never a .git in it (on Linux, nowhere outside \
+             its own `$TMPDIR`). If the command needs the network or to write elsewhere, run it \
+             again with `network: true`.",
         ),
         Scope::ReadOnly => Some(
-            "the mode is read-only: commands here write only to their own `$TMPDIR` and open no \
+            "this command is read-only: it writes only to its own `$TMPDIR` and opens no \
              network, not even this computer's own ports, and none runs outside the sandbox.",
         ),
     }

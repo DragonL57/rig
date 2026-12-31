@@ -60,7 +60,7 @@ it for one run. [Install guide and other ways to install](docs/install.md).
 
 - **Works on independent pieces at once.** Several modules, failing test files or pages are each done by a copy of the conversation and held to their own test ([split](docs/tools.md#split)).
 - **Runs any model.** A ChatGPT sign-in, OpenRouter, your key for a provider from `models.dev`, or Ollama, LM Studio and `llama-server` on your machine, which are asked [the lean way](docs/usage.md#the-lean-way) ([models](MODELS.md)).
-- **Keeps commands in a sandbox.** They have no network and cannot write outside the project; anything further asks first. Windows has no sandbox, so there each command asks ([modes and trust](docs/modes.md)).
+- **Keeps commands in a sandbox.** They have no network and cannot write outside the project; the model sets `network: true` on `bash` only when a command needs the internet or to write outside the sandbox, running it outside the sandbox with your normal access. Windows has no sandbox, so commands there run with your normal access ([sandbox and trust](docs/modes.md)).
 - **Goes on when the window is full.** What is needed least moves to a file the model can search ([long conversations](docs/usage.md#a-long-conversation)).
 - **Sees pictures and PDFs.** A screenshot from an MCP server, a chart in the project ([pictures](docs/tools.md#pictures-and-pdfs)).
 - **Takes MCP servers and plugins.** The model calls servers from short programs, many calls in one step ([`mcp`](docs/tools.md#mcp)), and [Agent Plugins](docs/usage.md#plugins) add skills and hooks.
@@ -71,7 +71,7 @@ No benchmarks are recorded yet for rig 0.2.3; see [Benchmark](benchmark/README.m
 
 ## At your terminal
 
-Up to eight agents work at once, and up to eight sessions stand side by side in a project. Answers are drawn as they are written, formulas, charts and tables included. With `"widgets": true` in `~/.config/rig/settings.json` an answer can also hold sliders, switches and buttons you work from the keyboard, as in the film above. Set `"mode": "bypass"` in the same file to start every run without approvals; `--mode` and `-y` override it for one run ([modes and trust](docs/modes.md)). In `plan`, commands stay in the read-only sandbox while a read-only `web_search` runs without asking ([tools](docs/tools.md#web_search)).
+Up to eight agents work at once, and up to eight sessions stand side by side in a project. Answers are drawn as they are written, formulas, charts and tables included. With `"widgets": true` in `~/.config/rig/settings.json` an answer can also hold sliders, switches and buttons you work from the keyboard, as in the film above. There is one mode and no approval prompts; `bash` stays in the sandbox with no network unless the model sets `network: true`, and Exa's `web_search`, `web_fetch` and `find_similar` reach the web through rig's web port ([sandbox and trust](docs/modes.md), [tools](docs/tools.md#web_search)).
 
 Rig writes in plain words. It gives you the answer first, uses short sentences, and keeps every fact, path, and command exact. Steps, choices, callouts, figures, code, and sources are drawn with native terminal rendering, so no markup characters show on screen.
 
@@ -86,7 +86,7 @@ Select text in the transcript with the mouse as you would in a document; a lone 
 
 ## Decide, do, check, remember, stop
 
-Rig's harness is built around five jobs: planning, execution, reflection, memory and control. The gate, the sandbox and the modes keep execution safe (you approve what leaves the workspace); the existing tools and compaction handle memory inside a run. This revision adds opt-in pieces for the other parts, reached through `bash` or a flag so the tool set stays small:
+Rig's harness is built around five jobs: planning, execution, reflection, memory and control. The sandbox keeps commands in bounds, with `network: true` as the model's opt-in to internet access; the existing tools and compaction handle memory inside a run. This revision adds opt-in pieces for the other parts, reached through `bash` or a flag so the tool set stays small:
 
 - `--plan` drafts a two-level plan in a fresh context and validates it before running, with one repair call when a step is broken. It then runs each ready wave in dependency order: reads together, changes one at a time through the gate, checked `DONE:` step ids, and saves the plan as a working file in the session directory for you; each wave gets the plan text as tagged data. Stalled progress triggers a replan, at most twice before asking you.
 - `--control` enforces a state machine on tool calls: reads in planning, changes in acting, a check before anything leaves the workspace, and three checks with the same failing count send the task back to planning, then to asking you. Its transitions are appended to the session file, so `rig resume` rebuilds the state.
@@ -109,7 +109,6 @@ Rig's harness is built around five jobs: planning, execution, reflection, memory
     PR: ${{ github.event.pull_request.number }}
   with:
     model: anthropic/claude-haiku-5.5
-    allow: bash
     schema: '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
     prompt: |
       Review pull request #$PR with gh and git. Run something to confirm a problem
@@ -140,7 +139,7 @@ Elsewhere: `npx skills add DragonL57/rig`. [Details](docs/agents.md)
 
 ## Documentation
 
-- **Use:** [Install](docs/install.md) · [Using rig](docs/usage.md) · [Modes and trust](docs/modes.md) · [Tools](docs/tools.md) · [Editors](docs/editors.md) · [Other agents](docs/agents.md)
+- **Use:** [Install](docs/install.md) · [Using rig](docs/usage.md) · [Sandbox and trust](docs/modes.md) · [Tools](docs/tools.md) · [Editors](docs/editors.md) · [Other agents](docs/agents.md)
 - **Automate:** [CI](docs/ci.md) · [Recipes](docs/recipes.md) · [Examples](examples/README.md) · [Reference](docs/reference.md)
 - **Look inside:** [Architecture](ARCHITECTURE.md) · [Models](MODELS.md) · [Benchmark](benchmark/README.md) · [Changelog](CHANGELOG.md)
 

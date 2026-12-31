@@ -154,7 +154,7 @@ pub(super) fn changed(files: &[File]) -> Vec<&File> {
         .collect()
 }
 
-/// Fail when the file is no longer what the patch was worked out from: the approval can take
+/// Fail when the file is no longer what the patch was worked out from: the gate can take
 /// minutes, and an editor, a formatter or the person may change the file meanwhile. Their change
 /// is kept, and the model reads the file again. Its place is looked at again too: a command in the
 /// background may have put a link where the file or a folder on its way was, and a write by the path
@@ -168,7 +168,7 @@ pub(super) fn unchanged(file: &File) -> Result<(), ToolError> {
     if followed(found)? != found {
         return Err(ToolError::Failed(format!(
             "{} leads elsewhere now: a link took its place, or a folder's on its way, while \
-             waiting for approval",
+             waiting for the patch's gate",
             file.shown
         )));
     }
@@ -185,7 +185,7 @@ pub(super) fn unchanged(file: &File) -> Result<(), ToolError> {
         return Ok(());
     }
     Err(ToolError::Failed(format!(
-        "{} changed while waiting for approval: read it again",
+        "{} changed while waiting for the patch's gate: read it again",
         file.shown
     )))
 }

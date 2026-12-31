@@ -2,7 +2,7 @@
 //! session, so each reads it from the prompt cache (C4): the forms its answer is drawn with where
 //! an interface draws it, the instructions it follows (see [`crate::instructions`]) and the
 //! plugins' skills. Then what is this session's: the working directory, the system, the runtimes
-//! its shell has, the date, the mode it works in, the repository's state (`repository.rs`); for a
+//! its shell has, the date, the repository's state (`repository.rs`); for a
 //! resumed session, what it did before. Nothing in it changes during a session.
 
 use std::path::{Path, PathBuf};
@@ -47,8 +47,6 @@ pub(crate) struct Environment<'a> {
     /// rig's own files (its keys, its sessions), which no instruction file of the project's may
     /// bring in.
     pub private: &'a [PathBuf],
-    /// The mode: what runs without asking, what is refused, whether questions are answered.
-    pub mode: &'a str,
     /// Unix seconds now.
     pub now: u64,
     /// The runtimes the session's shell has ([`runtimes`]).
@@ -152,12 +150,11 @@ fn describe(environment: &Environment) -> String {
     runtimes.push_str(LOOK);
     format!(
         "<environment>\nWorking directory: {} (the workspace root)\n\
-         System: {} {}{SHELL}\n{runtimes}Date: {} (UTC)\nMode: {}\n</environment>",
+         System: {} {}{SHELL}\n{runtimes}Date: {} (UTC)\n</environment>",
         written(environment.root),
         std::env::consts::OS,
         std::env::consts::ARCH,
         crate::clock::date(environment.now),
-        environment.mode,
     )
 }
 

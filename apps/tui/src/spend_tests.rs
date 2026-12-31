@@ -35,17 +35,11 @@ fn the_spend_reads_as_tokens_in_the_share_from_the_cache_tokens_out_and_money() 
 
 #[test]
 fn the_spend_sits_at_the_end_of_the_row_and_gives_way_when_it_does_not_fit() {
+    assert_eq!(across("14%/983k", "1k in", 24), "14%/983k           1k in");
     assert_eq!(
-        across("default mode", "1k in", 24),
-        "default mode       1k in"
+        across("14%/983k", "24.1k in · 1.2k out", 40),
+        "14%/983k             24.1k in · 1.2k out"
     );
-    assert_eq!(
-        across(
-            "default mode · shift+tab to cycle",
-            "24.1k in · 1.2k out",
-            40
-        ),
-        "default mode · shift+tab to cycle"
-    );
-    assert_eq!(across("default mode", "", 40), "default mode");
+    assert_eq!(across("14%/983k", "24.1k in · 1.2k out", 24), "14%/983k");
+    assert_eq!(across("14%/983k", "", 40), "14%/983k");
 }

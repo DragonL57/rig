@@ -18,10 +18,6 @@ const SPLIT: &str = include_str!("told/split.md").trim_ascii_end();
 /// What it reads of the agents it starts and goes on with.
 const START: &str = include_str!("told/start.md").trim_ascii_end();
 
-/// The sentence in `START` that offers `split`; dropped when the person turned splitting off.
-const SPLIT_ONLY: &str = "`split` is offered only after the gate has settled patch and bash, so \
-its parts ask you nothing; until then, put independent calls in one reply without splitting.";
-
 const SPLIT_ACTION: &str = "- `split` with `task` (what every part is to do), `parts` (each a \
 `name`, its `files`, its `check`, and a `task` of its own only where it needs one) and `then`: \
 do them all at the same time.";
@@ -34,9 +30,7 @@ pub(super) fn description(splits: Splits) -> String {
         Splits::Yes => format!("{SPLIT}\n{START}\nActions:\n{SPLIT_ACTION}\n{ACTIONS}"),
         Splits::No => format!(
             "{}\nActions:\n{ACTIONS}",
-            START
-                .replace("(`spawn` or `split`)", "(`spawn`)")
-                .replace(SPLIT_ONLY, "")
+            START.replace("(`spawn` or `split`)", "(`spawn`)")
         ),
     }
 }

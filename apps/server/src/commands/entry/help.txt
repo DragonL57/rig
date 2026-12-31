@@ -1,7 +1,6 @@
 Type a task and press Enter; each one goes on from the last.
   /model            choose the model and its reasoning level, of those signed in to (also /models)
   /login            sign in to a provider, then choose its model and reasoning level
-  /mode [name]      the modes, or switch to one (also /permissions)
   /autocompact      when a conversation is compacted, and how (also 200k, auto, max, summary)
   /rewind           the conversation back to before a task; files stay (also /undo, /checkpoint)
   /diff             the changes since the last commit, new files too
@@ -9,7 +8,7 @@ Type a task and press Enter; each one goes on from the last.
   /copy             copy the last answer
   /usage            what the session spent (also /cost)
   /new              open a new session; this one goes on in the background (also /clear)
-  /status           the model, the workspace, the mode, the session
+  /status           the model, the workspace, the session
   /help             this help (also /?)
   /exit             quit (also /quit, or Ctrl-D)
 
@@ -24,7 +23,6 @@ Keys
   Ctrl-_            undo the last edit
   Ctrl-O            open what the commands printed and the model's thinking, or fold them
   Ctrl-Z            suspend rig: `fg` in the shell comes back to it
-  Shift+Tab         the next mode (after the task if working)
   Shift+Up/Down     more or less reasoning, as far as the model takes it
   Left              on an empty prompt: the list of sessions, or back to main from an agent
   Down              on an empty prompt: into the list under it (Enter or Right opens, x stops)

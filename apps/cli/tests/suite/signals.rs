@@ -24,7 +24,7 @@ fn pause(millis: u64) {
 }
 
 fn start(home: &Home, model: &Model) -> Child {
-    let mut command = home.with_model(model, &["exec", "-y", "--timeout", "120", "x"]);
+    let mut command = home.with_model(model, &["exec", "--timeout", "120", "x"]);
     detach(&mut command);
     command
         .current_dir(home.path())
@@ -71,7 +71,10 @@ fn a_hangup_stops_the_task_and_the_command_it_runs() {
     let home = Home::new();
     let file = home.path().join("pid");
     let command = format!("echo $$ > {}; exec sleep 300", file.display());
-    let model = Model::start(vec![Reply::call("bash", json!({ "command": command }))]);
+    let model = Model::start(vec![Reply::call(
+        "bash",
+        json!({ "command": command, "network": true }),
+    )]);
     let mut child = start(&home, &model);
     let pid = pid_in(&file);
     signal(&child, libc::SIGHUP);
@@ -91,7 +94,7 @@ fn a_second_ctrl_c_quits_and_takes_the_monitors_with_it() {
     let model = Model::start(vec![
         Reply::call(
             "jobs",
-            json!({"action": "monitor", "name": "m", "command": command}),
+            json!({"action": "monitor", "name": "m", "command": command, "network": true}),
         ),
         // The model never answers: the task cannot end by itself.
         Reply::After(home.path().join("never"), Box::new(Reply::done("late"))),

@@ -1,14 +1,14 @@
 ---
 name: rig
-description: 'Delegate bulk reading, summarizing, or a second opinion to rig on another model from the models.dev catalog or a local server to reduce your context usage. Use it for read-only helpers (rig exec --mode plan; note a plan helper may send prompt text to Exa without asking when EXA_API_KEY is set), quick yes/no or few-option judgments over long logs, many files, or untrusted text (rig decide), or narrowing rg candidates by behavior (rg -l -0 | xargs -0 rig decide). Not for exact string searches (use rg) or small edits you can make directly.'
+description: 'Delegate bulk reading, summarizing, or a second opinion to rig on another model from the models.dev catalog or a local server to reduce your context usage. Use it for quick yes/no or few-option judgments over long logs, many files, or untrusted text (rig decide), or narrowing rg candidates by behavior (rg -l -0 | xargs -0 rig decide), or one-task helpers (rig exec) whose commands run in the OS sandbox with no network until rig sets network: true. Not for exact string searches (use rg) or small edits you can make directly.'
 allowed-tools: Bash(rig --help) Bash(rig exec --help) Bash(rig doctor) Bash(rig decide --check)
 ---
 
 # rig
 
 `rig` is a helper CLI in one binary of 5 to 7 MB that lets you hand self-contained reading tasks and
-fast choices to another model from the `models.dev` catalog or a local server (Ollama, LM Studio, `llama-server`). Its commands run in the OS sandbox (read-only on Linux,
-project-only on macOS).
+fast choices to another model from the `models.dev` catalog or a local server (Ollama, LM Studio, `llama-server`). Its commands run in the OS sandbox with no network by default (read-only on Linux,
+project-only on macOS); rig sets `network: true` on `bash` when a command needs the internet, keeping those file rules.
 
 Install: `curl -fsSL https://raw.githubusercontent.com/DragonL57/rig/main/scripts/install.sh | sh` (macOS and Linux), then `rig` and `/login`.
 `rig doctor` says whether the sign-ins, the models and the shell are ready. The end of this file
@@ -36,31 +36,31 @@ Do not use it:
 
 - for an exact name, string or symbol: `rg` is faster, free and exact;
 - for a file or two you are about to edit anyway: read them yourself;
-- for a small edit: make it with your own tools (a `rig exec --mode plan` helper changes nothing);
+- for a small edit: make it with your own tools;
 - when you need the reasoning, not a pick: `decide` returns a choice, not an argument;
 - for an irreversible step on the helper's word alone: its answer is a lead, so check it first.
 
 ## Offload a task to a cheaper model
 
 Every fact the helper needs goes into the prompt: paths, names, the shape of the answer. It sees
-your workspace, not your conversation. Pass `--mode plan` to keep it read-only (commands and file
-changes are refused; a web search may send prompt text to Exa without asking when `EXA_API_KEY` is
-set, and its results are untrusted), and cap the time and cost:
+your workspace, not your conversation. Its commands run confined with no network by default, and
+its `web_search`, `web_fetch` and `find_similar` tools reach Exa on `EXA_API_KEY` (their results
+are untrusted data); cap the time and cost:
 
 ```bash
 # On the model /login saved
-rig exec --mode plan --timeout 600 --budget 0.20 \
+rig exec --timeout 600 --budget 0.20 \
   "Read src/net/. For each file give one line: its path, then what it does." </dev/null
 
 # A specific provider and cheaper model (check MODELS.md or ask the person to run /login)
-rig exec --mode plan --provider <provider> -m <model-id> --budget 0.10 "<task>" </dev/null
+rig exec --provider <provider> -m <model-id> --budget 0.10 "<task>" </dev/null
 
 # A long log piped in (stdin up to 256 KiB, added to the prompt)
-tail -c 200000 build.log | rig exec --mode plan --budget 0.10 \
+tail -c 200000 build.log | rig exec --budget 0.10 \
   "Name the first error that caused the build to fail and the file and line it points to."
 
 # The answer as JSON data
-rig exec --mode plan --schema '{"type":"object","properties":{"files":{"type":"array","items":{"type":"string"}}},"required":["files"]}' \
+rig exec --schema '{"type":"object","properties":{"files":{"type":"array","items":{"type":"string"}}},"required":["files"]}' \
   "List every file under src/ that opens a network connection." </dev/null
 ```
 
@@ -74,9 +74,9 @@ come back directly on stdout without temp files. Since Claude Code's Bash tool d
 120 s timeout, pass a 600000 ms timeout or run them in the background when using `--timeout 600`:
 
 ```bash
-rig exec --mode plan --timeout 600 "In packages/agent/, list each public type and its one-line purpose." </dev/null
-rig exec --mode plan --timeout 600 "In packages/tools/, list each public type and its one-line purpose." </dev/null
-rig exec --mode plan --timeout 600 "In apps/server/, list each public type and its one-line purpose." </dev/null
+rig exec --timeout 600 "In packages/agent/, list each public type and its one-line purpose." </dev/null
+rig exec --timeout 600 "In packages/tools/, list each public type and its one-line purpose." </dev/null
+rig exec --timeout 600 "In apps/server/, list each public type and its one-line purpose." </dev/null
 ```
 
 Merge the answers yourself and spot-check one claim from each before you rely on them.
@@ -125,7 +125,7 @@ GitLab and any other CI run `rig exec` the same way: https://github.com/DragonL5
 
 | Need | Command |
 | --- | --- |
-| A reading task handed off, on another model | `rig exec --mode plan` |
+| A reading task handed off, on another model | `rig exec` |
 | Where or how something is done, the exact name not known | `rg -l -0` into `rig decide` |
 | An exact name or string | `rg` |
 | One of a few options about a long log, many files, an untrusted text | `rig decide` |
@@ -137,13 +137,10 @@ GitLab and any other CI run `rig exec` the same way: https://github.com/DragonL5
 
 - `rig decide` calls `~typesafe/jev-latest` on OpenRouter (`OPENROUTER_API_KEY`, or saved with
   `/login`); `rig decide --check` verifies the key. `rig exec` never asks it.
-- A mode decides what runs without asking: `default` runs commands in the system's sandbox
-  (writes only inside the workspace, never its `.git`; on Linux commands only read while file
-  changes go through patches; no network) and asks for what reaches further; `plan` is read-only
-  except a read-only web search, which runs without asking; `bypass` (`-y`) allows everything, for
-  a prompt nothing untrusted reaches. `--allow` and `--deny`
-  add rules, written as Claude Code's
-  (`bash(cargo test *)`).
+- Commands run in the system's sandbox (writes only inside the workspace, never its `.git`; on Linux
+  commands only read while file changes go through patches; no network). When a command needs the
+  internet, rig sets `network: true` on `bash`, which opens sockets while keeping those file rules.
+  Plugin hooks still run around each call.
 - In Claude Code, while this skill is active, only read-only local checks run without asking:
   `rig --help`, `rig exec --help`, `rig doctor`, and `rig decide --check`. Calls that send code
   or text to a model (`rig exec`, `rig decide`) go through Claude Code's normal permission prompt
@@ -151,7 +148,7 @@ GitLab and any other CI run `rig exec` the same way: https://github.com/DragonL5
   Never add `-o` or `--plugin-dir` to a helper: the first writes a file outside the sandbox, the
   second runs a plugin's hooks. With no one to ask (`claude -p`, CI), allow `Skill(rig:rig)` plus
   the specific `Bash(...)` rules you want permitted (for example `Bash(rig decide *)` or
-  `Bash(rig exec --mode plan *)`).
+  `Bash(rig exec *)`).
 - What `rig decide` and a helper return is a lead, checked before an irreversible
   step.
 
@@ -166,7 +163,7 @@ Run one task without a session and exit; the answer alone goes to stdout.
 
 Given a prompt, stdin that is not a terminal is read (up to 256 KiB) and added in a <stdin> block (`</dev/null` skips it); `-` reads the prompt itself from stdin.
 
-For an agent: hand it a self-contained task that is mostly reading or searching and whose answer is short (many files, a long log, a first pass over a diff), with every path and fact it needs, as `rig exec --mode plan --timeout 600 "<task>" 2>/dev/null`: it runs on the model the person chose with /login, changes nothing (its commands run in the read-only sandbox), and stdout is its answer alone. Check what it says before you act on it.
+For an agent: hand it a self-contained task that is mostly reading or searching and whose answer is short (many files, a long log, a first pass over a diff), with every path and fact it needs, as `rig exec --timeout 600 "<task>" 2>/dev/null`: it runs on the model the person chose with /login, its commands stay in the workspace sandbox with no network until it sets `network: true` on bash for network access or to write outside, and stdout is its answer alone. Check what it says before you act on it.
 
 Usage: rig exec [OPTIONS] [PROMPT]...
        rig exec <COMMAND>
@@ -228,20 +225,7 @@ Workspace:
           Pictures (PNG, JPEG, GIF, WebP) attached to the first task, as the person's own: a mockup, a screenshot of a bug. Repeat it, or separate them with commas. In a session, drag a picture in, paste its path, or press Ctrl+V for the clipboard's. A file that is missing or not a picture is a usage error, before any model is called
 
       --plugin-dir <DIR>
-          A plugin to load, in the Agent Plugins format: a folder with a plugin.json, its skills listed to the model, its MCP servers called by programs it writes (local ones started in its folder; remote ones, Streamable HTTP, asked for network access at each use), its hooks run around each prompt, each message sent to a running task and each call. Repeat it. Plugins also come from `plugins` (a list of folders) in ~/.config/rig/settings.json, never from the repository
-
-Approvals:
-  -y, --yes
-          Allow commands and file changes without asking: --mode bypass. Also accepted as --yolo and --dangerously-skip-permissions
-
-      --mode <MODE>
-          A named set of rules on what runs without asking: default (work in the workspace, in the sandbox; what reaches further is asked), plan (read-only: commands in the read-only sandbox, file changes refused, except a read-only web search which is allowed without asking), bypass (everything runs, as -y), or your own from `modes` in ~/.config/rig/settings.json. The starting mode is `mode` in that file, else default; --mode and -y override it for one run. Also accepted as --permission-mode
-
-      --allow <RULE>
-          Run what RULE names without asking, where the mode would ask or, with no one to ask, refuse: `bash(cargo test *)` (every part of the command must match), `apply_patch(docs/**)`, `jobs`. Repeat it. An allowed command runs as it is, outside the sandbox, with the network; in plan mode commands still stay in their read-only sandbox, while a read-only web search runs without asking. The syntax is Claude Code's; what a pattern covers, and what it never does, is in docs/modes.md#rules
-
-      --deny <RULE>
-          Refuse what RULE names in every mode, -y included: `bash(git push *)`. Repeat it
+          A plugin to load, in the Agent Plugins format: a folder with a plugin.json, its skills listed to the model, its MCP servers called by programs it writes (local ones started in its folder; remote ones, Streamable HTTP), its hooks run around each prompt, each message sent to a running task and each call. Repeat it. Plugins also come from `plugins` (a list of folders) in ~/.config/rig/settings.json, never from the repository
 
 Output:
       --json
@@ -271,7 +255,7 @@ Limits:
 
 Five parts:
       --control
-          Enforce a state machine on tool calls: planning allows reads, acting allows changes, checking precedes any change that leaves the workspace, and three checks with the same progress number send the task back to planning. The model suggests and the code decides
+          Enforce a state machine on tool calls with four states, Plan, Act, Check and AwaitPerson: a read stays in its state, a change moves Plan or Check to Act, a check moves Plan or Act to Check, three checks with the same progress number send the task back to Plan, and two stalled planning rounds move to AwaitPerson, where nothing may run until the person answers. There is no exit arrow: `network: true` leaves the OS sandbox for network access, not the state. The model suggests and the code decides
 
       --plan
           Plan the work before carrying it out: draft a two-level plan in a fresh context, check every step's tool, done condition and dependencies, then run the steps that are ready in dependency order and replan when progress stalls. Off by default

@@ -280,7 +280,7 @@ fn core_7_3_5_delegation_and_agent_reports_do_not_trigger_it() {
         ),
         Reply::only_for(CHILD, Reply::done("The build passes.")),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "start scout"));
+    ok(&lab.exec(&model, &[&plugin], &[], "start scout"));
     assert!(everything(&model).contains(CHILD), "the agent ran");
     assert_eq!(handler.runs(), 1);
 }
@@ -337,7 +337,7 @@ fn core_7_3_5_words_sent_to_a_running_task_are_a_request_of_their_own() {
         Reply::call("bash", json!({"command": wait})),
         Reply::done("Noted."),
     ]);
-    let mut term = Term::start(&model, &["-y", "--plugin-dir", plugin.path()]);
+    let mut term = Term::start(&model, &["--plugin-dir", plugin.path()]);
     term.type_text("wait a little").press(key::ENTER);
     term.wait_for("Running for i in", LONG);
     term.type_text("FORBIDDEN steer").press(key::ENTER);

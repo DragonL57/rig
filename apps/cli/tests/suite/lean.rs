@@ -44,13 +44,6 @@ fn before_the_goal(request: &Value) -> usize {
     told.sum::<usize>() + request["tools"].to_string().chars().count()
 }
 
-/// The `Mode:` line of a request's context: what runs without asking, what is refused.
-fn mode(request: &Value) -> String {
-    let told = texts(request).join("\n");
-    let line = told.lines().find(|line| line.starts_with("Mode: "));
-    line.unwrap().to_string()
-}
-
 /// The requests of `rig exec` with `args`, its settings naming the model as a server on this
 /// machine (`box`), and `more` in them.
 fn exec(args: &[&str], more: &Value) -> Vec<Value> {
@@ -78,18 +71,25 @@ fn a_model_on_this_machine_is_asked_the_lean_way_and_any_other_in_full() {
     assert_eq!(tools(&lean[0]), ["bash", "apply_patch"]);
     assert_eq!(
         tools(&full[0]),
-        ["bash", "apply_patch", "agents", "jobs", "web_search"],
+        [
+            "bash",
+            "apply_patch",
+            "agents",
+            "jobs",
+            "web_search",
+            "web_fetch",
+            "find_similar"
+        ],
         "the hosted one"
     );
     let (small, whole) = (before_the_goal(&lean[0]), before_the_goal(&full[0]));
     println!("exec: {small} characters lean, {whole} in full");
     assert!(small < LEAN, "{small}");
-    // What keeps a run safe is said in the same words.
-    assert_eq!(mode(&lean[0]), mode(&full[0]));
-    let escalate = |request: &Value| {
-        request["tools"][0]["function"]["parameters"]["properties"]["escalate"].clone()
+    // The sandbox's parameter is the same in both.
+    let network = |request: &Value| {
+        request["tools"][0]["function"]["parameters"]["properties"]["network"].clone()
     };
-    assert_eq!(escalate(&lean[0]), escalate(&full[0]));
+    assert_eq!(network(&lean[0]), network(&full[0]));
     // Nothing speaks of jobs or agents it does not have, and the work is not asked to be split.
     let sent = lean[1].to_string();
     for word in ["background", "`jobs`", "`agents`", "split"] {
@@ -123,7 +123,7 @@ fn the_flag_decides_over_the_settings_and_they_over_the_model() {
     let is_lean = |args: &[&str], more: Value| tools(&exec(args, &more)[0]).len() == 2;
     let here = |args: &[&'static str]| [&["--provider", "box"], args].concat();
     // A hosted model, told to.
-    assert!(is_lean(&["--lean", "-y"], json!({})), "alone: always");
+    assert!(is_lean(&["--lean=always"], json!({})), "always");
     assert!(is_lean(&["--lean", "always"], json!({"lean": "never"})));
     assert!(is_lean(&[], json!({"lean": "always"})));
     assert!(!is_lean(&["--lean=auto"], json!({"lean": "always"})));

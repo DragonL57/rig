@@ -8,7 +8,9 @@ use contracts::tool::{Tool, ToolError};
 use contracts::web::{Method, Part, Request, Web, WebError};
 use serde_json::{Value, json};
 
-use super::{NAME, WebSearchTool, format, key, request, spec, validate};
+use super::{
+    FindSimilarTool, NAME, WebFetchTool, WebSearchTool, format, key, request, spec, validate,
+};
 
 const KEY: &str = "exa-test-sentinel-key-1234567890";
 
@@ -18,7 +20,11 @@ fn get(name: &str) -> Option<String> {
 
 #[test]
 fn spec_names_web_search_and_states_untrusted_data() {
-    let spec = spec::of();
+    let spec = spec::of(
+        NAME,
+        include_str!("websearch/told.md"),
+        include_str!("websearch/arguments.json"),
+    );
     assert_eq!(spec.name, NAME);
     assert!(spec.description.contains("untrusted data"));
     assert!(spec.description.contains("EXA_API_KEY"));
@@ -155,6 +161,33 @@ fn formatting_caps_output_at_twelve_thousand_characters() {
     assert!(!out.contains(KEY));
 }
 
+#[test]
+fn web_fetch_renders_highlights_with_or_without_text() {
+    let results = vec![
+        json!({
+            "url": "https://example.com/only",
+            "highlights": [format!("first\u{200b} {KEY}"), "second\u{202e}line"],
+        }),
+        json!({
+            "url": "https://example.com/both",
+            "title": "Both",
+            "text": "body text",
+            "highlights": ["a highlight"],
+            "summary": "a summary",
+        }),
+        json!({"url": "javascript:alert(1)", "highlights": ["bad"]}),
+    ];
+    let out = format::contents(&results, KEY);
+    assert!(out.contains("1. https://example.com/only"));
+    assert!(out.contains("first [redacted] ... second line"));
+    assert!(!out.contains(KEY));
+    assert!(out.contains("[redacted]"));
+    assert!(out.contains("2. Both - https://example.com/both"));
+    assert!(out.contains("body text\na summary\na highlight"));
+    assert!(!out.contains("javascript:"));
+    assert_eq!(out.lines().count(), 6);
+}
+
 #[derive(Default)]
 struct Captured {
     address: String,
@@ -214,7 +247,10 @@ struct FixedGate(Verdict);
 impl Gate for FixedGate {
     fn check(&self, effect: Effect) -> Verdict {
         assert_eq!(effect.needs, Needs::ReadOnlyNetwork);
-        assert_eq!(effect.tool, "bash");
+        assert!(matches!(
+            effect.tool,
+            "web_search" | "web_fetch" | "find_similar"
+        ));
         assert!(matches!(effect.subject, Subject::Address(_)));
         assert_eq!(effect.subject, Subject::Address(effect.summary));
         self.0.clone()
@@ -448,5 +484,323 @@ fn tool_for(web: &dyn Web) -> WebSearchTool<'_> {
         web,
         gate: &FixedGate(Verdict::Allow),
         key: Ok(KEY.to_owned()),
+    }
+}
+
+fn fetch_tool<'a, G: Gate>(web: &'a dyn Web, gate: &'a G) -> WebFetchTool<'a> {
+    WebFetchTool::with(web, gate, Ok(KEY.to_owned()))
+}
+
+fn similar_tool<'a, G: Gate>(web: &'a dyn Web, gate: &'a G) -> FindSimilarTool<'a> {
+    FindSimilarTool::with(web, gate, Ok(KEY.to_owned()))
+}
+
+#[test]
+fn web_fetch_sends_urls_to_contents_and_returns_cleaned_page_text() {
+    let body = format!(
+        "{{\"results\":[{{\"url\":\"https://example.com/a\",\"title\":\"A\",\"text\":\"text {KEY} \\u202ehidden\"}},{{\"url\":\"javascript:alert(1)\",\"text\":\"bad\"}}]}}"
+    );
+    let web = new_web(body.into_bytes(), 200);
+    let gate = FixedGate(Verdict::Allow);
+    let out = fetch_tool(&web, &gate)
+        .call(&json!({
+            "urls": ["https://example.com/a"],
+            "text": true, "highlights": false, "summary": false, "maxCharacters": 1000
+        }))
+        .unwrap();
+    assert_eq!(
+        *crate::lock(&web.calls),
+        1,
+        "web_fetch should make one exchange"
+    );
+    let captured = crate::lock(&web.captured);
+    assert_eq!(captured.address, request::FETCH_ADDRESS);
+    assert_eq!(captured.method, Some(Method::Post));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&captured.body).unwrap(),
+        json!({
+            "urls": ["https://example.com/a"],
+            "text": true, "highlights": false, "summary": false,
+            "maxCharacters": 1000
+        })
+    );
+    assert!(
+        captured
+            .headers
+            .contains(&("authorization".to_owned(), format!("Bearer {KEY}")))
+    );
+    drop(captured);
+    assert!(out.report.contains("https://example.com/a"));
+    assert!(out.report.contains("[redacted]"));
+    assert!(!out.report.contains(KEY));
+    assert!(!out.report.contains('\u{202e}'));
+    assert!(!out.report.contains("javascript:"));
+    assert!(!out.report.contains("bad"));
+}
+
+#[test]
+fn web_fetch_spec_and_validation_bound_urls_and_options() {
+    let spec =
+        WebFetchTool::with(&SilentWeb, &FixedGate(Verdict::Allow), Ok(KEY.to_owned())).spec();
+    assert_eq!(spec.name, "web_fetch");
+    assert!(spec.description.contains("untrusted data"));
+    assert!(spec.description.contains("EXA_API_KEY"));
+    let input = serde_json::to_string(&spec.input.schema()).unwrap();
+    for forbidden in ["minLength", "maxLength", "pattern", "\"format\""] {
+        assert!(
+            !input.contains(forbidden),
+            "{forbidden} is forbidden in tool schemas"
+        );
+    }
+    assert!(validate::FetchArgs::parse(&json!({"urls": ["https://example.com"]})).is_ok());
+    assert!(validate::FetchArgs::parse(&json!({"urls": []})).is_err());
+    assert!(validate::FetchArgs::parse(&json!({"urls": ["ftp://example.com"]})).is_err());
+    assert!(
+        validate::FetchArgs::parse(&json!({"urls": ["https://example.com"], "summary": "yes"}))
+            .is_err()
+    );
+    assert!(
+        validate::FetchArgs::parse(&json!({"urls": ["https://example.com"], "maxCharacters": 99}))
+            .is_err()
+    );
+    assert!(
+        validate::FetchArgs::parse(&json!({"urls": ["https://example.com"], "unknown": 1}))
+            .is_err()
+    );
+    for bad in [
+        "https://",
+        "http://",
+        "https:///path",
+        "https://?q=1",
+        "https://user@example.com",
+        "https://user:pass@example.com/path",
+        "https://example.com/a\u{200b}",
+        "https://example.com/a\u{202e}",
+        "https://example.com/a\u{0007}",
+        "https://example.com/a\u{009f}",
+        "https://example.com/a\u{000a}b",
+        &format!("https://example.com/{}", "a".repeat(2048)),
+    ] {
+        assert!(
+            validate::FetchArgs::parse(&json!({"urls": [bad]})).is_err(),
+            "accepted {bad:?}"
+        );
+    }
+    for good in [
+        "http://example.com",
+        "HTTPS://example.com/a@b",
+        &format!("https://example.com/{}", "a".repeat(2024)),
+    ] {
+        assert!(
+            validate::FetchArgs::parse(&json!({"urls": [good]})).is_ok(),
+            "rejected {good:?}"
+        );
+    }
+}
+
+#[test]
+fn find_similar_sends_url_to_find_similar_and_formats_results() {
+    let web = new_web(
+        br#"{"results":[{"title":"Similar","url":"https://example.com/s","highlights":["nearby"]},{"title":"Bad","url":"javascript:alert(1)"}]}"#.to_vec(),
+        200,
+    );
+    let gate = FixedGate(Verdict::Allow);
+    let out = similar_tool(&web, &gate)
+        .call(&json!({
+            "url": "https://example.com/a",
+            "numResults": 5, "includeDomains": ["example.com"], "maxCharacters": 500
+        }))
+        .unwrap();
+    let captured = crate::lock(&web.captured);
+    assert_eq!(captured.address, request::SIMILAR_ADDRESS);
+    assert_eq!(captured.method, Some(Method::Post));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&captured.body).unwrap(),
+        json!({
+            "url": "https://example.com/a", "numResults": 5,
+            "includeDomains": ["example.com"],
+            "contents": {"text": {"maxCharacters": 500}}
+        })
+    );
+    drop(captured);
+    assert!(out.report.contains("1. Similar - https://example.com/s"));
+    assert!(!out.report.contains("javascript:"));
+}
+
+#[test]
+fn find_similar_spec_and_validation_bound_arguments() {
+    let spec =
+        FindSimilarTool::with(&SilentWeb, &FixedGate(Verdict::Allow), Ok(KEY.to_owned())).spec();
+    assert_eq!(spec.name, "find_similar");
+    assert!(spec.description.contains("untrusted data"));
+    assert!(spec.description.contains("EXA_API_KEY"));
+    assert!(validate::SimilarArgs::parse(&json!({"url": "https://example.com/a"})).is_ok());
+    assert!(validate::SimilarArgs::parse(&json!({"documentId": "abc"})).is_ok());
+    assert!(validate::SimilarArgs::parse(&json!({})).is_err());
+    assert!(
+        validate::SimilarArgs::parse(&json!({"url": "https://example.com/a", "documentId": "abc"}))
+            .is_err()
+    );
+    assert!(validate::SimilarArgs::parse(&json!({"url": "file:///etc/passwd"})).is_err());
+    assert!(
+        validate::SimilarArgs::parse(&json!({"url": "https://example.com/a", "numResults": 101}))
+            .is_err()
+    );
+    assert!(
+        validate::SimilarArgs::parse(&json!({"url": "https://example.com/a", "unknown": 1}))
+            .is_err()
+    );
+    for bad in [
+        "https://",
+        "https:///path",
+        "https://user:secret@example.com",
+        "https://example.com/a\u{202e}",
+        "https://example.com/a\u{001f}",
+    ] {
+        assert!(
+            validate::SimilarArgs::parse(&json!({"url": bad})).is_err(),
+            "accepted {bad:?}"
+        );
+    }
+}
+
+#[test]
+fn gate_summaries_name_every_url_and_every_domain_on_one_line() {
+    struct Seen(Mutex<Vec<String>>);
+    impl Gate for Seen {
+        fn check(&self, effect: Effect) -> Verdict {
+            assert_eq!(effect.subject, Subject::Address(effect.summary));
+            crate::lock(&self.0).push(effect.summary.to_owned());
+            Verdict::Deny("no".to_owned())
+        }
+        fn settled(&self, _: Effect) -> Option<Verdict> {
+            None
+        }
+    }
+    let web = new_web(vec![], 200);
+    let gate = Seen(Mutex::new(vec![]));
+    let urls: Vec<String> = (0..20)
+        .map(|i| format!("https://example.com/{i}"))
+        .collect();
+    let _ = fetch_tool(&web, &gate).call(&json!({"urls": urls}));
+    let _ = similar_tool(&web, &gate).call(&json!({
+        "url": "https://example.com/from",
+        "includeDomains": ["a.example.com", "b.example.com"],
+        "excludeDomains": ["c.example.com"]
+    }));
+    let seen = crate::lock(&gate.0);
+    assert_eq!(seen.len(), 2);
+    let fetch = &seen[0];
+    assert!(fetch.starts_with(request::FETCH_SUBJECT));
+    assert!(!fetch.contains('\n'));
+    for i in 0..20 {
+        assert!(
+            fetch.contains(&format!("https://example.com/{i}")),
+            "{fetch}"
+        );
+    }
+    assert!(fetch.contains("count=20"));
+    let similar = &seen[1];
+    assert!(similar.starts_with(request::SIMILAR_SUBJECT));
+    assert!(!similar.contains('\n'));
+    assert!(similar.contains("from=https://example.com/from"));
+    assert!(similar.contains("includeDomains=a.example.com, b.example.com"));
+    assert!(similar.contains("excludeDomains=c.example.com"));
+}
+
+#[test]
+fn web_fetch_and_find_similar_share_the_exchanges_error_paths() {
+    let mut transport = new_web(vec![], 200);
+    transport.error = Some(WebError::Unsent(format!("dns failed for {KEY}")));
+    let big = format!(
+        "{{\"results\":[{{\"url\":\"https://example.com\",\"text\":\"{}\"}}]}}",
+        "a".repeat(request::RESPONSE_LIMIT + 10)
+    );
+    let cases: [(&str, FakeWeb); 3] = [
+        ("transport", transport),
+        ("auth", new_web(format!("bad key {KEY}").into_bytes(), 401)),
+        ("overflow", new_web(big.into_bytes(), 200)),
+    ];
+    for (label, web) in cases {
+        let result = fetch_tool(&web, &FixedGate(Verdict::Allow))
+            .call(&json!({"urls": ["https://example.com/a"]}));
+        let Err(ToolError::Failed(why)) = result else {
+            panic!("web_fetch {label} should fail");
+        };
+        let prefix = match label {
+            "auth" => "Exa fetch failed (HTTP 401): ",
+            _ => "Exa fetch failed: ",
+        };
+        assert!(why.starts_with(prefix), "{why}");
+        assert!(!why.contains(KEY), "{why}");
+        match label {
+            "auth" => assert!(why.contains("[redacted]"), "{why}"),
+            "overflow" => assert!(why.contains("too large"), "{why}"),
+            _ => {}
+        }
+
+        let result = similar_tool(&web, &FixedGate(Verdict::Allow))
+            .call(&json!({"url": "https://example.com/a"}));
+        let Err(ToolError::Failed(why)) = result else {
+            panic!("find_similar {label} should fail");
+        };
+        let prefix = match label {
+            "auth" => "Exa find_similar failed (HTTP 401): ",
+            _ => "Exa find_similar failed: ",
+        };
+        assert!(why.starts_with(prefix), "{why}");
+        assert!(!why.contains(KEY), "{why}");
+        match label {
+            "auth" => assert!(why.contains("[redacted]"), "{why}"),
+            "overflow" => assert!(why.contains("too large"), "{why}"),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn both_new_tools_gate_their_address_and_fail_closed_on_refusal() {
+    struct Seen(Verdict, Mutex<Option<String>>);
+    impl Gate for Seen {
+        fn check(&self, effect: Effect) -> Verdict {
+            *crate::lock(&self.1) = Some(effect.summary.to_owned());
+            assert_eq!(effect.needs, Needs::ReadOnlyNetwork);
+            assert!(matches!(effect.tool, "web_fetch" | "find_similar"));
+            assert_eq!(effect.subject, Subject::Address(effect.summary));
+            assert!(
+                effect.summary.starts_with(request::FETCH_SUBJECT)
+                    || effect.summary.starts_with(request::SIMILAR_SUBJECT)
+            );
+            self.0.clone()
+        }
+        fn settled(&self, _: Effect) -> Option<Verdict> {
+            None
+        }
+    }
+    for verdict in [
+        Verdict::Deny("no".to_owned()),
+        Verdict::Workspace,
+        Verdict::ReadOnly,
+    ] {
+        let seen = Seen(verdict, Mutex::new(None));
+        let web = new_web(br#"{"results":[]}"#.to_vec(), 200);
+        let result = fetch_tool(&web, &seen).call(&json!({"urls": ["https://example.com/a"]}));
+        assert!(matches!(result, Err(ToolError::Failed(why)) if why.starts_with("not allowed:")));
+        assert!(
+            crate::lock(&seen.1)
+                .as_deref()
+                .is_some_and(|s| s.starts_with(request::FETCH_SUBJECT))
+        );
+        assert_eq!(*crate::lock(&web.calls), 0);
+
+        let web = new_web(br#"{"results":[]}"#.to_vec(), 200);
+        let result = similar_tool(&web, &seen).call(&json!({"url": "https://example.com/a"}));
+        assert!(matches!(result, Err(ToolError::Failed(why)) if why.starts_with("not allowed:")));
+        assert!(
+            crate::lock(&seen.1)
+                .as_deref()
+                .is_some_and(|s| s.starts_with(request::SIMILAR_SUBJECT))
+        );
+        assert_eq!(*crate::lock(&web.calls), 0);
     }
 }

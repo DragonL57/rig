@@ -11,7 +11,7 @@ mod command;
 mod event;
 mod frame;
 
-pub use asked::{Adjustment, Answer, Approval, Asked, Choice, Group, Question, Reply};
+pub use asked::{Adjustment, Answer, Asked, Choice, Group, Question, Reply};
 pub use command::{Command, Done, Input, Offer, Running, Target};
 pub use event::{
     End, Event, JobEnd, JobKind, JobRow, Label, Outcome, Pace, Picture, Saved, Total, Turn, Update,
@@ -19,8 +19,6 @@ pub use event::{
 };
 pub use frame::{ToClient, ToServer};
 
-/// The input that switches to the next mode, as Shift+Tab sends it.
-pub const SHIFT_TAB: &str = "\u{1b}[Z";
 /// The input that raises the reasoning level, as Shift+Up sends it.
 pub const MORE_REASONING: &str = "\u{1b}[1;2A";
 /// The input that lowers the reasoning level, as Shift+Down sends it.

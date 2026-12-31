@@ -60,7 +60,7 @@ fn core_6_2_hooks_json_that_is_a_folder_invalidates_only_hooks() {
     let server = lab.server("still-served");
     plugin.servers(&[("still-served", &server)]);
     let model = Model::start(vec![connect("still-served"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert!(said(&model, 0).contains("PROBE-SKILL-MARK"));
     assert!(server.started());
 }
@@ -264,7 +264,7 @@ fn core_6_1_mcp_json_is_the_only_mcp_location() {
         connect("right-place"),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert!(right.started());
     assert!(!wrong.started());
 }
@@ -309,7 +309,7 @@ fn core_11_3_a_data_folder_that_cannot_be_made_leaves_the_skills() {
         program("print(await window.greet())"),
         Reply::done("Done."),
     ]);
-    let out = lab.exec(&model, &[&plugin], &["-y"], "go");
+    let out = lab.exec(&model, &[&plugin], &[], "go");
     ok(&out);
     assert!(
         said(&model, 0).contains("KEPT-SKILL-MARK"),

@@ -33,7 +33,7 @@
 # Note: the workflows a pull request made with the workflow's token starts wait for a person to
 # approve them. With a GitHub App (the variable RIG_APP_ID and the secret RIG_APP_KEY, docs/ci.md
 # says how), the post job pushes and opens the pull request with its token, and they run at once.
-# Adapt: `model`, the prompt, `allow` and `deny`; `jira-task` here and in the flow.
+# Adapt: `model` and the prompt; `jira-task` here and in the flow.
 #
 # Security: the work item's text is written by others: the agent reads it from a file, as data.
 # The model job's token reads and nothing else; the post job holds the write token and the Jira
@@ -119,11 +119,6 @@ jobs:
           ITEM: ${{ runner.temp }}/item.md
         with:
           model: anthropic/claude-haiku-5.5
-          allow: |
-            bash
-          deny: |
-            bash(git push *)
-            bash(git commit *)
           prompt: |
             Jira work item $KEY was handed to you. Its summary and description are in $ITEM: read
             it with cat. The working tree is this repository's default branch, or the branch an

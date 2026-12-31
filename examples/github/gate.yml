@@ -7,7 +7,7 @@
 # Needs: the secret OPENROUTER_API_KEY.
 # Adapt: the schedule, `model`, the prompt (the rule), the limits.
 #
-# Security: the job reads the repository and writes nothing; its token is read-only.
+# Security: the GITHUB_TOKEN is read-only (contents: read); rig itself runs with your normal file access.
 name: rig gate
 
 on:
@@ -33,7 +33,6 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         with:
           model: anthropic/claude-haiku-5.5
-          mode: plan # read-only, in the system's sandbox
           schema: |
             {"type":"object","properties":{"missing":{"type":"array","items":{"type":"string"}}},"required":["missing"]}
           prompt: |

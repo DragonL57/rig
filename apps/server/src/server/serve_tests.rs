@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use protocol::{Approval, Asked, Input, Reply, Target};
+use protocol::{Input, Target};
 
 use super::*;
 use crate::server::Ui;
@@ -107,47 +107,6 @@ fn words_typed_while_the_lanes_task_runs_are_for_the_task() {
     served.call(1, Command::Input(input));
     assert_eq!(served.done(1), Done::Ok);
     assert_eq!(lane.steered(), ["use the cache"]);
-}
-
-#[test]
-fn a_reply_reaches_the_question_waiting_under_its_id() {
-    let served = served();
-    let ui = Ui::new(Arc::clone(&served.peer)).for_lane("s1");
-    let asking = std::thread::Builder::new().name("asking".into());
-    let asking = asking
-        .spawn(move || ui.approve("bash", "ls", "this command", &|| false))
-        .unwrap();
-    let id = loop {
-        if let ToClient::Ask { id, session, asked } = served.out.recv_timeout(WAIT).unwrap() {
-            assert_eq!(session, "s1");
-            assert!(matches!(asked, Asked::Approve { .. }));
-            break id;
-        }
-    };
-    let reply = Reply::Approval(Approval::Always);
-    served
-        .to_server
-        .send(ToServer::Reply { id, reply })
-        .unwrap();
-    assert_eq!(asking.join().unwrap(), Approval::Always);
-}
-
-#[test]
-fn a_question_whose_task_stopped_is_withdrawn() {
-    let served = served();
-    let ui = Ui::new(Arc::clone(&served.peer)).for_lane("s1");
-    assert_eq!(
-        ui.approve("bash", "ls", "this command", &|| true),
-        Approval::No(None)
-    );
-    let asked = served.out.recv_timeout(WAIT).unwrap();
-    let ToClient::Ask { id, .. } = asked else {
-        panic!("{asked:?}");
-    };
-    assert_eq!(
-        served.out.recv_timeout(WAIT).unwrap(),
-        ToClient::Resolved { id }
-    );
 }
 
 #[test]

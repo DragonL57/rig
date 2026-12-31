@@ -63,8 +63,8 @@ impl Programs {
 }
 
 /// The first request `model` was sent holds the whole context of the workspace of
-/// [`Programs::agent`], nothing more and nothing in another place. The day and the mode's rules
-/// are the request's own: what they say is `context_tests.rs`' and `mode_tests.rs`' to hold.
+/// [`Programs::agent`], nothing more and nothing in another place. The day is the request's own:
+/// what it says is `context_tests.rs`' to hold.
 fn holds_the_context(home: &Home, model: &Model) {
     let request = &model.requests()[0];
     // What lasts between sessions, marked for the cache, then what is this one's.
@@ -82,7 +82,7 @@ fn holds_the_context(home: &Home, model: &Model) {
          Runtimes: python3, node, bun (for a script: use whichever makes the job simplest)\n\
          Search: `rg`\n\
          Pictures and PDFs: `cat` shows you one, or several at once, as large as you can see it, a \
-         long page in parts: look yourself, with no OCR, no cropping and no conversion\n{date}\n{mode}\n</environment>\n\n\
+         long page in parts: look yourself, with no OCR, no cropping and no conversion\n{date}\n</environment>\n\n\
          <repository>\nBranch: main\n\
          Changes (`git status --short`, as the session began):\n M parser.rs\n\
          Last commits:\nabc1234 The first commit\n</repository>\n</context>",
@@ -90,7 +90,6 @@ fn holds_the_context(home: &Home, model: &Model) {
         os = std::env::consts::OS,
         arch = std::env::consts::ARCH,
         date = line("Date: "),
-        mode = line("Mode: default: "),
     );
     assert_eq!(context, expected);
     let expected = format!(

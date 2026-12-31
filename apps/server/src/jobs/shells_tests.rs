@@ -32,7 +32,7 @@ fn in_exec_a_task_waits_for_a_command_it_started_in_the_background_and_reads_its
         says("Started it."),
         says("It built."),
     ];
-    composed(crate::modes::built("bypass"), false, replies, |rig| {
+    composed(false, replies, |rig| {
         rig.task("build it");
         let started = &results(rig)[0].1;
         assert!(
@@ -56,7 +56,7 @@ fn a_command_still_running_after_its_wait_goes_on_in_the_background_and_its_end_
         says("It runs on."),
         says("It printed both."),
     ];
-    composed(crate::modes::built("bypass"), false, replies, |rig| {
+    composed(false, replies, |rig| {
         rig.task("run it");
         let moved = &results(rig)[0].1;
         assert!(moved.starts_with("Still running after: "), "{moved}");

@@ -127,7 +127,7 @@ fn host_g4_an_acp_session_lists_skills_runs_hooks_and_reaches_servers() {
     let server = lab.server("weather");
     plugin.servers(&[("weather", &server)]);
     let model = Model::start(vec![lookup("weather"), Reply::done("Sunny.")]);
-    let mut acp = Acp::start(&lab, &model, &[&plugin], &["--mode", "bypass"]);
+    let mut acp = Acp::start(&lab, &model, &[&plugin], &[]);
     let session = acp.new_session();
     acp.prompt(&session, "what is the weather");
     acp.finish();

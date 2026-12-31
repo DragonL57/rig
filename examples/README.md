@@ -21,7 +21,7 @@ Each runs rig through its action, `DragonL57/rig@v0`, and was run in a test repo
    CI, with a spend limit (an OpenRouter key can have one).
 3. Do what its "Also needs" column says, if anything.
 4. Read the file's header: it says what the workflow does, what it needs, and what to change to
-   make it yours (the model, the prompt, the rules).
+   make it yours (the model and the prompt).
 
 From a clone of your repository, with [`gh`](https://cli.github.com) signed in, the review is:
 
@@ -41,7 +41,7 @@ git add .github/workflows/rig-review.yml && git commit -m "rig reviews pull requ
 | [ci-failure.yml](github/ci-failure.yml) | the tests fail on a pull request | reads the failed log, finds the cause in the code, says whether it is flaky; one comment it updates, and one rerun of the failed jobs when flaky | your tests workflow's `name:` on the line marked in the file |
 | [describe.yml](github/describe.yml) | a pull request opens or is marked ready for review | writes a summary, each change, the risk and the testing below the author's text, in a block it replaces | |
 | [release.yml](github/release.yml) | run by hand | picks the version bump and writes the notes in one answer; drafts a release a person publishes | tags like `v1.2.3`; with none, the first draft is `v0.1.0` |
-| [gate.yml](github/gate.yml) | daily, or by hand | checks a rule you state (here, that what the docs name exists in the code), read-only, and fails the job when the listed data shows it is not met | |
+| [gate.yml](github/gate.yml) | daily, or by hand | checks a rule you state (here, that what the docs name exists in the code), with a read-only `GITHUB_TOKEN`, and fails the job when the listed data shows it is not met | |
 | [jira.yml](github/jira.yml) | a Jira automation flow hands it a work item (a manual trigger, or a transition) | makes the change on the branch `rig/KEY` and runs the tests; opens a draft pull request named by the key, or pushes to the open one; comments on the work item | a Jira flow and a fine-grained token, as its header says; for the comment, `JIRA_API`, `JIRA_EMAIL` and the secret `JIRA_API_TOKEN`; "Allow GitHub Actions to create and approve pull requests" |
 | [deps.yml](github/deps.yml) | a pull request changes a manifest or a lockfile (Dependabot's, Renovate's or yours) | works out which packages move, reads what their new versions changed, searches the code for what that touches and runs the tests; one comment it updates: `safe`, `review` or `breaking`, with the lines that need a change | for Dependabot's pull requests, the key also as a Dependabot secret; your package managers' files in `paths` |
 | [audit.yml](github/audit.yml) | weekly, or by hand | explores the repository, runs its tests and linters, and keeps one issue labeled `rig-audit` as its latest report: opened or rewritten when it finds something worth a maintainer's time, closed when nothing of it holds | |
@@ -62,14 +62,12 @@ prompt is in the workflow, where you can read it, and so is what gets posted.
   job reads it with `jq`. `review.yml` puts a finding inline only on a line the diff shows, lists
   the rest in its summary, and drops one on the line of an earlier comment of its own or within 3
   lines of a finding it already keeps (the more severe first).
-- **What the agent may run.** In the default mode, a command no rule names runs in a sandbox with
-  no network that writes nothing outside the checkout, and never its `.git` (on Linux it only
-  reads); `apply_patch` changes the checkout's files;
-  what must reach further is refused, as no one is there to ask. `allow: bash` lets every command
-  run as it is, outside the sandbox. The checkout is throwaway and the job has no token that can
-  write, so nothing it changes is committed. `gate.yml` runs in `plan`, where nothing can change.
-  `rig.yml` denies `git commit` and `git push`; its change goes to the posting job as a patch,
-  which refuses one that touches `.github/` or `.git/`.
+- **What the agent may run.** Commands run in a sandbox with no network by default, writing
+  nothing outside the checkout and never its `.git` (on Linux it only reads). `bash` takes
+  `network: true` when a command needs the network. `apply_patch` changes the checkout's files.
+  The checkout is throwaway and the job has no token that can write, so nothing it changes is
+  committed. `rig.yml` hands its change to the posting job as a patch, which refuses one that
+  touches `.github/` or `.git/`.
 - **The key.** rig removes the provider key from the variables the commands it runs get. While
   the agent runs, rig is the only process of the step that holds it (the action runs rig in place
   of the step's shell), and on Linux rig cannot be read through `/proc` by a process without
@@ -77,8 +75,8 @@ prompt is in the workflow, where you can read it, and so is what gets posted.
   for rig and every command it runs, so none can become root to read it (`privileges`,
   [docs/ci.md](../docs/ci.md#security)); a step that needs `sudo` (`apt-get install`) runs before
   rig's. Still use a key made for CI, with a spend limit, and where the input is from strangers,
-  allow by name only what needs the network or the token (`allow: bash(gh pr view *)`): the rest
-  runs in the sandbox.
+  prefer commands that stay in the sandbox and reserve `network: true` for the ones that need the
+  network or the token.
 - **Who can trigger it.** `rig.yml` answers only those GitHub says may write to the repository
   (its permission API, not `author_association`, which a member who may only read has too). Pull
   requests from forks are skipped: they get no secrets, and their code would run next to the
@@ -111,5 +109,5 @@ prompt is in the workflow, where you can read it, and so is what gets posted.
   `version: system`. Without passwordless `sudo` it keeps the runner's privileges, and the summary
   says so.
 
-More in [docs/ci.md](../docs/ci.md): the action's inputs and outputs, rules in CI, keys and models,
+More in [docs/ci.md](../docs/ci.md): the action's inputs and outputs, sandbox in CI, keys and models,
 exit codes, and GitLab.

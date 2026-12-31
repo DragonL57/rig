@@ -1,6 +1,5 @@
-//! A session's settings from the client: the mode (v1's modes and the `mode` option in step), the
-//! model and its reasoning level, each taking effect at the next task; and the `/commands` rig
-//! carries out itself.
+//! A session's settings from the client: the model and its reasoning level, each taking effect
+//! at the next task; and the `/commands` rig carries out itself.
 
 use super::{Client, prompt, root};
 use crate::common::home::Home;
@@ -29,66 +28,6 @@ fn create(agent: &mut Client, home: &Home) -> (String, Value) {
     agent.call(2, "session/new", root(home));
     let created = agent.response(2)["result"].clone();
     (created["sessionId"].as_str().unwrap().to_string(), created)
-}
-
-#[test]
-fn v1_modes_and_the_mode_option_stay_in_step_and_plan_refuses_a_change() {
-    let home = Home::new();
-    let model = Model::start(vec![Reply::create("a.md", "a"), Reply::done("Done.")]);
-    let mut agent = Client::start(&home, &model);
-    agent.initialize(1);
-    let (session, created) = create(&mut agent, &home);
-    assert_eq!(created["modes"]["currentModeId"], "default");
-    let modes: Vec<&str> = (created["modes"]["availableModes"]
-        .as_array()
-        .unwrap()
-        .iter())
-    .map(|mode| mode["id"].as_str().unwrap())
-    .collect();
-    assert_eq!(modes, ["default", "plan", "bypass"]);
-    assert_eq!(
-        option(&created["configOptions"], "mode")["currentValue"],
-        "default"
-    );
-    let commands = agent.update("available_commands_update");
-    let names: Vec<&str> = (commands["availableCommands"].as_array().unwrap().iter())
-        .map(|command| command["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        names,
-        ["init", "diff", "status", "usage", "mode", "autocompact"]
-    );
-
-    agent.call(
-        3,
-        "session/set_mode",
-        json!({"sessionId":session,"modeId":"plan"}),
-    );
-    assert_eq!(agent.response(3)["result"], json!({}));
-    let told = agent.update("config_option_update");
-    assert_eq!(
-        option(&told["configOptions"], "mode")["currentValue"],
-        "plan"
-    );
-
-    agent.call(4, "session/prompt", prompt(&session, "Write a.md.", "a"));
-    let done = agent.response(4);
-    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
-    assert!(
-        !home.path().join("a.md").exists(),
-        "plan must not change files"
-    );
-
-    let set = json!({"sessionId":session,"configId":"mode","value":"default"});
-    agent.call(5, "session/set_config_option", set);
-    let options = agent.response(5)["result"]["configOptions"].clone();
-    assert_eq!(option(&options, "mode")["currentValue"], "default");
-    assert_eq!(
-        agent.update("current_mode_update")["currentModeId"],
-        "default"
-    );
-    agent.close(&session);
-    agent.finish();
 }
 
 #[test]
@@ -141,13 +80,9 @@ fn the_model_and_its_level_apply_from_the_next_task_and_bad_values_are_refused()
         "the task asks the model chosen"
     );
 
-    for (n, (config, value)) in [
-        ("nosuch", "x"),
-        ("model", "openrouter/no-such-model"),
-        ("mode", "nosuch"),
-    ]
-    .into_iter()
-    .enumerate()
+    for (n, (config, value)) in [("nosuch", "x"), ("model", "openrouter/no-such-model")]
+        .into_iter()
+        .enumerate()
     {
         let id = 10 + n as u64;
         let set = json!({"sessionId":session,"configId":config,"type":"id","value":value});
@@ -160,48 +95,6 @@ fn the_model_and_its_level_apply_from_the_next_task_and_bad_values_are_refused()
     }
     agent.close(&session);
     agent.finish();
-}
-
-#[test]
-fn a_mode_switched_in_an_editor_is_told_as_one_the_person_can_approve_in() {
-    // The gate asks the editor, so neither the session nor an agent it starts after the switch may
-    // read that no one is there to approve.
-    let home = Home::new();
-    let model = Model::start(vec![
-        Reply::done("Planned."),
-        Reply::call(
-            "agents",
-            json!({"action":"spawn","task":"Check the build.","name":"scout"}),
-        ),
-        Reply::only_for("You are `scout`", Reply::done("It builds.")),
-    ]);
-    let mut agent = Client::with_args(&home, &model, &["--mode", "plan"]);
-    agent.initialize(1);
-    let (session, _) = create(&mut agent, &home);
-    agent.call(3, "session/prompt", prompt(&session, "Plan it.", "a"));
-    agent.response(3);
-    let set = json!({"sessionId":session,"modeId":"default"});
-    agent.call(4, "session/set_mode", set);
-    assert_eq!(agent.response(4)["result"], json!({}));
-    agent.call(5, "session/prompt", prompt(&session, "Do it.", "b"));
-    agent.response(5);
-    agent.close(&session);
-    agent.finish();
-    let asked: Vec<String> = (model.requests().iter()).map(Value::to_string).collect();
-    let told = |request: &String| {
-        let (_, note) = request.split_once(r"<mode_change>\n")?;
-        Some(note.split_once("</mode_change>")?.0.to_string())
-    };
-    let of = |child: bool| {
-        (asked.iter())
-            .filter(|request| request.contains("You are `scout`") == child)
-            .find_map(told)
-            .expect("told of the mode")
-    };
-    for note in [of(false), of(true)] {
-        assert!(note.contains("is asked of the person"), "{note}");
-        assert!(!note.contains("no one is at"), "{note}");
-    }
 }
 
 #[test]
@@ -312,26 +205,13 @@ fn commands_rig_carries_out_answer_without_the_model_and_init_is_a_task() {
     agent.call(3, "session/prompt", prompt(&session, "/status", "a"));
     let said = agent.update("agent_message_chunk");
     assert!(
-        said["content"]["text"]
-            .as_str()
-            .unwrap()
-            .contains("default"),
+        said["content"]["text"].as_str().unwrap().contains("model"),
         "{said}"
     );
     assert_eq!(agent.response(3)["result"]["stopReason"], "end_turn");
 
-    agent.call(4, "session/prompt", prompt(&session, "/mode plan", "b"));
-    // The mode the task switched to is told within the task, before its response.
-    assert_eq!(agent.update("current_mode_update")["currentModeId"], "plan");
-    let told = agent.update("config_option_update");
-    assert_eq!(
-        option(&told["configOptions"], "mode")["currentValue"],
-        "plan"
-    );
-    assert_eq!(agent.response(4)["result"]["stopReason"], "end_turn");
-
     // A size typed is kept, and the command alone says which holds.
-    for (id, text) in [(5, "/autocompact 200k"), (6, "/autocompact")] {
+    for (id, text) in [(4, "/autocompact 200k"), (5, "/autocompact")] {
         agent.call(id, "session/prompt", prompt(&session, text, text));
         let said = agent.update("agent_message_chunk");
         let said = said["content"]["text"].as_str().unwrap();
@@ -340,8 +220,8 @@ fn commands_rig_carries_out_answer_without_the_model_and_init_is_a_task() {
     }
     assert!(model.requests().is_empty(), "no command asked the model");
 
-    agent.call(7, "session/prompt", prompt(&session, "/init", "c"));
-    assert_eq!(agent.response(7)["result"]["stopReason"], "end_turn");
+    agent.call(6, "session/prompt", prompt(&session, "/init", "c"));
+    assert_eq!(agent.response(6)["result"]["stopReason"], "end_turn");
     let asked = serde_json::to_string(&model.requests()).unwrap();
     assert!(asked.contains("AGENTS.md"), "/init is a task for the model");
     agent.close(&session);
@@ -403,31 +283,6 @@ fn the_way_a_conversation_is_compacted_is_one_option_all_sessions_share() {
 }
 
 #[test]
-fn v2_a_mode_switched_in_a_task_is_told_before_it_goes_idle() {
-    // v2 prompt lifecycle: "The Agent MUST send any pending updates for the foreground work that
-    // ended before sending its idle update."
-    let home = Home::new();
-    let model = Model::start(vec![]);
-    let mut agent = Client::start(&home, &model);
-    agent.initialize(2);
-    let (session, _) = create(&mut agent, &home);
-    agent.call(3, "session/prompt", prompt(&session, "/mode plan", "a"));
-    let first = agent.wait(|msg| {
-        let update = &msg["params"]["update"];
-        update["sessionUpdate"] == "config_option_update" || update["state"] == "idle"
-    });
-    let update = &first["params"]["update"];
-    assert_eq!(update["sessionUpdate"], "config_option_update", "{first}");
-    assert_eq!(
-        option(&update["configOptions"], "mode")["currentValue"],
-        "plan"
-    );
-    agent.wait(|msg| msg["params"]["update"]["state"] == "idle");
-    agent.close(&session);
-    agent.finish();
-}
-
-#[test]
 fn a_value_of_another_type_is_refused_and_changes_nothing() {
     // v2 session-config-options: "Agents MUST reject an unknown `configId` or invalid value,
     // including an unsupported value `type` or a `type` that doesn't match the option, with
@@ -437,23 +292,35 @@ fn a_value_of_another_type_is_refused_and_changes_nothing() {
     // one it offers, exactly as offered.
     let home = Home::new();
     let model = Model::start(vec![]);
+    let levels = {
+        let mut probe = Client::start(&home, &model);
+        probe.initialize(2);
+        let (session, created) = create(&mut probe, &home);
+        let levels = values(option(&created["configOptions"], "thought_level"));
+        probe.close(&session);
+        probe.finish();
+        levels
+    };
+    let good = levels.first().expect("at least one reasoning level");
+    let padded = format!(" {good} ");
+    let upper = good.to_uppercase();
     let cases = [
         (
             2,
             vec![
                 json!({"type":"boolean","value":true}),
-                json!({"type":"_custom","value":"plan"}),
-                json!({"value":"plan"}),
+                json!({"type":"_custom","value":good}),
+                json!({"value":good}),
                 json!({"type":"id","value":true}),
-                json!({"type":"id","value":" plan "}),
-                json!({"type":"id","value":"PLAN"}),
+                json!({"type":"id","value":padded}),
+                json!({"type":"id","value":upper}),
             ],
         ),
         (
             1,
             vec![
                 json!({"type":"boolean","value":true}),
-                json!({"value":" plan "}),
+                json!({"value":padded}),
             ],
         ),
     ];
@@ -461,10 +328,9 @@ fn a_value_of_another_type_is_refused_and_changes_nothing() {
         let mut agent = Client::start(&home, &model);
         agent.initialize(version);
         let (session, created) = create(&mut agent, &home);
-        let before = option(&created["configOptions"], "mode")["currentValue"].clone();
-        assert_eq!(before, "default");
+        let before = option(&created["configOptions"], "thought_level")["currentValue"].clone();
         for (n, fields) in bad.into_iter().enumerate() {
-            let mut set = json!({"sessionId":session,"configId":"mode"});
+            let mut set = json!({"sessionId":session,"configId":"thought_level"});
             for (key, value) in fields.as_object().unwrap() {
                 set[key] = value.clone();
             }
@@ -475,28 +341,27 @@ fn a_value_of_another_type_is_refused_and_changes_nothing() {
                 reply["error"]["code"], -32602,
                 "v{version} {fields}: {reply}"
             );
-            // Read back through a change that changes nothing: the mode is as it was.
-            let level = &option(&created["configOptions"], "thought_level")["currentValue"];
-            let same = json!({"sessionId":session,"configId":"thought_level","type":"id",
-                "value":level});
+            // Read back through a change that changes nothing: the level is as it was.
+            let same = json!({"sessionId":session,"configId":"compaction","type":"id",
+                "value":"trim"});
             agent.call(id + 100, "session/set_config_option", same);
             let options = agent.response(id + 100)["result"]["configOptions"].clone();
             assert_eq!(
-                option(&options, "mode")["currentValue"],
+                option(&options, "thought_level")["currentValue"],
                 before,
                 "v{version} {fields}"
             );
         }
         // v1 reads a type it does not know, of any kind, with a string, as the value's id.
         let good = match version {
-            1 => json!({"sessionId":session,"configId":"mode","type":42,"value":"plan"}),
-            _ => json!({"sessionId":session,"configId":"mode","type":"id","value":"plan"}),
+            1 => json!({"sessionId":session,"configId":"thought_level","type":42,"value":good}),
+            _ => json!({"sessionId":session,"configId":"thought_level","type":"id","value":good}),
         };
-        agent.call(30, "session/set_config_option", good);
+        agent.call(30, "session/set_config_option", good.clone());
         let options = agent.response(30)["result"]["configOptions"].clone();
         assert_eq!(
-            option(&options, "mode")["currentValue"],
-            "plan",
+            option(&options, "thought_level")["currentValue"],
+            good["value"],
             "v{version}"
         );
         agent.close(&session);

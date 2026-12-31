@@ -66,15 +66,11 @@ pub(super) fn initial_values(params: &Value) -> rpc::Result<Vec<(String, String)
 }
 
 impl Connection {
-    /// The settings a new session starts with: the person's model choice and mode.
+    /// The settings a new session starts with: the person's model choice and compaction.
     fn starting(&self) -> rpc::Result<Settings> {
         let saved = crate::choice::saved();
         let choice = crate::choice::resolve(&self.common.options.models, saved, None);
-        let mode = (self.common.modes)
-            .choose(self.common.options.mode.as_deref(), self.common.options.yes);
         Ok(Settings::new(
-            mode.map_err(Error::internal)?,
-            self.common.modes.clone(),
             choice.map_err(Error::internal)?,
             self.common.compacting.clone(),
         ))

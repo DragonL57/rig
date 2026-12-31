@@ -15,10 +15,10 @@ rig extends the agent you already use (Claude Code, another agent, a script of y
 ```bash
 rig exec --provider deepseek -m deepseek-flash "List the public functions in src/ that have no test"
 rig exec --schema @schema.json "Summarize the failing CI log in ci.log"
-rig exec --allow 'bash(cargo test *)' "Run the tests and say which fail and why"
+rig exec "Run the tests and say which fail and why"
 ```
 
-- With no rule it works in the workspace, in the `default` mode: its commands run in the sandbox, which writes only inside the workspace (never its `.git`; on Linux they only read) and opens no network, and its patches of the workspace's files are made. What must reach further is asked at the terminal when there is one, else refused. `--mode plan` keeps it read-only; `--allow` runs what a rule names as it is, outside the sandbox (in `plan`, still read-only), and `--deny` refuses it ([modes and rules](modes.md)).
+- Its commands run in the OS sandbox, which writes only inside the workspace (never its `.git`; on Linux they only read) and opens no network, and its patches change the workspace's files. When a command needs the internet, the model sets `network: true` on `bash`, which runs it outside the sandbox with your normal access ([sandbox and trust](modes.md)).
 - `--json` prints its events; the last, `run.completed`, has the answer, the session id, the cost and the time ([reference](reference.md#json-events)). `exec resume ID "…"` goes on in that session: a new conversation, told the earlier tasks and their answers, not what the helper read.
 - Several at once: make multiple tool calls in one turn (each returns stdout directly), or in a shell script start them in the background (`rig exec "…" > a.md & a=$!; rig exec "…" > b.md & b=$!; wait $a; wait $b`). `wait PID` gives that helper's exit code ([reference](reference.md#exit-codes)); each stops at `--timeout`, 30 minutes by default.
 - Check what a helper says before you act on it, as you would a colleague's.
@@ -70,7 +70,7 @@ The same skill, as a plugin:
 
 On an older Claude Code: `/plugin marketplace add DragonL57/rig`, then `/plugin install rig@rig`.
 
-In Claude Code, however the skill was installed: while it is active, its `allowed-tools` lets Claude run only local diagnostic commands without asking you: `rig --help`, `rig exec --help`, `rig doctor` and `rig decide --check`. Calls that send code or text to a model (`rig exec`, `rig decide`) go through your normal permission settings. As the skill grants these, Claude Code asks you once whether to use it; "don't ask again" keeps the answer (`Skill(rig:rig)` in your allow rules). Where no one is there to answer (`claude -p`, CI), allow `Skill(rig:rig)` plus the specific `Bash(...)` rules you want permitted (for example `Bash(rig decide *)` or `Bash(rig exec --mode plan *)`).
+In Claude Code, however the skill was installed: while it is active, its `allowed-tools` lets Claude run only local diagnostic commands without asking you: `rig --help`, `rig exec --help`, `rig doctor` and `rig decide --check`. Calls that send code or text to a model (`rig exec`, `rig decide`) go through your normal permission settings. As the skill grants these, Claude Code asks you once whether to use it; "don't ask again" keeps the answer (`Skill(rig:rig)` in your allow rules). Where no one is there to answer (`claude -p`, CI), allow `Skill(rig:rig)` plus the specific `Bash(...)` rules you want permitted (for example `Bash(rig decide *)` or `Bash(rig exec *)`).
 
 ### Other agents: the skill
 
@@ -80,7 +80,7 @@ In Claude Code, however the skill was installed: while it is active, its `allowe
 npx skills add DragonL57/rig
 ```
 
-It tells the agent when to use rig and when not to, how to offload read-only tasks (`rig exec --mode plan`) and parallel helpers, how to narrow `rg -l -0` candidates with `rig decide`, and what the safety and permission boundaries are. It ends with `rig exec --help` and `rig decide --help` as the release prints them; a test keeps that copy the binary's own.
+It tells the agent when to use rig and when not to, how to offload reading tasks (`rig exec`) and parallel helpers, how to narrow `rg -l -0` candidates with `rig decide`, and what the safety and permission boundaries are. It ends with `rig exec --help` and `rig decide --help` as the release prints them; a test keeps that copy the binary's own.
 
 ### AGENTS.md / CLAUDE.md
 
@@ -95,6 +95,6 @@ first time you use it.
 - `rig decide "<question>" --choices a,b [files]`: one of a few options about a long text, or
   about each of many files; after `rg -l` narrows the files, where the code does a thing whose
   name you do not know.
-- `rig exec --mode plan "<task>"`: a reading task with a short answer, on another model.
+- `rig exec "<task>"`: a reading task with a short answer, on another model.
 ```
 

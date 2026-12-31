@@ -59,13 +59,22 @@ pub(crate) fn whole<'c>(command: &'c str, input: Option<&str>) -> Cow<'c, str> {
 }
 
 impl BashTool<'_> {
-    pub(crate) fn ran(&self, command: &str, input: Option<&str>) -> Result<Ran, Undone> {
+    pub(crate) fn ran(
+        &self,
+        command: &str,
+        input: Option<&str>,
+        network: bool,
+    ) -> Result<Ran, Undone> {
         let whole = whole(command, input);
+        let mut effect_summary = summary(&whole);
+        if network {
+            effect_summary.push_str("  (with network)");
+        }
         let effect = Effect {
             tool: NAME,
             subject: Subject::Command(&whole),
-            summary: &summary(&whole),
-            needs: Needs::Sandbox,
+            summary: &effect_summary,
+            needs: if network { Needs::Open } else { Needs::Sandbox },
         };
         let scope = sandbox::permit(self.gate, effect)
             .map_err(|why| Undone::Refused(crate::refused(&why).to_string()))?;
@@ -116,7 +125,8 @@ impl BashTool<'_> {
             let _ = write!(
                 err,
                 "\n(This looks like the sandbox's refusal: {limits} A program's own commands never \
-                 leave it: `escalate` is the `bash` tool's.)"
+                 leave it: ask for `network: true` on the `bash` tool, or pass `true` as `sh`'s \
+                 third argument in the program.)"
             );
         }
         Ok(Ran { code, out, err })

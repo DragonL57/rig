@@ -18,7 +18,7 @@ and Rig (rule ids, ratchets, poke-then-pull sync).
 
 ## Bird's-eye view
 
-rig is a model in a loop over six tools: `bash`, through which it reads, searches and runs the checks, `apply_patch`, through which it changes files (B1-B5), `ask`, `agents`, `jobs` and `web_search`, Exa web search (B1, B6); where a session has MCP servers it is offered a seventh, `mcp`, whose programs call their tools (B1, B12). Plugins in the Agent Plugins format add skills, MCP servers and hooks without adding a tool of their own (G1-G7). A model on the person's machine is asked with fewer of them (K10). The loop decides; it knows no technology. Tools, stores and providers are technology behind ports. One composition root wires
+rig is a model in a loop over eight tools: `bash`, through which it reads, searches and runs the checks in a sandbox with no network by default, or with `network: true` when it needs the internet (B1, B3, B6), `apply_patch`, through which it changes files (B5), `ask`, `agents`, `jobs`, and Exa's `web_search`, `web_fetch` and `find_similar` (B1a); where a session has MCP servers it is offered a ninth, `mcp`, whose programs call their tools (B1, B12). Plugins in the Agent Plugins format add skills, MCP servers and hooks without adding a tool of their own (G1-G7). A model on the person's machine is asked with fewer of them (K10). The loop decides; it knows no technology. Tools, stores and providers are technology behind ports. One composition root wires
 them for a session. A session runs in a server, and an interface shows it through a protocol,
 in the same process: the server on its threads, the interface on its own, frames over channels
 between them. Nothing a person sees is known below the interface; nothing a model or a tool
@@ -30,7 +30,7 @@ does is known above the server.
                          apps/cli        the binary: the process, the terminal
                         ╱        ╲
            apps/tui             apps/server             composition root: the command line,
-           keys, drawing,       sessions, lanes, agents, jobs, modes, the gate's and the person's answers
+           keys, drawing,       sessions, lanes, agents, jobs and the person's answers
            its client             │
                 │                 │        packages/agent                  the core
                 │                 │        packages/tools, session, providers/*   adapters
@@ -187,6 +187,8 @@ The server's package is `server`, its library `rig`: the log's targets (`rig::se
 
 - **A1**: a tool asks the `Gate` before an effect outside the conversation, with a one-line
   summary that leaves nothing out. Only the app answers the gate; a tool never approves itself.
+  By the owner's decision (2026-12-31) the app's gate allows every effect: there is one mode, no
+  approval prompts, no allow/deny rules, while the OS sandbox still confines commands (B3, K5).
 - **A2**: a tool asks the person only through `Person`, answered only by the app.
 - **A3**: a path the model wrote (a command's `workdir`) goes through `Workspace` (`readable`),
   never opened without it.
@@ -204,38 +206,27 @@ The server's package is `server`, its library `rig`: the log's targets (`rig::se
 - **A6**: a data file (JSON, TOML) lives in the package that owns its meaning.
 - **A7**: a heavy dependency stays in the one adapter that needs it (TLS in the kit, the JavaScript
   engine and the pictures' decoders in `tools`, B12, B13); std first, and the release binary under
-  7 MiB.
+  10 MiB.
 - **A8**, **A9**: (retired.)
 
 ## Composition rules (the apps)
 
 - **K1**: the app composes, it does not know. No catalog data, wire format or provider rule in
   an app; if it needs a fact, a package exposes it.
-- **K2**: sessions, approvals, the person, modes, agents and jobs are the server's; keys, the
+- **K2**: sessions, the person, agents and jobs are the server's; keys, the
   composer, drawing, transcript selection and copy, `$EDITOR` and the clipboard the interface's.
-- **K3**: one person, one question at a time: every approval and `ask` goes through
+- **K3**: one person, one question at a time: every `ask` goes through
   `gate::one_question`, whichever thread asks, on the one lock of the person the run has
-  (`Shared::asking`), whether the gate asks at the terminal or through the interface.
+  (`Shared::asking`), whether the question comes at the terminal or through the interface.
 - **K4**: something that reaches a run from outside its calls is a kind in `arrivals.rs` (its
   policy and tag) posted to the lane's queue; the agent's inbox knows no source.
-- **K5**: a mode is a named set of rules (`allow`, `deny`) and what its commands reach (`reach`:
-  `anything`, `workspace` or `read-only`), and nothing else: the built-in ones (`default`, no rule,
-  reaching the workspace: its commands run without asking in the sandbox of B3 that writes only
-  inside the workspace, its patches of the workspace's files are made without asking, and what
-  must reach further (B6) is asked; `plan`, read-only: its commands run without asking, in the
-  read-only sandbox of B3, its patches are refused (B5), and a read-only `web_search` runs without
-  asking (B1a); `bypass`, everything allowed) and the
-  person's, from `~/.config/rig/settings.json`, where one may replace a built-in. `--allow` and `--deny` add
-  to the mode's. A deny refuses in every mode, including a `bash` deny on `web_search` (B1a); an
-  allow runs without asking, as it is (in a read-only mode, still in its sandbox); what no rule
-  settles and the reach does not cover is asked of the person, or refused when no one is there. A
-  read-only mode allows a read-only off-machine exchange (`Needs::ReadOnlyNetwork`, B1a) without
-  asking, since it changes nothing here, but refuses every effect that can change something beyond
-  its sandbox (an escalated command, a `.git` patch, an HTTP MCP call), whatever is allowed. Rules
-  come from the command line and
-  the person's settings only, never from the repository (a pull request would allow itself). A
-  mode changes only what the gate answers and the context's rules text; it never filters tools,
-  and no code branches on a mode's name.
+- **K5** (owner decision, 2026-12-31): there is one mode and no mode switching, no approval
+  prompts, and no allow/deny rules. The app's gate answers every effect with its scope: confined
+  for `bash` by default, open for an effect the model opted into (`bash` with `network: true`,
+  B6), and `apply_patch` writes files. No mode name, mode hint, mode rules or `<mode_change>`
+  note appears in the context, the interface's offers, or the command line. Plugin hooks (G5)
+  still run, and limits (F5) still bound a task. Rules come from the person's settings only,
+  never from the repository (a pull request would allow itself).
 
 - **K6**: one place maps failures to the exit-code contract (`exit.rs`); the `--json` events and
   exit codes change only with a schema bump and a CHANGELOG entry.
@@ -259,8 +250,9 @@ The server's package is `server`, its library `rig`: the log's targets (`rig::se
   model that has not seen what fails names a part for every module). Where some fail and others pass,
   a copy of the conversation is asked, beside the parts at work and in one question, which of those
   that pass ask for more than a check sees: they are begun, the others not, and with no clear answer
-  all are. No part is dropped unasked: a model told of it did not take up the work in it. A check is a command the model named, run as its own: the gate, the sandbox, the hooks (A1,
-  B3, G5). One that answered at once before any work is given a minute after, so a part hears of a loop
+  all are. No part is dropped unasked: a model told of it did not take up the work in it. A check
+  is a command the model named, run as its own with its hooks (G5). One that answered at once
+  before any work is given a minute after, so a part hears of a loop
   it wrote. A part is given what it needs once: of a long test its check runs, the places
   the check failed at; what a check says over and over, one time; and not the split itself, which no
   cache holds yet, but its own piece and what the others are called. Parts share a workspace, and often a build, in which one that does not compile fails the
@@ -269,7 +261,7 @@ The server's package is `server`, its library `rig`: the log's targets (`rig::se
   after its first calls (`Inbox::aside`), as it minds best what it read last; nothing else pushes it
   to split. It is quicker and costs more, so the person can turn it off (`split` in the settings).
   With `--plan`, each ready wave of a validated plan sends its read-only steps in one model reply
-  and keeps changes serial through the gate (F1, B1, B5).
+  and keeps changes serial (F1, B1, B5).
 - **K10** _checked_: a model on the person's own machine reads a few hundred tokens a second, answers
   one request at a time and minds little at once, so it is asked the lean way (owner, 2026-12-26):
   the rules in their short form (`lean.md` beside `prompt.md`, as general, C7), the tools for files
@@ -277,8 +269,7 @@ The server's package is `server`, its library `rig`: the log's targets (`rig::se
   answers, `mcp` while there are servers), with no `agents` and no `jobs`, so a command past its time
   is killed as an agent's is (B9), none of the forms an answer is drawn with, and no request or
   question of rig's own beside the task (a title, K9's). Aimed at 1,500 tokens before the person's
-  words. What keeps a run safe is the same and said in the same words: the gate, the sandbox, the
-  mode. `--lean` says when, else `lean` in the settings: `auto`, where the model runs on this
+  words. `--lean` says when, else `lean` in the settings: `auto`, where the model runs on this
   machine, `always` or `never`. It is decided in one place (`lean.rs`), as a conversation begins,
   and nothing below decides it again: the agent has its `Rules`. A conversation keeps the way
   it began, whatever model it goes on with (C4), and the person is told so when the model they switch
@@ -308,14 +299,15 @@ They are composed in the apps; the packages hold only the data and the rules eac
   milestone's detail and computes what to rewrite after a trigger, keeping finished steps.
   `--plan` drafts that plan in a fresh context, validates it before anything runs (one repair call
   on problems), runs each ready wave from the dependency graph (reads batched in one reply, changes
-  serial through the gate), writes the plan as a working file in the session directory for the
+  serial), writes the plan as a working file in the session directory for the
   person and sends the plan text in each wave's `<plan_data>` (the session directory is private,
   so the model cannot read that file), confirms `DONE: ...` step ids against the wave, and replans
   on control stagnation (at most two replans, then `AwaitPerson`). It is reached through `bash` and
   the existing tools, so no tool is added (B1, B5, C4, C8, C10, K8, K9, K11).
-- **F2** (execution): the gate, the sandbox, the modes and the tool descriptions carry the whole
-  safety policy (A1, B3, B5, K5). The gate answers every effect outside the conversation; a tool
-  never decides its own approval, and no new class of irreversible tool is introduced (C5).
+- **F2** (execution): `bash`, `apply_patch`, plugin hooks and the tool descriptions carry the
+  whole execution policy (A1, B1, B5, G5, K5). `bash` runs in the OS sandbox with no network
+  unless the model sets `network: true` (B3, B6); the gate port never asks the person, and a tool
+  never decides its own approval (C5).
 - **F3** (reflection): the strongest check the run can afford wins, starting with running the tests;
   the fresh-context reviewer of K12 is an optional step, bounded so a review cannot run forever
   (C9).
@@ -339,7 +331,7 @@ They are composed in the apps; the packages hold only the data and the rules eac
   frame is a notification, with no id.
 - **W2**: a frame holds protocol types only (`Command`, `Done`, `Event`, `Asked`, `Reply`); a
   frame's id is a number, a session's a string; times are `*_at` milliseconds since the epoch.
-- **W3**: what the server offers (its commands, its modes, the lanes it opens at most: the
+- **W3**: what the server offers (its commands, the lanes it opens at most: the
   protocol's `Offer`) is handed to the interface as it starts, with the channels, before any
   frame; no frame asks for it. The sessions work where the process does: the workspace the
   command line names, with the process's environment.
@@ -364,27 +356,25 @@ command is cut.
 
 - **B1**: the model's tools for files and commands are `bash` (`tools/src/shell/`), for reading,
   searching and running, and `apply_patch` (`tools/src/fs/patch/`), for every file it adds,
-  changes, deletes or moves. No other tool reads or writes a file for it; a capability is a
-  command, or a program the shell has. The one thing no command reaches is a session's MCP servers,
-  the editor's in an ACP lane and the plugins' (G4): they are `mcp`'s (`tools/src/mcp/`, B12),
-  offered only while there are any. A local server (stdio) runs under the command's own gate,
-  sandbox and process cleanup. One over Streamable HTTP (MCP 2025-11-25; owner, 2026-12-15,
-  CLI-019) is the network: rig itself is then on it, so each listing and each call of its tools
-  asks the gate as an effect beyond any sandbox (B6), and the exchange goes out through a port
-  (`contracts`' `web`) the app implements on the provider kit's client (A7), on named workers the
-  pool owns and joins (R2, R8). Only the main lane reaches these servers; the agent core and the
-  commands know no MCP.
-- **B1a** (owner decision, a new tool): `web_search` (`tools/src/websearch/`), Exa web search on
-  `EXA_API_KEY`, is the one capability other than HTTP MCP that reaches the network: it sends a
-  query to `https://api.exa.ai/search` through `contracts`' `web` port (A7), asks the gate as a
-  read-only off-machine effect (`Needs::ReadOnlyNetwork`, B6) with `tool: "bash"` and
-  `Subject::Address` — so `--allow bash` and `-y` authorize it, `--deny bash` blocks it in every
-  mode, and a read-only mode allows it without asking (K5) — and only `Verdict::Allow` lets it go
-  out.
+  changes, deletes or moves. `bash` reaches the network only when the model sets `network: true`
+  (B6). No
+  other tool reads or writes a file for it; a capability is a command, or a program the shell
+  has. The one thing no command reaches is a session's MCP servers, the editor's in an ACP lane
+  and the plugins' (G4): they are `mcp`'s (`tools/src/mcp/`, B12), offered only while there are
+  any. A local server (stdio) runs under the command's own process cleanup. One over Streamable
+  HTTP (MCP 2025-11-25; owner, 2026-12-15, CLI-019) goes out through the port (`contracts'`
+  `web`) the app implements on the provider kit's client (A7), on named workers the pool owns
+  and joins (R2, R8). Only the main lane reaches these servers; the agent core and the commands
+  know no MCP.
+- **B1a** (owner decision, three Exa tools): `tools/src/websearch/` offers `web_search`
+  (`POST https://api.exa.ai/search`), `web_fetch` (`POST https://api.exa.ai/contents`) and
+  `find_similar` (`POST https://api.exa.ai/find_similar`) on `EXA_API_KEY`, through `contracts'`
+  `web` port (A7). `bash` can reach any of these endpoints itself, so they are conveniences, not
+  a restriction.
   Every returned page is untrusted data (C5): control and bidi characters are stripped, non-http(s)
   URLs dropped, `EXA_API_KEY` redacted from output and errors, and answers held to 12,000 chars.
-  A 20 s deadline, a 1 MB answer cap and a full one-line query in the approval summary bound each
-  call. `EXA_API_KEY` is hidden from commands and MCP programs.
+  A 20 s deadline and a 1 MB answer cap bound each call. `EXA_API_KEY` is hidden from commands
+  and MCP programs.
 - **B2**: what the shell offers is the app's context to say, found on the process's `PATH`
   without running anything: the runtimes a script can be written in
   (`python3`, `node`, `bun`), named only when present. How to change a file well is the tools'
@@ -392,45 +382,30 @@ command is cut.
 - **B3**: a confined command runs in the operating system's sandbox, never a check of its text:
   on macOS Seatbelt (`sandbox-exec`, closed by default), on Linux Landlock with a seccomp filter.
   It reads every file but the app's own (the workspace's denied paths: its keys and sessions; on
-  macOS only, as Landlock cannot take a path out of what it lets read), opens no network or local
-  socket and reaches no other process (no Apple events, no launchd). What it
-  writes is the verdict's: a read-only command (a `read-only` mode's, K5; `Verdict::ReadOnly`)
-  writes only `/dev/null` and a temporary directory of its own; a workspace command (a
-  `workspace` mode's; `Verdict::Workspace`) writes there and inside the workspace too, but never
-  a `.git` in it, the workspace's own, a nested repository's or a new one (a hook written there
-  would run unconfined at the person's next commit there), nor the app's own paths. Where the
-  sandbox cannot keep every `.git` (on Linux: Landlock cannot take a path out of what it lets
-  write, and no tree is walked to find one), or the workspace is the home directory or holds it,
-  a workspace command is confined to reading. Where no sandbox can be set up, a read-only command is refused with the
-  reason, never run open; a workspace command is asked of the gate as one that must run as it is
-  (B6). Windows has none: there each command is asked or refused so, and the context says that
-  there is no sandbox, never that there is one.
-- **B6**: a command or a patch that must reach beyond its sandbox says so in its `Effect`
-  (`Needs::Open`), or is a read-only off-machine exchange (`Needs::ReadOnlyNetwork`): the model
-  asks for the first (`escalate` on `bash` and a monitor), a patch does for a path inside `.git`,
-  and every listing or call of an editor's HTTP MCP server does (B1); a `web_search` call declares
-  the second (B1a). Only a rule or the person lets a `Needs::Open` effect through: the gate asks
-  for it, as for any effect no rule settles, and a read-only mode refuses it whatever is allowed.
-  A read-only mode allows `Needs::ReadOnlyNetwork` without asking, since it changes nothing on the
-  machine (K5). An effect's subject says how a rule reads it (`Subject`): a
-  command part by part, as the shell splits it; a path, or an HTTP MCP server's whole address
-  (its query too) with the operation, as one text never split. What the person reads, and the
-  model, holds no secret of the server's: the address's query folded to `?…`, its header and
-  query values and its session's id taken out of the arguments, and a rule on an address with a
-  query never quoted, in the rules the model reads or in a refusal. A confined command that fails as a sandbox refuses (a write outside
-  the workspace, the network) says so in its report, so the model can ask again with `escalate`;
-  the model's word never widens the sandbox, it only decides whether the person is asked.
-- **B4**: a changed file is the gate's to allow, as any command is (A1): the summary is the whole
+  macOS only, as Landlock cannot take a path out of what it lets read), and opens no network or
+  local socket by default. What it writes is its scope: a confined command (`Needs::Sandbox`)
+  writes only `/dev/null` and a temporary directory of its own, and, where the sandbox can grant
+  it (macOS; on Linux Landlock cannot keep a `.git` out of a tree it lets write), the workspace
+  but no `.git` in it; a command with `network: true` runs outside the sandbox with network access
+  (B6). Where no sandbox can be set up, a confined command is refused with the reason, never run
+  open; on Windows there is none, so commands run with the person's normal access and the context
+  says so, never that there is a sandbox.
+- **B6**: `bash` takes `network: true` when the command needs the internet (a fetch, a package
+  install, an API call); the default is `false`, so ordinary commands run and tests pass without
+  network access. The model chooses it, and no person is asked (K5). `Needs::Open` tells the gate
+  to run `bash` outside the sandbox with network access (B3). Effects that reach an MCP server over
+  Streamable HTTP or an Exa tool go through
+  the `web` port (B1, B1a), without a gate approval.
+- **B4**: a changed file is reported to the gate as any command is (A1): the summary is the whole
   command, or the patch's files and what it does to each. Nothing records a command's or a
   patch's files: `/rewind` goes back in the conversation only.
 - **B5**: `apply_patch` takes the patch's text, not JSON: where a provider takes a tool of free
   text (the Responses API's custom tools, for a model the catalog says takes a grammar) it is
   offered so, with its grammar; elsewhere as a function with one string argument. `ToolSpec`
-  says which; the providers render it (L5: the agent knows neither). A read-only verdict refuses
-  a patch: a file written cannot be sandboxed.
+  says which; the providers render it (L5: the agent knows neither).
 - **B7** _checked_: a reply the output limit cut off never runs its last call as it stands: a cut
   command may be missing its end. A tool that can tell what of a cut call is whole makes that
-  part a call of its own, carried out as any call is, its hooks and gate shown what runs (G5),
+  part a call of its own, carried out as any call is, its hooks shown what runs (G5),
   and its result says where it stopped (`Tool::salvage`: `apply_patch` writes every file before
   the one the cut fell in, the one exception to a patch applied whole); any other cut call is
   answered unrun, with why, and reaches no hook, as nothing of it is dispatched. Replies are streamed (every host is asked to), so a cut
@@ -472,20 +447,17 @@ command is cut.
   JavaScript, taken as free text (B5): each server is an object in it and each of its tools a
   function; it makes many calls at once, computes on what they give, and the model reads what it
   prints. It runs in an engine (QuickJS) that is rig started again, a process of its own with
-  bounded memory, stack and time (R10), in the sandbox of a command that only reads (B3) where the
-  system has one. A session's programs share one, each finding the variables the ones before it
-  left: what one fetched, the next need not. The language there has no file, network or process in
-  it: what a program does it asks rig for, a line at a time, and rig does it as if the model had
-  called for it, each call with its hooks (G5) and its gate (A1), a server's secrets taken out of
-  what comes back; its `sh` is a command under `bash`'s rules, what it is handed to read judged with
-  it. Its calls come many at once, so the person's answer to one settles what it can for the rest: a
-  grant for the session those it covers, a no every call of that program. A program that awaits a
+  bounded memory, stack and time (R10), in the sandbox of a confined command where the system has
+  one (B3). A session's programs share one, each finding the variables the ones before it left:
+  what one fetched, the next need not. The language there has no file, network or process in it:
+  what a program does it asks rig for, a line at a time, and rig does it as if the model had called
+  for it, each call with its hooks (G5), a server's secrets taken out of what comes back; its `sh`
+  is a command under `bash`'s rules, what it is handed to read judged with it. A program that awaits a
   call for each item of a list in turn would wait for every one: once two follow each other down a
   list the server gave, rig makes the next ahead, and the program finds them answered. Only a tool
   whose server says that it reads (`readOnlyHint`) is called so, with the values the server gave,
-  through the same hooks and gate, and never where the person would be asked (`Gate::settled`);
-  anything else the program does lets go of what came ahead, and the person is told how many calls
-  it did not come to. Nothing goes wrong quietly: a command that fails throws, a call with no answer
+  through the same hooks, with what came ahead; anything else the program does also lets go of
+  what came ahead. Nothing goes wrong quietly: a command that fails throws, a call with no answer
   is told as one that may have been done, a number JavaScript would round comes as its text, and
   variables that are gone are said to be. What a tool takes its server says; what it gives most do
   not, and a model that does not know spends a turn on each tool to see. So rig learns it from the
@@ -527,21 +499,19 @@ cases cite the specification's sections.
   checked by flowschema behind a port, the server alone naming it (P8).
 - **G2**: plugins come from the command line (`--plugin-dir`) and the person's settings
   (`plugins` in `settings.json`), never from the repository: a pull request must not run its own
-  hooks (as K5 keeps rules out of it).
+  hooks (rules come from the person's settings only, as K5 keeps).
 - **G3**: a skill adds no tool. The app's context lists each skill the model may use, by its name,
   its description and where its `SKILL.md` is; the model reads it, and what it names, through
   `bash`. The person reaches a skill as a command, in the interface's `/` and in an ACP client's
   commands.
 - **G4**: a plugin's MCP servers are reached by the programs of `mcp` (B1, B12) in every lane that
-  runs the plugin, gated and stopped as the editor's are (R10), each started at its first use.
-  A server is the plugin's own program, as its hooks are: in a mode that reaches the workspace it
-  runs as it is (the person installed it, so the workspace's sandbox would keep nothing from it),
-  in a read-only mode in the read-only sandbox, its data folder writable in both. A server the
-  plugin names by its address (Streamable HTTP) is not its program but the network: each listing
-  and call is asked of the gate as an editor's remote server's is (B6), its address and headers
-  sent as the plugin wrote them.
+  runs the plugin, stopped as the editor's are (R10), each started at its first use.
+  A server is the plugin's own program, as its hooks are, in the sandbox of a confined command
+  (B3) with its data folder writable. A server
+  the plugin names by its address (Streamable HTTP) goes out through the web port as an editor's
+  remote server's does (B1), its address and headers sent as the plugin wrote them.
 - **G5**: hooks reach the agent through a port (`contracts`), never by name (L5, C1): the agent
-  calls it before each tool call (before the gate is asked: a hook's allow or deny settles what
+  calls it before each tool call (a hook's allow or deny settles what
   it can), after each call's result and before the model reads it, and when the model answers
   with no call (a `continue` is one more turn, with its reasons). A program of `mcp` is one such
   call, and each call it makes is another (B12). A session's start and each
@@ -658,12 +628,11 @@ cases cite the specification's sections.
   when it is a server on their machine, under `hosts` when it is any other.
 - **A tool capability:** an `action` of an existing tool, or the shell (B1), or a function a program
   of `mcp` finds (B12). A new tool is a decision recorded here.
-- **A new tool (owner decision): `web_search`**, Exa search on `EXA_API_KEY` (B1a, B6): it asks
-  the gate before the query leaves the machine, shares `--allow bash` / `-y` with HTTP MCP, hides
-  `EXA_API_KEY` from commands and MCP programs, and strips control and bidi characters, drops
-  non-http(s) URLs, redacts the key and enforces the 20 s / 1 MB / 12,000-character bounds (C5).
-  It runs without asking in a read-only mode (K5), while a `bash` deny still blocks it. It is
-  offered in the full tool set only; the lean set stays `bash` and `apply_patch` (K10).
+- **Exa tools (owner decision): `web_search`, `web_fetch`, `find_similar`**, on `EXA_API_KEY`
+  (B1a): they hide the key from commands and MCP programs, and strip control and bidi characters,
+  drop non-http(s) URLs, redact the key and enforce the 20 s / 1 MB / 12,000-character bounds
+  (C5). They are offered in the full tool set only; the lean set stays `bash` and `apply_patch`
+  (K10).
 - **A plugin capability:** what the Agent Plugins specification defines, in `packages/plugins`
   (G1-G7), with the conformance cases it answers.
 - **Something that reaches a run:** a kind in `arrivals.rs` and a post to the lane's queue (K4).
@@ -671,7 +640,7 @@ cases cite the specification's sections.
   shell steps only (no Node, no MCP server, no GitHub tool): it installs the release its own tag
   names, runs `rig exec` once, and hands back the answer, the exit code and the spend. The
   prompt, the rules and what is posted stay in the person's workflow, where they can read them
-  (C7, K5); the agent reaches GitHub, as anything else, with `gh` and `git` through `bash`. It
+  (C7); the agent reaches GitHub, as anything else, with `gh` and `git` through `bash`. It
   reads the exit codes and `--json` events (K6), so a schema bump updates it in the same commit.
   Ready-made workflows live in `examples/`, each run for real before it is published.
 - **A history stage:** a `Stage` in `agent/src/history.rs`, placed by its value in
@@ -693,7 +662,7 @@ cases cite the specification's sections.
 - **D5**, **D6**: (retired.)
 - **D7** (done): the split into crates. `apps/tui`, the interface: its client, `protocol` and
   its terminal libraries; the exec trace too (`Trace`), drawn from the protocol's events. `apps/server`,
-  the composition root: sessions, lanes, agents, jobs, modes, every package, and the
+  the composition root: sessions, lanes, agents, jobs, every package, and the
   command line's `Cli`; its run takes the terminal from the binary through its `Front` port.
   `apps/cli`, the binary: `main.rs`, the process's hardening, `terminal` (the `Front`: the
   interface in this process, each lane's trace), the tests that drive the interface's `App`

@@ -10,22 +10,12 @@ pub(super) fn admit(state: State, action: Action) -> Result<State, &'static str>
         (State::Plan, Action::Change) => Ok(State::Act),
         // A baseline check is allowed while planning; changes still need to go through `Act`.
         (State::Plan, Action::Check) => Ok(State::Check),
-        (State::Plan, Action::Finish) => {
-            Err("a change outside the workspace is not allowed while planning")
-        }
         (State::Act, Action::Read | Action::Change | Action::Other) => Ok(State::Act),
         (State::Act, Action::Check) => Ok(State::Check),
-        (State::Act, Action::Finish) => Err("a change outside the workspace needs a check first"),
         (State::Check, Action::Read | Action::Check | Action::Other) => Ok(State::Check),
         (State::Check, Action::Change) => Ok(State::Act),
-        (State::Check, Action::Finish) => Ok(State::Done),
-        (
-            State::AwaitPerson,
-            Action::Read | Action::Change | Action::Check | Action::Finish | Action::Other,
-        ) => Err("waiting for a person: nothing may run"),
-        (
-            State::Done,
-            Action::Read | Action::Change | Action::Check | Action::Finish | Action::Other,
-        ) => Err("the task has ended: nothing may run"),
+        (State::AwaitPerson, Action::Read | Action::Change | Action::Check | Action::Other) => {
+            Err("waiting for a person: nothing may run")
+        }
     }
 }

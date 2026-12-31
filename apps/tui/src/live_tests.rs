@@ -4,40 +4,11 @@ use crossterm::event::KeyCode;
 
 use super::*;
 use crate::style;
-use crate::test_support::{
-    approve, call, label, live_area as shown, press, queue, sent, sent_texts, typed,
-};
+use crate::test_support::{call, label, live_area as shown, press, queue, sent, sent_texts, typed};
 use protocol::{Event, Pace, Writing};
 
 fn app() -> App {
-    let mut app = App::new(
-        60,
-        20,
-        vec![
-            ("mode".into(), "show or switch the mode".into()),
-            ("model".into(), "pick the model".into()),
-        ],
-    );
-    app.modes = crate::test_support::modes();
-    app
-}
-
-#[test]
-fn idle_shows_the_current_mode_and_cycle_hint() {
-    let app = app();
-    let (lines, cursor) = render(&app, Instant::now());
-    assert_eq!(
-        lines.iter().map(style::plain).collect::<Vec<_>>(),
-        [
-            "─".repeat(60).as_str(),
-            "❯ Type a task, / for commands",
-            "─".repeat(60).as_str(),
-            "default mode · shift+tab to cycle"
-        ]
-    );
-    // The rules are dim: they frame the composer, they are not read.
-    assert!(lines[0].spans.iter().all(|span| span.style == style::dim()));
-    assert_eq!(cursor, Some(Cursor { row: 1, column: 2 }));
+    App::new(60, 20, vec![("model".into(), "pick the model".into())])
 }
 
 #[test]
@@ -51,11 +22,8 @@ fn what_the_session_spent_sits_at_the_right_of_the_footer_once_it_spent() {
             .unwrap_or_default()
             .to_string()
     };
-    assert_eq!(
-        footer(&app),
-        "default mode · shift+tab to cycle",
-        "nothing spent yet"
-    );
+    assert_eq!(footer(&app), "─".repeat(80), "nothing spent yet");
+    let spend80 = "24.1k in · 87% cached · 1.2k out · $0.042";
     let total = protocol::Total {
         input_tokens: 24_100,
         cached_tokens: 21_000,
@@ -67,7 +35,11 @@ fn what_the_session_spent_sits_at_the_right_of_the_footer_once_it_spent() {
     app.event(Event::Total(total), now);
     assert_eq!(
         footer(&app),
-        "default mode · shift+tab to cycle      24.1k in · 87% cached · 1.2k out · $0.042"
+        format!(
+            "{}{}",
+            " ".repeat(80 - crate::wrap::width(spend80)),
+            spend80
+        )
     );
     assert_eq!(
         footer(&app).chars().count(),
@@ -76,7 +48,14 @@ fn what_the_session_spent_sits_at_the_right_of_the_footer_once_it_spent() {
     );
     // A narrow terminal keeps the footer's own words.
     app.width = 50;
-    assert_eq!(footer(&app), "default mode · shift+tab to cycle");
+    assert_eq!(
+        footer(&app),
+        format!(
+            "{}{}",
+            " ".repeat(50 - crate::wrap::width(spend80)),
+            spend80
+        )
+    );
 }
 
 fn windowed(used: u64, window: u64) -> protocol::Total {
@@ -90,7 +69,7 @@ fn windowed(used: u64, window: u64) -> protocol::Total {
     }
 }
 
-/// The rendered footer starts with `default mode · shift+tab to cycle · {expected}` and keeps
+/// The rendered footer starts with `{expected}` and keeps
 /// the spend at the right edge of a 156-column terminal.
 fn fill_is(app: &App, now: Instant, expected: &str) {
     let line = shown(app, now)
@@ -98,9 +77,8 @@ fn fill_is(app: &App, now: Instant, expected: &str) {
         .last()
         .unwrap_or_default()
         .to_string();
-    let start = format!("default mode · shift+tab to cycle · {expected}");
     let spend = "9.7M in · 93% cached · 100.5k out · $0.101";
-    assert!(line.starts_with(&start), "{line}");
+    assert!(line.starts_with(expected), "{line}");
     assert!(line.ends_with(spend), "{line}");
     assert_eq!(line.chars().count(), 156, "{line}");
 }
@@ -120,18 +98,12 @@ fn the_footer_shows_how_full_the_models_context_window_is_and_updates_live() {
     app.event(Event::Total(windowed(15_700, 983_040)), now);
     assert_eq!(
         footer(&app, now),
-        format!(
-            "default mode · shift+tab to cycle · 2%/983k{}{spend}",
-            " ".repeat(71)
-        )
+        format!("2%/983k{}{spend}", " ".repeat(107))
     );
     app.event(Event::Total(windowed(134_567, 983_040)), now);
     assert_eq!(
         footer(&app, now + Duration::from_millis(100)),
-        format!(
-            "default mode · shift+tab to cycle · 14%/983k{}{spend}",
-            " ".repeat(70)
-        )
+        format!("14%/983k{}{spend}", " ".repeat(106))
     );
 }
 
@@ -143,8 +115,8 @@ fn the_context_fill_never_exceeds_one_hundred_percent() {
     assert_eq!(
         shown(&app, now).lines().last().unwrap_or_default(),
         format!(
-            "default mode · shift+tab to cycle · 100%/983k{}9.7M in · 93% cached · 100.5k out · $0.101",
-            " ".repeat(69)
+            "100%/983k{}9.7M in · 93% cached · 100.5k out · $0.101",
+            " ".repeat(105)
         )
     );
 }
@@ -186,34 +158,22 @@ fn the_context_fill_says_the_window_compactly_and_never_warns_of_compaction() {
     app.event(Event::Total(windowed(134_567, 1_000_000)), now);
     assert_eq!(
         shown(&app, now).lines().last().unwrap_or_default(),
-        format!(
-            "default mode · shift+tab to cycle · 13%/1M{}{spend}",
-            " ".repeat(72)
-        )
+        format!("13%/1M{}{spend}", " ".repeat(108))
     );
     app.event(Event::Total(windowed(140_000, 1_000_000)), now);
     assert_eq!(
         shown(&app, now).lines().last().unwrap_or_default(),
-        format!(
-            "default mode · shift+tab to cycle · 14%/1M{}{spend}",
-            " ".repeat(72)
-        )
+        format!("14%/1M{}{spend}", " ".repeat(108))
     );
     app.event(Event::Total(windowed(140_000, 262_144)), now);
     assert_eq!(
         shown(&app, now).lines().last().unwrap_or_default(),
-        format!(
-            "default mode · shift+tab to cycle · 53%/262k{}{spend}",
-            " ".repeat(70)
-        )
+        format!("53%/262k{}{spend}", " ".repeat(106))
     );
     app.event(Event::Total(windowed(140_000, 256_000)), now);
     assert_eq!(
         shown(&app, now).lines().last().unwrap_or_default(),
-        format!(
-            "default mode · shift+tab to cycle · 55%/256k{}{spend}",
-            " ".repeat(70)
-        )
+        format!("55%/256k{}{spend}", " ".repeat(106))
     );
 }
 
@@ -232,30 +192,13 @@ fn the_context_fill_keeps_the_spend_at_eighty_and_forty_columns() {
     assert_eq!(
         footer(&app),
         format!(
-            "default mode · 2%/983k{}9.7M in · 93% cached · 100.5k out · $0.101",
-            " ".repeat(16)
+            "2%/983k{}9.7M in · 93% cached · 100.5k out · $0.101",
+            " ".repeat(31)
         )
     );
     assert_eq!(footer(&app).chars().count(), 80);
     app.width = 40;
-    assert_eq!(footer(&app), "default mode · 2%/983k");
-}
-
-#[test]
-fn mode_stays_visible_while_typing_and_updates_for_every_mode() {
-    let now = Instant::now();
-    let mut app = app();
-    app.event(Event::TaskStarted("work".into()), now);
-    typed(&mut app, "follow up", now);
-    for mode in ["default", "plan", "bypass", "autonomous"] {
-        app.event(Event::Mode(mode.into()), now);
-        let screen = shown(&app, now);
-        assert!(
-            screen.contains(&format!("{mode} mode · shift+tab to cycle")),
-            "{screen}"
-        );
-        assert!(screen.contains("❯ follow up"), "{screen}");
-    }
+    assert_eq!(footer(&app), "2%/983k");
 }
 
 #[test]
@@ -267,14 +210,13 @@ fn working_shows_the_call_its_steps_the_time_and_the_queue() {
     app.event(call("c1", "agents", &wait), start);
     // What the agent it waits for did, as the server says it under the call (`agents/watch.rs`).
     app.event(Event::Step("scout: Ran cargo test".into()), start);
-    // Tab while it works keeps the entry for after the task; the session says the mode.
+    // Tab while it works keeps the entry for after the task.
     typed(&mut app, "then update the changelog", start);
     press(&mut app, KeyCode::Tab, start);
     let later = sent(&mut app);
     assert!(later[0].later, "for after the task");
     // The server keeps it, and says so.
     app.event(queue(false, &[], &[&later[0].text], &[]), start);
-    app.event(Event::Mode("plan".into()), start);
     insta::assert_snapshot!(shown(&app, start + Duration::from_millis(12_300)), @"
     ⠸ Waiting for agent scout
       └ scout: Ran cargo test
@@ -285,7 +227,6 @@ fn working_shows_the_call_its_steps_the_time_and_the_queue() {
     ────────────────────────────────────────────────────────────
     ❯ Type a task, / for commands
     ────────────────────────────────────────────────────────────
-    plan mode · shift+tab to cycle
     ");
 }
 
@@ -358,44 +299,7 @@ fn slash_lists_the_commands_under_the_prompt() {
     ────────────────────────────────────────────────────────────
     ❯ /
     ────────────────────────────────────────────────────────────
-      /mode       show or switch the mode
       /model      pick the model
-    default mode · shift+tab to cycle
-    ");
-}
-
-#[test]
-fn mode_breadcrumb_and_suggestions_fit_a_narrow_terminal() {
-    let now = Instant::now();
-    let mut app = app();
-    app.width = 20;
-    typed(&mut app, "/mode ", now);
-    let (lines, _) = render(&app, now);
-    assert!(shown(&app, now).contains("mode  ›"));
-    assert!(shown(&app, now).contains("review"));
-    assert!(lines.iter().all(|line| crate::wrap::line_width(line) <= 20));
-}
-
-#[test]
-fn a_long_command_in_an_approval_wraps_under_its_indent() {
-    // The question takes the composer's place, and the call's and the task's rows wait.
-    let now = Instant::now();
-    let mut app = App::new(50, 20, vec![]);
-    app.event(Event::TaskStarted("x".into()), now);
-    let summary = "cd /Users/me/site && wc -l index.html v2.html style.css && grep -n -i 'viewport' index.html";
-    app.asked(1, "", approve("bash", summary), now);
-    let (lines, _) = render(&app, now);
-    assert!(lines.iter().all(|line| crate::wrap::line_width(line) <= 50));
-    insta::assert_snapshot!(shown(&app, now), @"
-    • Run this command?
-      cd /Users/me/site && wc -l index.html v2.html
-      style.css && grep -n -i 'viewport' index.html
-
-    ❯ 1. Yes
-      2. Yes, and don't ask again for this command
-      3. No, and tell rig what to do differently
-
-      enter select · esc no · ctrl-c stop
     ");
 }
 
@@ -418,7 +322,6 @@ fn what_waits_reads_as_the_transcript_shows_it() {
         let key = crossterm::event::KeyEvent::new(code, crossterm::event::KeyModifiers::SHIFT);
         crate::event::Input::Key(key)
     };
-    app.input(shift(KeyCode::BackTab), now);
     app.input(shift(KeyCode::Up), now);
     // The server keeps them for after the task, behind them what came back from a monitor.
     let sent = sent_texts(&mut app);
@@ -428,14 +331,12 @@ fn what_waits_reads_as_the_transcript_shows_it() {
     assert!(!screen.contains('\u{1b}'), "{screen}");
     insta::assert_snapshot!(screen, @"
     ⠋ Working (0s · esc stop)
-    ⏎ shift+tab · next mode
     ⏎ more reasoning
     ≋ m · x
 
     ────────────────────────────────────────────────────────────
     ❯ Type a task, / for commands
     ────────────────────────────────────────────────────────────
-    default mode · shift+tab to cycle
     ");
 }
 
@@ -448,7 +349,7 @@ fn esc_closes_the_commands_slash_offers_and_keeps_other_text() {
     assert_eq!(
         shown(&app, now),
         format!(
-            "{rule}\n❯ Type a task, / for commands\n{rule}\ndefault mode · shift+tab to cycle",
+            "{rule}\n❯ Type a task, / for commands\n{rule}\n",
             rule = "─".repeat(60)
         )
     );
@@ -495,10 +396,12 @@ fn the_footer_counts_the_commands_and_monitors_the_session_shown_runs_in_the_bac
     let footer = |app: &App| {
         let (lines, _) = render(app, now);
         (lines.iter().map(style::plain))
-            .find(|line| line.starts_with("default mode"))
+            .find(|line| {
+                line.starts_with("2 shells") || line.starts_with("1 monitor") || line.is_empty()
+            })
             .unwrap_or_default()
     };
-    assert_eq!(footer(&app), "default mode · shift+tab to cycle");
+    assert_eq!(footer(&app), "");
     let rows = vec![
         row("a", protocol::JobKind::Shell),
         row("b", protocol::JobKind::Shell),
@@ -506,15 +409,9 @@ fn the_footer_counts_the_commands_and_monitors_the_session_shown_runs_in_the_bac
         row("d", protocol::JobKind::Schedule),
     ];
     app.event(Event::Jobs(rows), now);
-    assert_eq!(
-        footer(&app),
-        "default mode · shift+tab to cycle · 2 shells, 1 monitor"
-    );
+    assert_eq!(footer(&app), "2 shells, 1 monitor");
     app.event(Event::Jobs(vec![row("c", protocol::JobKind::Monitor)]), now);
-    assert_eq!(
-        footer(&app),
-        "default mode · shift+tab to cycle · 1 monitor"
-    );
+    assert_eq!(footer(&app), "1 monitor");
 }
 
 #[test]

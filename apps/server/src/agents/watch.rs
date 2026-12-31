@@ -1,6 +1,6 @@
-//! What an agent's run shows, and how its approvals read. Its calls go to its own view in the
+//! What an agent's run shows. Its calls go to its own view in the
 //! interface (the person switches to it) and, as one line each, under the call running in the
-//! main session; its turns count in the trace and in `--json` as the task's. Its approvals name
+//! main session; its turns count in the trace and in `--json` as the task's. Its questions name
 //! it, so the person knows which agent asks.
 
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -12,10 +12,8 @@ use contracts::gate::Gate;
 use tools::workspace::Workspace;
 
 use crate::compose::{Models, Rig, assemble};
-use crate::gate::Prompter;
 use crate::interrupt::Interrupt;
 use crate::jobs::{Jobs, Kit};
-use crate::mode::Mode;
 use crate::output::Output;
 // The binary's tests drive the server with these too.
 pub(crate) use crate::test_support::{Scratch, says, setup};
@@ -108,55 +106,26 @@ impl Chat for ScriptedChat {
     }
 }
 
-/// The terminal, with a person who types lines from a script, then nothing (a closed terminal);
-/// it remembers each question shown.
-#[derive(Default)]
-pub(crate) struct Typed {
-    lines: Mutex<VecDeque<&'static str>>,
-    pub(crate) asked: Mutex<Vec<String>>,
-}
-
-impl Typed {
-    pub(crate) fn new(lines: &[&'static str]) -> Self {
-        Self {
-            lines: Mutex::new(lines.iter().copied().collect()),
-            asked: Mutex::default(),
-        }
-    }
-}
-
-impl Prompter for &Typed {
-    fn ask(&self, question: &str) -> Option<String> {
-        self.asked.lock().unwrap().push(question.to_string());
-        self.lines.lock().unwrap().pop_front().map(str::to_string)
-    }
-}
-
 /// `n` answers that end a task well.
 pub(crate) fn answers(n: usize) -> Vec<Completion> {
     (0..n).map(|_| says("Done.")).collect()
 }
 
-/// Compose a run that starts in `mode` around a scripted model, in a fresh workspace, and run
-/// `work` with it. No terminal: nothing here may wait on a person.
-pub(crate) fn composed(
-    mode: Mode,
-    asks: bool,
-    replies: Vec<Completion>,
-    work: impl FnOnce(&mut Rig) -> i32,
-) {
-    composed_with(mode, asks, &ScriptedChat::new(replies), work);
+/// Compose a run around a scripted model, in a fresh workspace, and run `work` with it. No
+/// terminal: nothing here may wait on a person.
+pub(crate) fn composed(asks: bool, replies: Vec<Completion>, work: impl FnOnce(&mut Rig) -> i32) {
+    composed_with(asks, &ScriptedChat::new(replies), work);
 }
 
 /// [`composed`], around `chat`.
-/// As [`composed_with`] in the mode `bypass`, its lane shown in `ui`.
+/// As [`composed_with`], with its lane shown in `ui`.
 pub(crate) fn composed_in(
     ui: crate::server::Ui,
     chat: &dyn Chat,
     work: impl FnOnce(&mut Rig) -> i32,
 ) {
     let scratch = Scratch::new();
-    let (shared, mut seat) = setup(&scratch, crate::modes::built("bypass"), true);
+    let (shared, mut seat) = setup(&scratch, true);
     seat.ui = Some(ui.clone());
     let models = Models {
         chat,
@@ -167,14 +136,9 @@ pub(crate) fn composed_in(
     assemble(&shared, seat, models, &output, &Interrupt::new(), work);
 }
 
-pub(crate) fn composed_with(
-    mode: Mode,
-    asks: bool,
-    chat: &dyn Chat,
-    work: impl FnOnce(&mut Rig) -> i32,
-) {
+pub(crate) fn composed_with(asks: bool, chat: &dyn Chat, work: impl FnOnce(&mut Rig) -> i32) {
     let scratch = Scratch::new();
-    let (shared, seat) = setup(&scratch, mode, asks);
+    let (shared, seat) = setup(&scratch, asks);
     let models = Models {
         chat,
         live: None,

@@ -20,7 +20,7 @@ fn each_action_is_read_with_what_it_needs() {
             needs: Needs::Sandbox,
         })
     );
-    let escalated = action_of(&json!({"action": "monitor", "command": "x", "escalate": true}));
+    let escalated = action_of(&json!({"action": "monitor", "command": "x", "network": true}));
     assert!(matches!(
         escalated,
         Ok(Action::Monitor {

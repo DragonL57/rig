@@ -73,7 +73,6 @@ impl Lane {
     ) -> rpc::Result<(String, Self)> {
         let Common {
             options,
-            modes,
             compacting,
         } = common;
         let Place { workspace, servers } = place;
@@ -88,9 +87,6 @@ impl Lane {
                 choice.provider.how_to_sign_in(),
             ));
         }
-        let mode = modes
-            .choose(options.mode.as_deref(), options.yes)
-            .map_err(Error::internal)?;
         let mut session = history.start();
         session.workspace = cwd.to_string_lossy().into_owned();
         let journal = if let Some(id) = resumed {
@@ -106,9 +102,8 @@ impl Lane {
         }
         let path = std::env::var_os("PATH").unwrap_or_default();
         let plugins = crate::plugins::Plugins::loaded(&options.plugin_dirs);
-        let described = crate::mode::describe(&mode, true, form);
         let answer = crate::context::Answer::Plain;
-        let fresh = crate::commands::run::gathered(&cwd, described, answer, plugins.skills(), path);
+        let fresh = crate::commands::run::gathered(&cwd, answer, plugins.skills(), path);
         let context = fresh.resumed(&session, &cwd);
         let id = session.id.clone();
         let title = (!session.title.is_empty()).then(|| session.title.clone());
@@ -116,12 +111,7 @@ impl Lane {
             Some(journal) => journal,
             None => Journal::new(&history.dir, &id, &cwd)?,
         };
-        let settings = Settings::new(
-            mode.clone(),
-            modes.clone(),
-            choice.clone(),
-            compacting.clone(),
-        );
+        let settings = Settings::new(choice.clone(), compacting.clone());
         let mcp = Arc::new(plugins.pool());
         mcp.replace(servers, false).map_err(Error::params)?;
         let shared = Shared {
@@ -130,10 +120,7 @@ impl Lane {
             workspace,
             history,
             fresh,
-            started: mode,
-            modes: modes.clone(),
             choice,
-            terminal: true,
             asks: form,
             asking: Default::default(),
             drawing: None,
@@ -147,7 +134,6 @@ impl Lane {
             ui: Some(ui),
             schema: None,
             mcp: Some(Arc::clone(&mcp)),
-            mode: Some(settings.cell()),
         };
         let worker = Worker::start(shared, seat, mail).map_err(Error::internal)?;
         Ok((

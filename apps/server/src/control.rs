@@ -1,9 +1,8 @@
 //! The state machine of a task, its progress and the policy that enforces its arrows (the control
 //! loop of the five-part design). The model suggests a call and the table decides: a move with no
 //! arrow is refused in code before any hook or tool runs. The tool list stays the same so the
-//! prompt cache holds (C4), and modes stay named sets of rules (K5): state limits execution, not
-//! the prompt, and no code branches on a mode's name. Tool names are classified here in the app,
-//! never in `packages/agent` (L5, C1).
+//! prompt cache holds (C4): state limits execution, not the prompt. Tool names are classified
+//! here in the app, never in `packages/agent` (L5, C1).
 
 use std::sync::Mutex;
 
@@ -29,12 +28,10 @@ pub(crate) enum State {
     Plan,
     /// Carrying out changes; a check moves to `Check`.
     Act,
-    /// Checking the work; a change moves back to `Act`, a finished check to `Done`.
+    /// Checking the work; a change moves back to `Act`, a stall to `Plan` or `AwaitPerson`.
     Check,
     /// Two rounds stalled: ask the person and run nothing until they answer.
     AwaitPerson,
-    /// The exit arrow has been taken.
-    Done,
 }
 
 impl State {
@@ -45,7 +42,6 @@ impl State {
             Self::Act => "Act",
             Self::Check => "Check",
             Self::AwaitPerson => "AwaitPerson",
-            Self::Done => "Done",
         }
     }
 
@@ -55,7 +51,6 @@ impl State {
             "Act" => Some(Self::Act),
             "Check" => Some(Self::Check),
             "AwaitPerson" => Some(Self::AwaitPerson),
-            "Done" => Some(Self::Done),
             _ => None,
         }
     }
@@ -67,8 +62,6 @@ pub(crate) enum Action {
     Read,
     Change,
     Check,
-    /// An effect that leaves the sandbox and changes the outside world.
-    Finish,
     /// A helper or a question: it does not move the state.
     Other,
 }
@@ -77,20 +70,11 @@ impl Action {
     /// Which action `call` asks for, with `is_check` naming the app's check commands (C2).
     pub(crate) fn of(call: &ToolCall, is_check: &dyn Fn(&ToolCall) -> bool) -> Self {
         match call.name.as_str() {
-            // `escalate` is the tool's own word for an effect beyond the sandbox (B6), not a
-            // guess at what the command's text means.
-            "bash"
-                if call
-                    .arguments
-                    .get("escalate")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false) =>
-            {
-                Self::Finish
-            }
+            // `network: true` leaves the OS sandbox for network access; it does not make the
+            // command an exit arrow (Codex's model: the boundary is the OS, not a state).
             "bash" if is_check(call) => Self::Check,
             "bash" | "apply_patch" => Self::Change,
-            "web_search" => Self::Read,
+            "web_search" | "web_fetch" | "find_similar" => Self::Read,
             "agents" | "jobs" | "mcp" | "ask" => Self::Other,
             _ => Self::Other,
         }
@@ -186,12 +170,17 @@ impl Control {
         })
     }
 
-    /// Rebuild the state and progress from a resumed session's events (K8, K9).
+    /// Rebuild the state and progress from a resumed session's events (K8, K9). A `Turn` event
+    /// closes its task: a new task starts fresh, while a task interrupted before it ended is
+    /// rebuilt from the events after the last `Turn`.
     pub(crate) fn resume(&self, events: &[Event]) {
         let mut guard = lock(&self.guard);
-        guard.progress = Progress::default();
-        guard.stagnation = None;
-        for event in events {
+        *guard = Guard::default();
+        let from = events
+            .iter()
+            .rposition(|event| event.kind == EventKind::Turn)
+            .map_or(0, |at| at + 1);
+        for event in &events[from..] {
             match event.kind {
                 EventKind::State => {
                     if let Some(state) = event
@@ -204,10 +193,16 @@ impl Control {
                     }
                 }
                 EventKind::Outcome => match guard.progress.observe(&event.detail) {
-                    Stagnation::None => guard.stagnation = None,
-                    Stagnation::Replan(n) => guard.stagnation = Some(Stagnation::Replan(n)),
+                    Stagnation::None => {
+                        guard.stagnation = None;
+                    }
+                    Stagnation::Replan(n) => {
+                        guard.stagnation = Some(Stagnation::Replan(n));
+                        guard.state = State::Plan;
+                    }
                     Stagnation::AwaitPerson(n) => {
                         guard.stagnation = Some(Stagnation::AwaitPerson(n));
+                        guard.state = State::AwaitPerson;
                     }
                 },
                 EventKind::Turn | EventKind::Approval | EventKind::Lesson => {}

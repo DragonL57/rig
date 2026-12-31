@@ -14,7 +14,7 @@ fn a_message_sent_while_a_command_runs_reaches_the_task() {
         Reply::call("bash", json!({"command": until_file("go")})),
         Reply::done("Noted."),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("wait a little").press(key::ENTER);
     term.wait_for("Running for i in", LONG);
     term.type_text("also check the README").press(key::ENTER);
@@ -47,7 +47,7 @@ fn a_message_sent_while_the_parts_of_a_job_are_written_is_read_at_once_and_they_
         Reply::only_for("The person wrote to you", Reply::done("I read it.")),
         Reply::only_for("agent=\\\"birch\\\"", Reply::done("Both are written.")),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("write two files").press(key::ENTER);
     term.wait_for("Agent \"ash\" finished", LONG);
     term.wait_for("Running for i in", LONG);

@@ -48,7 +48,6 @@ validate() {
   [ -z "${INPUT_MAX_TURNS:-}" ] || in_range "$INPUT_MAX_TURNS" 10000 || die "max-turns is a number from 1 to 10000"
   in_range "${INPUT_TIMEOUT:-900}" 86400 || die "timeout is a number of seconds from 1 to 86400"
   [[ -z ${INPUT_BUDGET:-} || ( $INPUT_BUDGET =~ ^([0-9]+\.?[0-9]*|\.[0-9]+)$ && $INPUT_BUDGET =~ [1-9] ) ]] || die "budget is an amount in dollars above 0"
-  [[ -z ${INPUT_MODE:-} || $INPUT_MODE =~ ^[A-Za-z0-9_-]+$ ]] || die "mode is a name"
   [[ -z ${INPUT_PRIVILEGES:-} || $INPUT_PRIVILEGES =~ ^(drop|keep)$ ]] || die "privileges is drop or keep"
   [[ -z ${INPUT_INSTRUCTIONS_FROM:-} || $INPUT_INSTRUCTIONS_FROM =~ ^[0-9A-Za-z._/^~][0-9A-Za-z._/^~-]*$ ]] ||
     die "instructions-from is base or a git revision"
@@ -98,17 +97,6 @@ install_rig() {
 # that is not set stays as written. Perl only reads %ENV here: nothing in the text is evaluated.
 expand() {
   perl -pe 's#\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))#exists $ENV{$1 // $2} ? $ENV{$1 // $2} : $&#ge'
-}
-
-# rules FLAG LINES: one --allow or --deny for each non-blank line.
-rules() {
-  local line
-  while IFS= read -r line; do
-    line=${line%$'\r'}
-    line=${line#"${line%%[![:space:]]*}"}
-    line=${line%"${line##*[![:space:]]}"}
-    [ -z "$line" ] || cmd+=("$1" "$line")
-  done <<<"$2"
 }
 
 # A line for the summary, under its table.
@@ -449,9 +437,6 @@ prepare() {
   [ -z "${INPUT_MAX_TURNS:-}" ] || cmd+=(--max-turns "$INPUT_MAX_TURNS")
   [ -z "${INPUT_BUDGET:-}" ] || cmd+=(--budget "$INPUT_BUDGET")
   [ -z "${INPUT_SCHEMA:-}" ] || cmd+=(--schema "$INPUT_SCHEMA")
-  [ -z "${INPUT_MODE:-}" ] || cmd+=(--mode "$INPUT_MODE")
-  rules --allow "${INPUT_ALLOW:-}"
-  rules --deny "${INPUT_DENY:-}"
   read -r -d '' -a extra <<<"${INPUT_ARGS:-}" # every line, split on blanks
   # The prompt is stdin (`-`), a file, so no length limit of an argument applies.
   printf '%s\0' "${cmd[@]}" ${extra[@]+"${extra[@]}"} - >"$dir/args"

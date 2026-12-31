@@ -15,7 +15,6 @@ fn the_command_line_is_well_formed() {
 #[test]
 fn a_prompt_runs_with_its_options() {
     let cli = parse(&[
-        "-y",
         "-C",
         "/tmp",
         "--provider",
@@ -35,7 +34,7 @@ fn a_prompt_runs_with_its_options() {
     assert_eq!(joined(&cli.prompt).as_deref(), Some("fix the tests"));
     assert!(cli.command.is_none());
     let run = cli.run;
-    assert!(run.yes && run.json);
+    assert!(run.json);
     assert_eq!(run.cd, Some(PathBuf::from("/tmp")));
     assert_eq!(run.models.provider.as_deref(), Some("openai"));
     assert_eq!(run.models.model.as_deref(), Some("openai/gpt-5-mini"));
@@ -154,8 +153,6 @@ fn resume_takes_an_id_or_the_last_session() {
         (id.map(String::from), prompt)
     };
     let owned = |id: Option<&str>, prompt: &str| (id.map(String::from), Some(prompt.to_string()));
-    let by_id = resume(&["resume", "1700000000-ab12", "go on", "-y"]);
-    assert!(by_id.run.yes);
     let id = Some("1700000000-ab12");
     assert_eq!(
         target(&["resume", "1700000000-ab12", "go on"]),
@@ -170,7 +167,7 @@ fn resume_takes_an_id_or_the_last_session() {
     assert_eq!(target(&["resume", "--last", "a", "b"]), owned(None, "a b"));
     let words = ["resume", "--last", "now", "update", "the", "readme"];
     assert_eq!(target(&words), owned(None, "now update the readme"));
-    let words = ["resume", "1700000000-ab12", "go", "on", "-y"];
+    let words = ["resume", "1700000000-ab12", "go", "on"];
     assert_eq!(target(&words), owned(id, "go on"));
     let missing = parse(&["resume"]).unwrap_err();
     assert_eq!(missing.kind(), ErrorKind::MissingRequiredArgument);
@@ -185,6 +182,13 @@ fn removed_and_unknown_flags_are_usage_errors() {
         "--keep-open",
         "--headless",
         "--trace",
+        "-y",
+        "--yolo",
+        "--dangerously-skip-permissions",
+        "--mode",
+        "--permission-mode",
+        "--allow",
+        "--deny",
     ] {
         let error = parse(&[flag, "x"]).unwrap_err();
         assert!(error.use_stderr(), "{flag}");
@@ -205,12 +209,11 @@ fn removed_and_unknown_flags_are_usage_errors() {
 #[test]
 fn exec_runs_one_task() {
     for name in ["exec", "e"] {
-        let Some(Command::Exec(exec)) = parse(&[name, "--json", "-y", "fix it"]).unwrap().command
-        else {
+        let Some(Command::Exec(exec)) = parse(&[name, "--json", "fix it"]).unwrap().command else {
             panic!("{name} is not exec")
         };
         assert_eq!(joined(&exec.prompt).as_deref(), Some("fix it"));
-        assert!(exec.run.json && exec.run.yes && exec.command.is_none());
+        assert!(exec.run.json && exec.command.is_none());
     }
     let Some(Command::Exec(exec)) = parse(&["exec", "resume", "--last", "go on"])
         .unwrap()
@@ -233,27 +236,6 @@ fn print_and_continue_are_flags() {
     let resumed = parse(&["-c"]).unwrap();
     assert!(resumed.resume_last && resumed.prompt.is_empty());
     assert!(parse(&["-c", "-p", "go on"]).unwrap().print);
-    for alias in ["--yolo", "--dangerously-skip-permissions"] {
-        assert!(parse(&[alias, "x"]).unwrap().run.yes, "{alias}");
-    }
-}
-
-#[test]
-fn the_mode_is_a_flag_with_its_other_spellings_and_conflicts_with_yes() {
-    assert_eq!(
-        parse(&["--mode", "plan", "x"]).unwrap().run.mode,
-        Some("plan".to_string())
-    );
-    let Some(Command::Exec(exec)) = parse(&["exec", "--permission-mode", "bypass", "x"])
-        .unwrap()
-        .command
-    else {
-        panic!("not exec")
-    };
-    assert_eq!(exec.run.mode.as_deref(), Some("bypass"));
-    assert_eq!(parse(&["x"]).unwrap().run.mode, None);
-    let conflict = parse(&["-y", "--mode", "plan", "x"]).unwrap_err();
-    assert_eq!(conflict.kind(), ErrorKind::ArgumentConflict);
 }
 
 #[test]
@@ -291,9 +273,8 @@ fn help_and_version_are_not_errors() {
 
 #[test]
 fn a_prompt_needs_no_quotes_and_commands_still_parse() {
-    let cli = parse(&["make", "a", "landing", "page", "-y"]).unwrap();
+    let cli = parse(&["make", "a", "landing", "page"]).unwrap();
     assert_eq!(joined(&cli.prompt).as_deref(), Some("make a landing page"));
-    assert!(cli.run.yes, "an option after the words is still an option");
     assert!(cli.command.is_none());
     let Some(Command::Exec(exec)) = parse(&["exec", "fix", "the", "tests"]).unwrap().command else {
         panic!("exec")

@@ -31,22 +31,21 @@ pub(super) fn begin(rig: &mut Rig<'_>, goal: &str) {
         summary: &summary,
         needs: Needs::Sandbox,
     };
-    match rig.gate.check(effect) {
-        Verdict::Allow | Verdict::Workspace => match spec::init(root, goal) {
+    let verdict = rig.gate.check(effect);
+    if matches!(verdict, Verdict::Allow | Verdict::Workspace) {
+        match spec::init(root, goal) {
             Ok(files) => rig
                 .output
                 .note(&format!("spec: initialized {} files\n", files.len())),
             Err(why) => rig
                 .output
                 .note(&format!("spec: could not initialize: {why}\n")),
-        },
-        Verdict::ReadOnly => rig
-            .output
-            .note("spec: not initialized; read-only mode cannot change files\n"),
-        Verdict::Deny(reason) => rig.output.note(&format!(
+        }
+    } else if let Verdict::Deny(reason) = verdict {
+        rig.output.note(&format!(
             "spec: not initialized; {}\n",
             crate::printable::one_line(&reason)
-        )),
+        ));
     }
 }
 

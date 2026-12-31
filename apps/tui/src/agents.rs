@@ -93,8 +93,7 @@ impl App {
                 self.lane_ended(at);
                 return None;
             }
-            event @ (Event::Mode(_)
-            | Event::Step(_)
+            event @ (Event::Step(_)
             | Event::LaneStarted { .. }
             | Event::Saved(..)
             | Event::Show(_)

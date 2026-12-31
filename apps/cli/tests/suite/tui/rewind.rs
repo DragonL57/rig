@@ -9,10 +9,13 @@ use crate::common::term::{Term, key};
 #[test]
 fn esc_esc_rewinds_the_conversation_and_leaves_the_files() {
     let model = Model::start(vec![
-        Reply::call("bash", json!({"command": "echo hello > notes.txt"})),
+        Reply::call(
+            "bash",
+            json!({"command": "echo hello > notes.txt", "network": true}),
+        ),
         Reply::done("Created notes.txt."),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("create notes.txt").press(key::ENTER);
     term.wait_for("Worked for", LONG);
     assert!(said(&model, 0).contains("Goal: create notes.txt"));

@@ -8,8 +8,6 @@ pub enum Event {
     /// A quiet line; its rows are kept as they are.
     Note(String),
     Error(String),
-    /// The mode changed: its name, `default` included.
-    Mode(String),
     /// A task began, as the transcript shows it (`≋ ticks · tick 1` for a monitor's lines).
     TaskStarted(String),
     /// A call began: `call` is its id, the same on its result.
@@ -193,12 +191,8 @@ pub enum Outcome {
         shown: String,
         pictures: Vec<Picture>,
     },
-    /// The model is told why; `declined` when the person refused the call.
-    Failed {
-        why: String,
-        declined: bool,
-        pictures: Vec<Picture>,
-    },
+    /// The model is told why.
+    Failed { why: String, pictures: Vec<Picture> },
 }
 
 /// A picture the model was given to see, for an interface that draws one.

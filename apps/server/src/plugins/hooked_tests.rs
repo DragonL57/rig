@@ -61,14 +61,3 @@ fn a_command_result_is_its_output_and_exit_code() {
         Some(json!({"error": "no such file"}))
     );
 }
-
-#[test]
-fn the_allow_mark_is_the_calls_and_goes_with_it() {
-    assert!(!settled());
-    {
-        SETTLED.with(|settled| settled.store(true, Ordering::SeqCst));
-        let _settling = Settling;
-        assert!(settled());
-    }
-    assert!(!settled());
-}

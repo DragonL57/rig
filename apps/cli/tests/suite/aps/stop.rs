@@ -29,7 +29,7 @@ fn core_7_3_8_runs_once_when_the_agent_answers_and_would_yield() {
     let stop = lab.handler("stop");
     plugin.on(&[("Stop", &stop, &Says::nothing())]);
     let model = Model::start(vec![bash("echo hi"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert_eq!(stop.runs(), 1);
     let input = &stop.inputs()[0];
     let mut keys: Vec<&String> = input.as_object().unwrap().keys().collect();
@@ -154,7 +154,7 @@ fn core_7_3_8_it_does_not_run_for_a_subagent() {
         ),
         Reply::only_for(CHILD, Reply::done("The build passes.")),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "start scout"));
+    ok(&lab.exec(&model, &[&plugin], &[], "start scout"));
     let requests: Vec<String> = model.requests().iter().map(Value::to_string).collect();
     assert!(
         requests.iter().any(|text| text.contains(CHILD)),

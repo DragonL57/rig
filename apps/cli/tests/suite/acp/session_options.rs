@@ -8,19 +8,19 @@ use super::{Client, root};
 use crate::common::home::Home;
 use crate::common::model::Model;
 
-/// The `mode` option, and one of its values other than the current one.
-fn another_mode(options: &Value) -> (Value, String) {
+/// The `thought_level` option, and one of its values other than the current one.
+fn another_level(options: &Value) -> (Value, String) {
     let options = options.as_array().unwrap();
-    let mode = options
+    let level = options
         .iter()
-        .find(|option| option["configId"] == "mode")
+        .find(|option| option["configId"] == "thought_level")
         .unwrap()
         .clone();
-    let other = (mode["options"].as_array().unwrap().iter())
+    let other = (level["options"].as_array().unwrap().iter())
         .map(|value| value["value"].as_str().unwrap().to_string())
-        .find(|value| *value != mode["currentValue"])
+        .find(|value| *value != level["currentValue"])
         .unwrap();
-    (mode, other)
+    (level, other)
 }
 
 #[test]
@@ -36,24 +36,24 @@ fn a_client_asks_the_options_before_a_session_and_opens_one_with_its_own() {
     agent.call(2, "session/options", json!({"cwd":cwd}));
     let offered = agent.response(2)["result"].clone();
     assert!(offered["availableCommands"].is_array(), "{offered}");
-    let (_, other) = another_mode(&offered["configOptions"]);
+    let (_, other) = another_level(&offered["configOptions"]);
 
     let mut new = root(&home);
-    new["configOptions"] = json!([{"configId":"mode","type":"id","value":other}]);
+    new["configOptions"] = json!([{"configId":"thought_level","type":"id","value":other}]);
     agent.call(3, "session/new", new);
     let created = agent.response(3)["result"].clone();
-    let (mode, _) = another_mode(&created["configOptions"]);
+    let (level, _) = another_level(&created["configOptions"]);
     assert_eq!(
-        mode["currentValue"],
+        level["currentValue"],
         json!(other),
-        "the session opened in the mode given"
+        "the session opened at the level given"
     );
 
     let session = created["sessionId"].clone();
     agent.call(4, "session/options", json!({"cwd":cwd,"sessionId":session}));
-    let (mode, _) = another_mode(&agent.response(4)["result"]["configOptions"]);
+    let (level, _) = another_level(&agent.response(4)["result"]["configOptions"]);
     assert_eq!(
-        mode["currentValue"],
+        level["currentValue"],
         json!(other),
         "an open session's own options"
     );
@@ -67,18 +67,18 @@ fn an_entry_the_session_cannot_take_is_left_out_and_the_session_opens_as_it_woul
     agent.initialize(2);
     let cwd = root(&home)["cwd"].clone();
     agent.call(2, "session/options", json!({"cwd":cwd}));
-    let (default, _) = another_mode(&agent.response(2)["result"]["configOptions"]);
+    let (default, _) = another_level(&agent.response(2)["result"]["configOptions"]);
     for (id, entry) in (3_u64..).zip([
         json!({"configId":"no-such-option","type":"id","value":"x"}),
-        json!({"configId":"mode","type":"id","value":"no-such-mode"}),
-        json!({"configId":"mode","type":"boolean","value":true}),
+        json!({"configId":"thought_level","type":"id","value":"no-such-level"}),
+        json!({"configId":"thought_level","type":"boolean","value":true}),
     ]) {
         let mut new = root(&home);
         new["configOptions"] = json!([entry]);
         agent.call(id, "session/new", new);
         let created = agent.response(id);
-        let (mode, _) = another_mode(&created["result"]["configOptions"]);
-        assert_eq!(mode["currentValue"], default["currentValue"], "{entry}");
+        let (level, _) = another_level(&created["result"]["configOptions"]);
+        assert_eq!(level["currentValue"], default["currentValue"], "{entry}");
     }
     agent.finish();
 }
@@ -90,10 +90,10 @@ fn two_entries_for_one_option_or_a_value_type_rig_lacks_refuse_the_session() {
     agent.initialize(2);
     for entries in [
         json!([
-            {"configId":"mode","type":"id","value":"plan"},
-            {"configId":"mode","type":"id","value":"plan"}
+            {"configId":"thought_level","type":"id","value":"high"},
+            {"configId":"thought_level","type":"id","value":"high"}
         ]),
-        json!([{"configId":"mode","type":"_range","value":3}]),
+        json!([{"configId":"thought_level","type":"_range","value":3}]),
     ] {
         let mut new = root(&home);
         new["configOptions"] = entries.clone();
@@ -128,13 +128,13 @@ fn a_resumed_session_takes_the_initial_values_given_with_it() {
     agent.initialize(2);
     agent.call(2, "session/new", root(&home));
     let created = agent.response(2)["result"].clone();
-    let (_, other) = another_mode(&created["configOptions"]);
+    let (_, other) = another_level(&created["configOptions"]);
     let mut resume = root(&home);
     resume["sessionId"] = created["sessionId"].clone();
-    resume["configOptions"] = json!([{"configId":"mode","type":"id","value":other}]);
+    resume["configOptions"] = json!([{"configId":"thought_level","type":"id","value":other}]);
     agent.call(3, "session/resume", resume);
     let resumed = agent.response(3)["result"].clone();
-    let (mode, _) = another_mode(&resumed["configOptions"]);
-    assert_eq!(mode["currentValue"], json!(other), "{resumed}");
+    let (level, _) = another_level(&resumed["configOptions"]);
+    assert_eq!(level["currentValue"], json!(other), "{resumed}");
     agent.finish();
 }

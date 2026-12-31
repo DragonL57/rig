@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::kit::{
-    CHILD, Lab, MCP_SCHEMA, Says, bash, connect, everything, lookup, ok, program, quoted,
+    CHILD, Lab, MCP_SCHEMA, Says, bash, connect, everything, lookup, networked, ok, program, quoted,
 };
 use super::pre_tool::operations;
 use crate::common::model::{Model, Reply, said};
@@ -28,12 +28,12 @@ fn core_7_3_7_runs_after_the_result_with_the_calls_id_input_and_result() {
         ("PreToolUse", &pre, &Says::nothing()),
         ("PostToolUse", &post, &Says::nothing().first(&check)),
     ]);
-    let arguments = json!({"command": "touch post.txt && echo POST-OUTPUT-MARK"});
+    let arguments = json!({"command": "touch post.txt && echo POST-OUTPUT-MARK", "network": true});
     let model = Model::start(vec![
-        Reply::call("bash", arguments.clone()),
+        networked("touch post.txt && echo POST-OUTPUT-MARK"),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert!(!early.exists(), "PostToolUse ran before the call ended");
     let (before, after) = (&pre.inputs()[0], &post.inputs()[0]);
     assert_eq!(after["hook_event_name"], "PostToolUse");
@@ -67,7 +67,7 @@ fn core_7_3_7_its_context_is_in_the_request_after_the_result() {
         &Says::always(r#"{"additional_context":"POST-BETA"}"#),
     )]);
     let model = Model::start(vec![bash("echo tested"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&first, &second], &["-y"], "test it"));
+    ok(&lab.exec(&model, &[&first, &second], &[], "test it"));
     assert!(!said(&model, 0).contains("POST-BETA"));
     let after = said(&model, 1);
     assert!(
@@ -88,7 +88,7 @@ fn core_7_3_7_the_shell_result_has_the_output_and_the_exit_code() {
     plugin.on(&[("PostToolUse", &post, &Says::nothing())]);
     let command = "echo OUT-MARK; echo ERR-MARK >&2; exit 3";
     let model = Model::start(vec![bash(command), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     let profile = &post.inputs()[0]["tool_profile"];
     assert_eq!(profile["name"], "shell", "{profile}");
     assert_eq!(profile["input"], json!({ "command": command }));
@@ -115,7 +115,7 @@ fn core_7_3_7_the_file_modification_result_is_empty_or_an_error() {
         Reply::call("apply_patch", json!({ "input": failing })),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     let inputs = post.inputs();
     assert_eq!(inputs.len(), 2);
     let made = lab.work.join("made.ts").to_str().unwrap().to_string();
@@ -151,7 +151,7 @@ fn core_7_3_7_a_denied_call_does_not_reach_it() {
         bash("echo permitted"),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     let (befores, afters) = (pre.inputs(), post.inputs());
     assert_eq!(befores.len(), 2);
     assert_eq!(afters.len(), 1);
@@ -176,7 +176,7 @@ fn core_7_3_7_each_call_has_its_own_id() {
         bash("echo two"),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     let ids = |inputs: Vec<Value>| -> Vec<String> {
         (inputs.iter())
             .map(|input| input["tool_use_id"].as_str().unwrap().to_string())
@@ -200,7 +200,7 @@ fn core_7_3_7_a_failed_handler_does_not_hold_the_agent() {
     let says = Says::always(r#"{"additional_context":"FAILED-POST-CONTEXT"}"#).exit(1);
     plugin.on(&[("PostToolUse", &post, &says)]);
     let model = Model::start(vec![bash("echo hi"), Reply::done("Carried on.")]);
-    let out = lab.exec(&model, &[&plugin], &["-y"], "go");
+    let out = lab.exec(&model, &[&plugin], &[], "go");
     ok(&out);
     assert_eq!(post.runs(), 1);
     assert_eq!(model.requests().len(), 2);
@@ -227,7 +227,7 @@ fn core_7_3_7_it_runs_for_a_subagent_call_and_its_context_reaches_the_subagent()
         Reply::only_for(CHILD, bash("echo child-call")),
         Reply::only_for(CHILD, Reply::done("Checked.")),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "start scout"));
+    ok(&lab.exec(&model, &[&plugin], &[], "start scout"));
     let requests = model.requests();
     let reached = (requests.iter())
         .map(Value::to_string)
@@ -246,7 +246,7 @@ fn core_7_3_7_an_mcp_result_is_the_call_tool_result() {
     let server = lab.server("weather");
     plugin.servers(&[("weather", &server)]);
     let model = Model::start(vec![lookup("weather"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     // The listing of a server not met before, the call, then the program they were made by.
     let inputs = post.inputs();
     assert_eq!(inputs.len(), 3);
@@ -280,7 +280,7 @@ fn remote_call(tool: &str, tenant: &str) -> Value {
     plugin.mcp(&json!({"$schema": MCP_SCHEMA, "mcpServers": {"window": entry}}));
     let call = program(&format!("await window.{tool}()"));
     let model = Model::start(vec![call, Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     // Its server listed first, and the program ended last.
     let mut inputs = post.inputs();
     assert_eq!(inputs.len(), 3, "{inputs:?}");
@@ -322,31 +322,11 @@ fn core_7_3_7_listing_an_mcp_servers_tools_has_no_profile() {
     let server = lab.server("weather");
     plugin.servers(&[("weather", &server)]);
     let model = Model::start(vec![connect("weather"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     let inputs = post.inputs();
     assert_eq!(inputs.len(), 2, "{inputs:?}");
     for input in &inputs {
         assert_eq!(input["tool_name"], "mcp", "{input}");
         assert!(input.get("tool_profile").is_none(), "{input}");
     }
-}
-
-#[test]
-fn core_7_3_7_a_call_the_client_refused_never_reaches_it() {
-    // §7.3.7: a call denied before it ran produced no completed result, so no `PostToolUse` runs
-    // for it; one that ran and failed still does.
-    let lab = Lab::new();
-    let plugin = lab.plugin("probe");
-    let post = lab.handler("post");
-    plugin.on(&[("PostToolUse", &post, &Says::nothing())]);
-    let model = Model::start(vec![
-        bash("touch refused.txt"),
-        bash("exit 4"),
-        Reply::done("Done."),
-    ]);
-    ok(&lab.exec(&model, &[&plugin], &["--deny", "bash(touch *)"], "go"));
-    assert!(!lab.work.join("refused.txt").exists());
-    let inputs = post.inputs();
-    assert_eq!(inputs.len(), 1, "{inputs:?}");
-    assert_eq!(inputs[0]["tool_input"]["command"], "exit 4");
 }

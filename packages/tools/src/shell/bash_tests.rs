@@ -343,14 +343,14 @@ fn a_cut_output_says_how_many_lines_it_had() {
 }
 
 #[test]
-fn an_escalated_command_asks_to_run_outside_the_sandbox() {
+fn a_network_command_asks_to_run_outside_the_sandbox() {
     let dir = Scratch::new();
     let gate = Recorder::default();
     bash(&dir, &gate, json!({"command": "true"})).unwrap();
-    bash(&dir, &gate, json!({"command": "true", "escalate": true})).unwrap();
+    bash(&dir, &gate, json!({"command": "true", "network": true})).unwrap();
     assert_eq!(
         *gate.asked.lock().unwrap(),
-        ["bash: true", "bash: true  (outside the sandbox) [open]"]
+        ["bash: true", "bash: true  (with network) [open]"]
     );
 }
 
@@ -362,12 +362,12 @@ fn a_command_the_workspace_sandbox_refused_is_told_how_to_ask_for_more() {
     let gate = Recorder::answering(contracts::gate::Verdict::Workspace);
     let report = bash(&dir, &gate, json!({"command": "echo made > made.txt"})).unwrap();
     assert!(report.starts_with("Exit code: 0"), "{report}");
-    assert!(!report.contains("escalate"), "{report}");
+    assert!(!report.contains("network: true"), "{report}");
     let outside = elsewhere.path().join("out.txt");
     let command = format!("echo x > '{}'", outside.display());
     let report = bash(&dir, &gate, json!({ "command": command })).unwrap();
     assert!(!outside.exists());
-    assert!(report.contains("`escalate`"), "{report}");
+    assert!(report.contains("`network: true`"), "{report}");
 }
 
 /// A server of this computer's own that a confined command cannot reach reads to it as one that
@@ -383,12 +383,12 @@ fn a_command_kept_from_a_port_of_this_computer_is_told_of_the_sandbox() {
     let report = bash(&dir, &gate, ask.clone()).unwrap();
     assert!(report.starts_with("Exit code: 7"), "{report}");
     assert!(report.contains("looks like the sandbox's"), "{report}");
-    assert!(report.contains("`escalate`"), "{report}");
+    assert!(report.contains("`network: true`"), "{report}");
     // A read-only mode runs nothing outside its sandbox: the note offers no such thing.
     let gate = Recorder::answering(contracts::gate::Verdict::ReadOnly);
     let report = bash(&dir, &gate, ask).unwrap();
     assert!(report.contains("looks like the sandbox's"), "{report}");
-    assert!(!report.contains("escalate"), "{report}");
+    assert!(!report.contains("network: true"), "{report}");
 }
 
 #[test]
@@ -434,4 +434,66 @@ fn a_picture_a_command_prints_is_seen_with_the_words_around_it_in_their_place() 
         blind.report
     );
     assert!(blind.seen.is_empty());
+}
+
+#[test]
+fn network_true_reaches_a_socket_while_the_default_stays_confined() {
+    if !crate::shell::confines() {
+        return;
+    }
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let command = format!(
+        "python3 -c 'import socket; s=socket.create_connection((\"127.0.0.1\", {port}), 2); s.sendall(b\"ok\")'"
+    );
+    let dir = Scratch::new();
+    let gate = Recorder::answering(contracts::gate::Verdict::Workspace);
+    let confined = bash(&dir, &gate, json!({ "command": command })).unwrap();
+    assert!(
+        !confined.contains("Exit code: 0"),
+        "default bash reached the socket: {confined}"
+    );
+
+    let open_gate = Recorder::answering(contracts::gate::Verdict::Allow);
+    let reached = bash(
+        &dir,
+        &open_gate,
+        json!({ "command": command, "network": true }),
+    )
+    .unwrap();
+    assert!(reached.contains("Exit code: 0"), "{reached}");
+    let mut stream = listener.accept().unwrap().0;
+    let mut got = [0u8; 2];
+    stream.read_exact(&mut got).unwrap();
+    assert_eq!(&got, b"ok");
+    stream.write_all(b"hi").unwrap();
+}
+
+#[test]
+fn network_true_runs_outside_the_sandbox_so_the_command_can_write() {
+    if !crate::shell::confines() {
+        return;
+    }
+    let dir = Scratch::new();
+    let gate = Recorder::answering(contracts::gate::Verdict::Workspace);
+    let confined = bash(&dir, &gate, json!({ "command": "echo hi > out.txt" })).unwrap();
+    assert!(
+        !confined.contains("Exit code: 0"),
+        "default bash wrote a file: {confined}"
+    );
+    let open_gate = Recorder::answering(contracts::gate::Verdict::Allow);
+    let written = bash(
+        &dir,
+        &open_gate,
+        json!({ "command": "echo hi > out.txt", "network": true }),
+    )
+    .unwrap();
+    assert!(written.contains("Exit code: 0"), "{written}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("out.txt")).unwrap(),
+        "hi\n"
+    );
 }

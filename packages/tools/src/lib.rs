@@ -14,7 +14,8 @@
 //! - [`shelf`]: long texts kept for the model to read again, for a day.
 //! - [`seen`]: what a model sees of what the others give it: pictures and PDFs, known by their bytes.
 //! - [`ask`]: questions to the person (`contracts::person::Person`), who answers in the app.
-//! - [`websearch`]: `web_search`, Exa web search through the web port and gate (B1a, B6).
+//! - [`websearch`]: `web_search`, `web_fetch` and `find_similar`, Exa tools through the web port
+//!   and gate (B1a).
 
 use contracts::tool::ToolError;
 

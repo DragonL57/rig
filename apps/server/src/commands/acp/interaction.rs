@@ -1,25 +1,14 @@
-//! rig's approval and question ports, translated to ACP requests. Unrecognized answers deny.
+//! rig's question port, translated to ACP requests. Unrecognized answers are empty.
 
-use protocol::{Answer, Approval, Asked, Question, Reply};
+use protocol::{Answer, Asked, Question, Reply};
 use serde_json::{Value, json};
 
 use super::rpc;
-use super::wire::Version;
-use crate::printable::printable;
-
-const ALLOW: &str = "allow-once";
-const ALWAYS: &str = "allow-always";
-const REJECT: &str = "reject-once";
 
 pub(super) struct Pending {
     pub(super) session: String,
-    pub(super) proxy: Option<String>,
-    kind: Kind,
-}
-
-enum Kind {
-    Permission,
-    Form { choices: usize, multiple: bool },
+    choices: usize,
+    multiple: bool,
 }
 
 impl Pending {
@@ -28,42 +17,14 @@ impl Pending {
         id: u64,
         asked: Asked,
         call: Option<&str>,
-        version: Version,
     ) -> Option<(Self, Value)> {
-        let mut proxy = None;
-        let (kind, method, mut params) = match asked {
-            Asked::Approve {
-                tool,
-                summary,
-                again,
-            } => {
-                // What the person approves is what runs: nothing in it may redraw it.
-                let summary = printable(&summary);
-                let always = format!("Allow, and don't ask again for {}", printable(&again));
-                let options = json!([
-                    {"optionId":ALLOW,"name":"Allow once","kind":"allow_once"},
-                    {"optionId":ALWAYS,"name":always,"kind":"allow_always"},
-                    {"optionId":REJECT,"name":"Reject","kind":"reject_once"}
-                ]);
-                let params = match version {
-                    Version::V1 => {
-                        // V1 requires a tool call even for a gate with no matching lane event.
-                        proxy = call.is_none().then(|| format!("permission-{id}"));
-                        json!({"sessionId":session,"options":options,"toolCall":{
-                            "toolCallId":call.or(proxy.as_deref()),"title":summary,"status":"pending"}})
-                    }
-                    Version::V2 => json!({"sessionId":session,"options":options,
-                        "title":format!("Allow {tool}?"),"description":summary}),
-                };
-                (Kind::Permission, "session/request_permission", params)
-            }
-            Asked::Question { question, .. } => {
-                let kind = Kind::Form {
-                    choices: question.choices.len(),
-                    multiple: question.multiple,
-                };
-                (kind, "elicitation/create", form(&session, question))
-            }
+        let (choices, multiple, method, mut params) = match asked {
+            Asked::Question { question, .. } => (
+                question.choices.len(),
+                question.multiple,
+                "elicitation/create",
+                form(&session, question),
+            ),
             Asked::Choose { .. }
             | Asked::ChooseAdjustable { .. }
             | Asked::Scale { .. }
@@ -72,42 +33,21 @@ impl Pending {
             }
         };
         if let Some(call) = call {
-            match (&kind, version) {
-                (Kind::Permission, Version::V2) => {
-                    params["subject"] = json!({"type":"tool_call","toolCall":{"toolCallId":call}});
-                }
-                (Kind::Permission, Version::V1) => {}
-                (Kind::Form { .. }, _) => params["toolCallId"] = json!(call),
-            }
+            params["toolCallId"] = json!(call);
         }
         let request = rpc::request(&json!(wire_id(id)), method, &params);
         Some((
             Self {
                 session,
-                proxy,
-                kind,
+                choices,
+                multiple,
             },
             request,
         ))
     }
 
     pub(super) fn answer(&self, result: &Value) -> Reply {
-        match self.kind {
-            Kind::Permission => {
-                let outcome = &result["outcome"];
-                let selected = outcome["optionId"].as_str();
-                Reply::Approval(
-                    match selected.filter(|_| outcome["outcome"] == "selected") {
-                        Some(ALLOW) => Approval::Yes,
-                        Some(ALWAYS) => Approval::Always,
-                        Some(_) | None => Approval::No(None),
-                    },
-                )
-            }
-            Kind::Form { choices, multiple } => {
-                Reply::Question(answer_form(result, choices, multiple))
-            }
-        }
+        Reply::Question(answer_form(result, self.choices, self.multiple))
     }
 }
 

@@ -1,10 +1,7 @@
-//! The session's settings a client can change: the mode (v1's session modes too), the model and
-//! its reasoning level, and the way a conversation is compacted (C10), as ACP config options. A mode
-//! takes effect at the next question, in the task running too (the lane's gate reads the same cell);
-//! a model or a level from the next task on, and becomes the saved default, as `/model` makes it; the
-//! way from the next request on, in every session, as `/autocompact` makes it.
-
-use std::sync::Arc;
+//! The session's settings a client can change: the model and its reasoning level, and the way a
+//! conversation is compacted (C10), as ACP config options. A model or a level takes effect from
+//! the next task on and becomes the saved default, as `/model` makes it; the way from the next
+//! request on, in every session, as `/autocompact` makes it.
 
 use contracts::catalog::{Effort, ModelEntry};
 use serde_json::{Value, json};
@@ -13,83 +10,48 @@ use super::rpc::{self, Error};
 use super::wire::Version;
 use crate::autocompact::{self, Compacting, WAYS};
 use crate::choice::Choice;
-use crate::mode::{Mode, ModeCell};
-use crate::modes::Modes;
 use crate::providers::Provider;
 
-pub(super) const MODE: &str = "mode";
 const MODEL: &str = "model";
 const LEVEL: &str = "thought_level";
 const WAY: &str = "compaction";
 
 pub(super) struct Settings {
-    cell: Arc<ModeCell>,
-    modes: Modes,
     /// What the next task thinks with, as the client last set it.
     choice: Choice,
     compacting: Compacting,
-    /// The mode and the way of compacting the client was last told of.
-    told: (String, &'static str),
+    /// The way of compacting the client was last told of.
+    told: &'static str,
 }
 
 impl Settings {
-    pub(super) fn new(mode: Mode, modes: Modes, choice: Choice, compacting: Compacting) -> Self {
+    pub(super) fn new(choice: Choice, compacting: Compacting) -> Self {
         Self {
-            told: (
-                mode.name().to_string(),
-                autocompact::name(compacting.now().way),
-            ),
-            cell: Arc::new(ModeCell::new(mode)),
-            modes,
+            told: autocompact::name(compacting.now().way),
             choice,
             compacting,
         }
     }
 
-    /// The client knows the mode and the way now.
+    /// The client knows the way now.
     pub(super) fn told(&mut self) {
-        self.told = (self.mode(), self.way());
+        self.told = self.way();
     }
 
-    /// Whether the mode or the way moved since the client was last told (a `/mode` in a turn, a
-    /// choice in another session); it is told now.
-    pub(super) fn moved(&mut self) -> bool {
-        let moved = self.told != (self.mode(), self.way());
+    /// Whether the way moved since the client was last told (a choice in another session); it is
+    /// told now.
+    pub(super) fn way_moved(&mut self) -> bool {
+        let moved = self.told != self.way();
         self.told();
         moved
-    }
-
-    /// Whether the mode did.
-    pub(super) fn mode_moved(&self) -> bool {
-        self.told.0 != self.mode()
     }
 
     fn way(&self) -> &'static str {
         autocompact::name(self.compacting.now().way)
     }
 
-    /// The cell the lane's gate reads.
-    pub(super) fn cell(&self) -> Arc<ModeCell> {
-        Arc::clone(&self.cell)
-    }
-
-    pub(super) fn mode(&self) -> String {
-        self.cell.get().name().to_string()
-    }
-
-    /// v1's session modes: the same modes as the `mode` option.
-    pub(super) fn modes(&self) -> Value {
-        let available: Vec<Value> = (self.modes.all().iter())
-            .map(|mode| json!({"id":mode.name(),"name":title(mode.name()),"description":mode.brief()}))
-            .collect();
-        json!({"currentModeId":self.mode(),"availableModes":available})
-    }
-
     /// Every option, as `version` shapes them.
     pub(super) fn options(&self, version: Version) -> Value {
-        let modes: Vec<Value> = (self.modes.all().iter())
-            .map(|mode| json!({"value":mode.name(),"name":title(mode.name()),"description":mode.brief()}))
-            .collect();
         let levels: Vec<Value> = (self.choice.selection.model().offered().iter())
             .map(|level| json!({"value":level.name(),"name":title(level.name())}))
             .collect();
@@ -100,7 +62,6 @@ impl Settings {
         // A category of rig's own: the names without `_` are the specification's.
         compacted["category"] = json!(format!("_{WAY}"));
         Value::Array(vec![
-            select(version, MODE, "Mode", &self.mode(), Value::Array(modes)),
             select(
                 version,
                 MODEL,
@@ -189,17 +150,11 @@ impl Settings {
         self.choice = choice;
     }
 
-    /// Set option `id` to `value`, or say why it cannot. A mode is set at once (`None`), and so is the
-    /// way, kept for every session; a new choice of model or level is only said: it is the session's
+    /// Set option `id` to `value`, or say why it cannot. The way is set at once (`None`), kept for
+    /// every session; a new choice of model or level is only said: it is the session's
     /// once its worker took it ([`Settings::chosen`]).
     pub(super) fn set(&mut self, id: &str, value: &str) -> rpc::Result<Option<Choice>> {
         match id {
-            MODE => {
-                let mode = (self.modes.named(value))
-                    .ok_or_else(|| Error::params(format!("unknown mode {value}")))?;
-                self.cell.set(mode);
-                Ok(None)
-            }
             MODEL => model(&self.choice, value).map(Some),
             LEVEL => level(&self.choice, value).map(Some),
             WAY => {

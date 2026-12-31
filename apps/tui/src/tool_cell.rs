@@ -24,7 +24,7 @@ use ratatui::text::{Line, Span};
 
 use super::style;
 use super::wrap::{cut, hard, untabbed, width as columns, wrap};
-use crate::printable::{printable, typed};
+use crate::printable::printable;
 
 mod edit_diff;
 
@@ -61,23 +61,6 @@ pub(crate) fn lines(
     if let State::Done(outcome) = state {
         out.extend(body(name, outcome, width, fold));
     }
-    out
-}
-
-/// A call the person said no to: not a failure, so not red; what they said is under it.
-pub(crate) fn declined(label: &Label, said: &str, width: usize) -> Vec<Line<'static>> {
-    let mut out = head("", label, &State::Running, width);
-    out[0].spans[0] = Span::styled("• ", style::waiting());
-    out[0].spans[1] = Span::styled("Skipped", style::bold());
-    let text = match said.trim() {
-        "" => "You said no".to_string(),
-        said => format!("You said no: {}", typed(said)),
-    };
-    out.extend(rows_block(
-        vec![(text, style::waiting())],
-        width,
-        Fold::Open,
-    ));
     out
 }
 

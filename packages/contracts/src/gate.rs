@@ -40,7 +40,7 @@ pub enum Needs {
     /// outside the workspace), or a change no sandbox lets through (inside `.git`).
     Open,
     /// Beyond any sandbox, but read-only: it sends data off the machine and changes nothing on
-    /// it, so a read-only mode allows it without asking (ARCHITECTURE.md B1a, B6, K5).
+    /// it (ARCHITECTURE.md B1a, B6).
     ReadOnlyNetwork,
 }
 
@@ -53,7 +53,7 @@ pub enum Verdict {
     /// files (the tool's sandbox), a file in the workspace is changed.
     Workspace,
     /// Allowed as long as it changes nothing: a command runs where it can only read (the tool's
-    /// sandbox), or, where it cannot be confined, not at all.
+    /// sandbox), or, where it cannot be confined, not at all (K5).
     ReadOnly,
     /// Not allowed, and why: the tool says so to the model, which can try another way.
     Deny(String),
@@ -62,15 +62,14 @@ pub enum Verdict {
 pub trait Gate: Send + Sync {
     fn check(&self, effect: Effect) -> Verdict;
 
-    /// The answer to `effect` that takes no person: nothing where one would be asked. What a tool
-    /// does before it is asked to goes by it, so that never brings up a question.
+    /// The answer to `effect` settled by the app itself: what a tool checks before it asks to run.
     fn settled(&self, _effect: Effect) -> Option<Verdict> {
         None
     }
 }
 
-/// A gate that allows everything, for tests. The app answers its own gate in every mode, `--yes`
-/// included: nothing at run time goes through this one.
+/// A gate that allows everything, for tests. The app answers its own gate at run time; nothing
+/// there goes through this one.
 pub struct Open;
 
 impl Gate for Open {

@@ -24,11 +24,11 @@ fn fastest(
     for _ in 0..ROUNDS {
         let model = script();
         let started = Instant::now();
-        ok(&lab.exec(&model, &[], &["-y"], "go"));
+        ok(&lab.exec(&model, &[], &[], "go"));
         bare = bare.min(started.elapsed());
         let model = script();
         let started = Instant::now();
-        ok(&lab.exec(&model, plugins, &["-y"], "go"));
+        ok(&lab.exec(&model, plugins, &[], "go"));
         with = with.min(started.elapsed());
         last = Some(model);
     }

@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "properties": {
+    "url": { "type": "string", "description": "HTTP(S) URL to find pages similar to" },
+    "documentId": { "type": "string", "description": "Exa document id to find pages similar to" },
+    "numResults": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Number of results, default 10" },
+    "includeDomains": { "type": "array", "items": { "type": "string" }, "maxItems": 1200, "description": "Only return results from these domains" },
+    "excludeDomains": { "type": "array", "items": { "type": "string" }, "maxItems": 1200, "description": "Omit results from these domains" },
+    "maxCharacters": { "type": "integer", "minimum": 100, "maximum": 10000, "description": "Characters of page text per result" }
+  },
+  "oneOf": [
+    { "required": ["url"] },
+    { "required": ["documentId"] }
+  ],
+  "additionalProperties": false
+}

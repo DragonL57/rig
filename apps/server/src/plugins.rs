@@ -10,7 +10,7 @@ mod run;
 mod schemas;
 mod unstarted;
 
-pub(crate) use hooked::{Hooked, Who, refused, settled};
+pub(crate) use hooked::{Hooked, Who};
 
 use std::path::{Path, PathBuf};
 #[cfg(any(test, feature = "testing"))]

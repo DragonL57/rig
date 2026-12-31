@@ -41,11 +41,6 @@ jobs:
           LAST: ${{ steps.last.outputs.tag || 'none (this is the first release, so nothing in it breaks)' }}
         with:
           model: anthropic/claude-haiku-5.5
-          allow: |
-            bash(git log *)
-            bash(git show *)
-            bash(git diff *)
-            bash(git tag *)
           prompt: |
             Prepare the next release of this project. The last release: $LAST. The commits since
             are git log --no-merges $RANGE; read a commit with git show where its subject is not

@@ -68,7 +68,7 @@ fn core_7_2_a_plugin_server_is_reached_by_a_program_in_exec() {
         lookup("weather"),
         Reply::done("It is sunny."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "what is the weather"));
+    ok(&lab.exec(&model, &[&plugin], &[], "what is the weather"));
     let listed = said(&model, 1);
     assert!(listed.contains("weather.lookup("), "{listed}");
     let answer = said(&model, 2);
@@ -84,7 +84,7 @@ fn host_g4_the_trace_draws_a_program_with_what_it_printed_and_the_calls_it_made(
     let twice = "const got = await Promise.all([1, 2].map((q) => weather.lookup({q})));\n\
                  print(got.length, \"answers\");";
     let model = Model::start(vec![program(twice), Reply::done("It is sunny.")]);
-    let out = lab.exec(&model, &[&plugin], &["-y"], "what is the weather");
+    let out = lab.exec(&model, &[&plugin], &[], "what is the weather");
     ok(&out);
     let trace = stderr(&out);
     let drawn = "• Ran const got = await Promise.all([1, 2].map((q) => weather.lookup({q})))";
@@ -106,7 +106,7 @@ fn core_7_2_1_a_relative_command_resolves_against_the_root_which_is_its_director
         &plugin,
         &[("rooted", entry(&plugin, &server, &[], &json!({})))],
     );
-    connecting(&lab, &[&plugin], &["rooted"], &["-y"]);
+    connecting(&lab, &[&plugin], &["rooted"], &[]);
     let starts = server.starts();
     assert_eq!(starts.len(), 1);
     assert_eq!(starts[0].get("cwd"), plugin.path());
@@ -122,7 +122,7 @@ fn core_7_2_1_a_bare_command_is_found_by_the_executable_search() {
     plugin.serve("servers/bare", &server, &[]);
     let bare = json!({"type": "stdio", "command": "sh", "args": ["${PLUGIN_ROOT}/servers/bare"]});
     config(&plugin, &[("bare", bare)]);
-    let (model, _) = connecting(&lab, &[&plugin], &["bare"], &["-y"]);
+    let (model, _) = connecting(&lab, &[&plugin], &["bare"], &[]);
     assert!(server.started(), "{}", said(&model, 1));
     assert_eq!(server.starts()[0].get("cwd"), plugin.path());
 }
@@ -150,7 +150,7 @@ fn core_7_2_1_the_command_is_one_token_never_split() {
             ),
         ],
     );
-    connecting(&lab, &[&plugin], &["split", "spaced"], &["-y"]);
+    connecting(&lab, &[&plugin], &["split", "spaced"], &[]);
     assert!(spaced.started());
     assert!(!split.started());
 }
@@ -168,7 +168,7 @@ fn core_7_2_1_placeholders_are_not_expanded_in_the_command() {
         &plugin,
         &[("placed", placed_entry), ("control", control_entry)],
     );
-    connecting(&lab, &[&plugin], &["placed", "control"], &["-y"]);
+    connecting(&lab, &[&plugin], &["placed", "control"], &[]);
     assert!(control.started());
     assert!(!placed.started());
 }
@@ -193,7 +193,7 @@ fn core_7_2_1_each_cwd_form_selects_its_directory() {
         .collect();
     config(&plugin, &entries);
     let keys: Vec<&str> = forms.iter().map(|(key, _)| *key).collect();
-    connecting(&lab, &[&plugin], &keys, &["-y"]);
+    connecting(&lab, &[&plugin], &keys, &[]);
     let cwd = |at: usize| servers[at].starts()[0].get("cwd").to_string();
     let data = data.to_str().unwrap();
     assert_eq!(cwd(0), data);
@@ -227,7 +227,7 @@ fn core_7_2_1_a_cwd_of_any_other_form_makes_the_entry_invalid() {
     config(&plugin, &entries);
     let mut keys: Vec<&str> = forms.iter().map(|(key, _)| *key).collect();
     keys.push("control");
-    connecting(&lab, &[&plugin], &keys, &["-y"]);
+    connecting(&lab, &[&plugin], &keys, &[]);
     assert!(control.started());
     for (server, (key, _)) in servers.iter().zip(&forms) {
         assert!(!server.started(), "{key} started");
@@ -259,7 +259,7 @@ fn core_7_2_1_a_cwd_that_escapes_its_root_makes_the_entry_invalid() {
     config(&plugin, &entries);
     let mut keys: Vec<&str> = forms.iter().map(|(key, _)| *key).collect();
     keys.push("control");
-    connecting(&lab, &[&plugin], &keys, &["-y"]);
+    connecting(&lab, &[&plugin], &keys, &[]);
     assert!(control.started());
     for (server, (key, _)) in servers.iter().zip(&forms) {
         assert!(!server.started(), "{key} started");
@@ -302,7 +302,7 @@ fn core_4_1_a_command_resolving_outside_the_root_makes_the_entry_invalid() {
         &lab,
         &[&plugin],
         &["parent", "through", "linked", "control"],
-        &["-y"],
+        &[],
     );
     assert!(control.started());
     for (server, name) in servers.iter().zip(names) {
@@ -331,7 +331,7 @@ fn core_9_2_placeholders_expand_in_args_env_and_cwd() {
             entry(&plugin, &server, &["CONFIG", "CACHE"], &fields),
         )],
     );
-    connecting(&lab, &[&plugin], &["expanded"], &["-y"]);
+    connecting(&lab, &[&plugin], &["expanded"], &[]);
     let start = &server.starts()[0];
     let (root, data) = (plugin.path(), start.get("data"));
     assert_eq!(
@@ -369,7 +369,7 @@ fn core_9_2_only_the_two_placeholders_expand() {
         &plugin,
         &[("literal", entry(&plugin, &server, &["LITERAL"], &fields))],
     );
-    connecting(&lab, &[&plugin], &["literal"], &["-y"]);
+    connecting(&lab, &[&plugin], &["literal"], &[]);
     let start = &server.starts()[0];
     assert_eq!(start.args, literal);
     assert_eq!(start.get("env.LITERAL"), "${USER}:$PATH");
@@ -387,7 +387,7 @@ fn core_9_2_expansion_is_not_recursive() {
         &plugin,
         &[("once", entry(&plugin, &server, &["WHERE"], &fields))],
     );
-    connecting(&lab, &[&plugin], &["once"], &["-y"]);
+    connecting(&lab, &[&plugin], &["once"], &[]);
     let start = &server.starts()[0];
     assert_eq!(start.args, [format!("{}/x", plugin.path())]);
     assert_eq!(start.get("env.WHERE"), plugin.path());
@@ -411,7 +411,7 @@ fn core_9_1_configured_env_overlays_and_the_plugin_variables_are_set_last() {
         )],
     );
     let model = Model::start(vec![connect("overlaid"), Reply::done("Done.")]);
-    let mut command = lab.exec_command(&model, &[plugin.root.as_path()], &["-y"], "go");
+    let mut command = lab.exec_command(&model, &[plugin.root.as_path()], &[], "go");
     command
         .env("PLUGIN_ROOT", "/bogus-root")
         .env("PLUGIN_DATA", "/bogus-data");
@@ -451,7 +451,7 @@ fn core_9_2_env_naming_a_plugin_variable_makes_the_entry_invalid() {
         &lab,
         &[&plugin],
         &["sets-root", "sets-data", "control"],
-        &["-y"],
+        &[],
     );
     assert!(control.started());
     assert!(!root.started());
@@ -471,7 +471,7 @@ fn starting(cases: &[(&str, Value)]) -> Vec<bool> {
     config(&plugin, &entries);
     let mut keys: Vec<&str> = cases.iter().map(|(key, _)| *key).collect();
     keys.push("control");
-    connecting(&lab, &[&plugin], &keys, &["-y"]);
+    connecting(&lab, &[&plugin], &keys, &[]);
     assert!(control.started(), "the valid server starts");
     servers.iter().map(Server::started).collect()
 }
@@ -553,7 +553,7 @@ fn core_7_2_2_an_mcp_json_that_is_not_json_disables_only_mcp() {
     let hook = lab.handler("context");
     let says = Says::always(r#"{"additional_context":"HOOKS-STILL-LOAD"}"#);
     plugin.on(&[("SessionStart", &hook, &says)]);
-    let (model, _) = connecting(&lab, &[&plugin], &["never"], &["-y"]);
+    let (model, _) = connecting(&lab, &[&plugin], &["never"], &[]);
     let first = said(&model, 0);
     assert!(first.contains("PROBE-SKILL-MARK"), "{first}");
     assert!(first.contains("HOOKS-STILL-LOAD"), "{first}");
@@ -607,7 +607,7 @@ fn core_7_2_1_the_top_level_is_closed_and_complete() {
     all.push(&control_plugin);
     let mut keys: Vec<&str> = tops.iter().map(|(key, _)| *key).collect();
     keys.push("control");
-    connecting(&lab, &all, &keys, &["-y"]);
+    connecting(&lab, &all, &keys, &[]);
     assert!(control.started());
     for (server, (key, _)) in servers.iter().zip(&tops) {
         assert!(!server.started(), "{key} started");
@@ -626,7 +626,7 @@ fn core_10_1_an_mcp_json_of_another_version_disables_mcp() {
         "mcpServers": {"older": entry(&plugin, &server, &[], &json!({}))}});
     plugin.mcp(&older);
     plugin.skill("probe-skill", "PROBE-SKILL-MARK");
-    let (model, _) = connecting(&lab, &[&plugin], &["older"], &["-y"]);
+    let (model, _) = connecting(&lab, &[&plugin], &["older"], &[]);
     assert!(said(&model, 0).contains("PROBE-SKILL-MARK"));
     assert!(!server.started());
 }
@@ -668,7 +668,7 @@ fn core_7_2_2_a_transport_it_does_not_support_is_skipped_and_the_rest_load() {
         ],
     );
     let model = Model::start(vec![lookup("local"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert!(
         said(&model, 1).contains(&local.reply()),
         "{}",
@@ -713,7 +713,7 @@ fn core_7_2_2_a_server_that_fails_to_start_leaves_the_others() {
         lookup("good"),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert!(
         said(&model, 4).contains(&good.reply()),
         "{}",
@@ -738,7 +738,7 @@ fn core_7_2_2_an_invalid_entry_is_reported() {
             ("control", control_entry),
         ],
     );
-    let (_, out) = connecting(&lab, &[&plugin], &["control"], &["-y"]);
+    let (_, out) = connecting(&lab, &[&plugin], &["control"], &[]);
     assert!(control.started());
     assert!(stderr(&out).contains("odd-entry-key"), "{}", stderr(&out));
 }
@@ -764,7 +764,7 @@ fn core_4_1_5_args_and_env_values_are_opaque() {
         &plugin,
         &[("opaque", entry(&plugin, &server, &["UP"], &fields))],
     );
-    connecting(&lab, &[&plugin], &["opaque"], &["-y"]);
+    connecting(&lab, &[&plugin], &["opaque"], &[]);
     let start = &server.starts()[0];
     assert_eq!(start.get("argc"), "6");
     assert_eq!(start.args, args);
@@ -806,7 +806,7 @@ fn core_9_1_configured_env_overlays_names_the_client_would_otherwise_set_or_keep
         &[("tmp", entry(&plugin, &server, &["TMPDIR", "ENV"], &fields))],
     );
     let model = Model::start(vec![connect("tmp"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     let start = &server.starts()[0];
     assert_eq!(
         start.get("env.TMPDIR"),
@@ -824,7 +824,7 @@ fn core_7_2_two_plugins_naming_a_server_alike_each_reach_their_own() {
     let (one, two) = (lab.server("one"), lab.server("two"));
     config(&first, &[("db", entry(&first, &one, &[], &json!({})))]);
     config(&second, &[("db", entry(&second, &two, &[], &json!({})))]);
-    connecting(&lab, &[&first, &second], &["db", "second:db"], &["-y"]);
+    connecting(&lab, &[&first, &second], &["db", "second:db"], &[]);
     assert_eq!(one.starts().len(), 1);
     assert_eq!(two.starts().len(), 1);
 }
@@ -852,7 +852,7 @@ fn core_7_2_1_a_streamable_http_server_is_reached_with_its_fixed_headers() {
         program("print(await window.greet())"),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert!(
         said(&model, 1).contains("WINDOW-REPLY"),
         "{}",
@@ -904,7 +904,7 @@ fn core_7_2_1_a_remote_address_or_header_out_of_bounds_makes_the_entry_invalid()
     let mut servers: Vec<(&str, Value)> = invalid.to_vec();
     servers.push(("control", control_entry));
     config(&plugin, &servers);
-    let (_, out) = connecting(&lab, &[&plugin], &["control"], &["-y"]);
+    let (_, out) = connecting(&lab, &[&plugin], &["control"], &[]);
     assert!(control.started());
     let told = stderr(&out);
     for (key, _) in &invalid {
@@ -933,7 +933,7 @@ fn core_7_2_1_http_is_taken_at_a_loopback_address() {
             ("control", control_entry),
         ],
     );
-    let (_, out) = connecting(&lab, &[&plugin], &["control"], &["-y"]);
+    let (_, out) = connecting(&lab, &[&plugin], &["control"], &[]);
     assert!(control.started());
     for key in ["named", "four", "six"] {
         assert!(
@@ -945,9 +945,9 @@ fn core_7_2_1_http_is_taken_at_a_loopback_address() {
 }
 
 #[test]
-fn core_7_2_1_a_remote_server_is_the_gates_to_allow_at_each_use() {
-    // Host choice (G4, B6): a plugin's remote server reaches the network, so each use is asked of
-    // the gate as an editor's is; a read-only mode refuses it, and nothing is sent.
+fn core_7_2_1_a_remote_server_is_reached_over_http() {
+    // Host choice (G4, B6): a plugin's remote server reaches the network over Streamable HTTP
+    // without an approval or a rule.
     let lab = Lab::new();
     let plugin = lab.plugin("probe");
     let window = Window::start();
@@ -962,9 +962,13 @@ fn core_7_2_1_a_remote_server_is_the_gates_to_allow_at_each_use() {
         program("print(await window.greet())"),
         Reply::done("Done."),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["--mode", "plan"], "go"));
-    assert!(window.heard().is_empty(), "{:?}", window.heard());
-    assert!(said(&model, 1).contains("read-only"), "{}", said(&model, 1));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
+    assert!(!window.heard().is_empty(), "{:?}", window.heard());
+    assert!(
+        said(&model, 1).contains("WINDOW-REPLY"),
+        "{}",
+        said(&model, 1)
+    );
 }
 
 #[test]
@@ -986,7 +990,7 @@ fn core_7_2_a_remote_server_stays_through_an_acp_sessions_setup() {
         program("print(await window.greet())"),
         Reply::done("Done."),
     ]);
-    let mut acp = Acp::start(&lab, &model, &[&plugin], &["--mode", "bypass"]);
+    let mut acp = Acp::start(&lab, &model, &[&plugin], &[]);
     let session = acp.new_session();
     acp.prompt(&session, "use the window");
     acp.finish();

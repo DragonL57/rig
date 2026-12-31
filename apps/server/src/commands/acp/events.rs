@@ -1,6 +1,6 @@
 //! Translate lane events to the ACP foreground lifecycle, retained messages and tool updates.
 
-use protocol::{Approval, Asked, End, Event, Reply, ToClient};
+use protocol::{Asked, End, Event, Reply, ToClient};
 use serde_json::{Value, json};
 
 use super::interaction::{self, Pending};
@@ -69,7 +69,7 @@ impl Connection {
                 Ok(())
             }
             Event::TaskEnded(End { status, .. }) => self.complete(session, &status),
-            Event::Started { id, name } => self.started(session, id, name),
+            Event::Started { id, name } => self.started(session, id, &name),
             Event::Updated(update) => {
                 lane.title = update.title;
                 let update = lane.journal.info(lane.title.as_deref());
@@ -78,7 +78,6 @@ impl Connection {
             // These are presentation events for the terminal, not ACP history or state changes.
             Event::Header(_)
             | Event::Note(_)
-            | Event::Mode(_)
             | Event::TaskStarted(_)
             | Event::Step(_)
             // A reply's words as written are not sent: v2 keeps an answer as one message its
@@ -178,21 +177,14 @@ impl Connection {
             self.peer.replied(id, Reply::Question(None));
             return Ok(());
         }
-        let child = self.asking_child(&session, &asked);
-        let session = child.clone().unwrap_or(session);
         let call = match &asked {
-            Asked::Approve { tool, summary, .. } if !summary.starts_with("[agent ") => {
-                lane.call_for(tool)
-            }
             Asked::Question { .. } => lane.call_for("ask"),
-            Asked::Approve { .. }
-            | Asked::Choose { .. }
+            Asked::Choose { .. }
             | Asked::ChooseAdjustable { .. }
             | Asked::Scale { .. }
             | Asked::Line { .. } => None,
         };
-        let Some((pending, request)) = Pending::request(session, id, asked, call, client.version)
-        else {
+        let Some((pending, request)) = Pending::request(session, id, asked, call) else {
             self.peer.replied(id, Reply::Choice(None));
             return Ok(());
         };
@@ -204,14 +196,6 @@ impl Connection {
             active.waiting = true;
             lane.state(&mut self.pipe, client.version, session)?;
         }
-        if pending.proxy.is_some() {
-            let mut update = request["params"]["toolCall"].clone();
-            update["sessionUpdate"] = json!("tool_call_update");
-            self.update(session, &update)?;
-        }
-        if child.is_some() {
-            self.child_waiting(&pending.session, true)?;
-        }
         self.pending.insert(id, pending);
         self.pipe.write(&request)
     }
@@ -222,12 +206,6 @@ impl Connection {
         {
             self.resumed_progress(&pending.session)?;
             let reply = pending.answer(result);
-            let status = if matches!(reply, Reply::Approval(Approval::Yes)) {
-                "completed"
-            } else {
-                "failed"
-            };
-            self.finish_proxy(&pending, status)?;
             self.peer.replied(id, reply);
         }
         Ok(())
@@ -240,7 +218,6 @@ impl Connection {
                 "$/cancel_request",
                 &json!({"requestId":interaction::wire_id(id)}),
             ))?;
-            self.finish_proxy(&pending, "failed")?;
             self.resumed_progress(&pending.session)?;
         }
         Ok(())
@@ -258,18 +235,6 @@ impl Connection {
         {
             active.waiting = false;
             lane.state(&mut self.pipe, client.version, session)?;
-        }
-        Ok(())
-    }
-
-    fn finish_proxy(&mut self, pending: &Pending, status: &str) -> Served {
-        if let Some(id) = &pending.proxy {
-            self.update(
-                &pending.session,
-                &json!({
-                    "sessionUpdate":"tool_call_update","toolCallId":id,"status":status
-                }),
-            )?;
         }
         Ok(())
     }

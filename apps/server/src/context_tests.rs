@@ -8,7 +8,6 @@ fn environment(root: &Path) -> Environment<'_> {
     Environment {
         root,
         private: &[],
-        mode: "default: the person approves each command",
         now: 1_792_627_200,
         runtimes: &[],
         answer: Answer::Plain,
@@ -27,7 +26,6 @@ fn what_lasts_between_sessions_holds_nothing_that_changes_with_one() {
     let later = gather(&Environment {
         repository: "<repository>\nBranch: main\n</repository>",
         now: 1_792_627_200 + 86_400,
-        mode: "plan: nothing is changed",
         ..environment(scratch.path())
     });
     assert_eq!(first.lasting, later.lasting);
@@ -265,7 +263,6 @@ fn the_environment_says_where_when_and_how() {
     assert!(text.starts_with("<environment>\n"));
     assert!(text.contains(&format!("Working directory: {}", written(scratch.path()))));
     assert!(text.contains("Date: 2026-10-22 (UTC)"));
-    assert!(text.contains("Mode: default: the person approves each command"));
     assert!(text.contains("</environment>"));
 }
 

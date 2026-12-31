@@ -287,7 +287,6 @@ fn a_patch_of_several_files_shows_each_diff_under_its_name() {
 fn a_failed_call_shows_why() {
     let outcome = Outcome::Failed {
         why: "src/a.rs: the lines to change were not found".into(),
-        declined: false,
         pictures: vec![],
     };
     insta::assert_snapshot!(shown("apply_patch", said("Patching", "Patched", "src/a.rs"), State::Done(&outcome), 80), @r"
@@ -410,7 +409,7 @@ fn a_program_shows_what_it_printed_and_the_calls_it_made() {
     // One that failed says why first, a row a line.
     let failed = Outcome::Failed {
         why: "The program failed: TypeError: x\n    at <eval> (program:2:7)\n\nIt had printed:\nday 1".into(),
-        declined: false, pictures: vec![] };
+        pictures: vec![] };
     insta::assert_snapshot!(shown("mcp", label.clone(), State::Done(&failed), 80), @r"
     • Ran print(await weather.lookup({q: 1}))
       └ The program failed: TypeError: x
@@ -429,10 +428,7 @@ fn a_program_shows_what_it_printed_and_the_calls_it_made() {
 }
 
 #[test]
-fn what_the_person_said_is_drawn_with_a_tab_as_one_space() {
-    let refused = declined(&said("Running", "Ran", "ls"), "use\tmake", 80);
-    let refused: Vec<String> = refused.iter().map(style::plain).collect();
-    assert!(refused[1].ends_with("You said no: use make"), "{refused:?}");
+fn what_the_person_said_in_an_answer_is_drawn_with_a_tab_as_one_space() {
     let asked = done_shown("", "How? → use\tmake");
     let asked = shown(
         "ask",

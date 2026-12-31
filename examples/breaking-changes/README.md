@@ -13,12 +13,9 @@ parameters, types, required lists, enums. Many changes that break clients keep t
 
 rig reads the whole change (`git diff`), the spec around it and the code behind the endpoints, and
 answers with JSON: one entry per change, `structural` or `semantic`, breaking or not, why, and
-where. Its reading commands (`git diff`, `cat`, `rg` and the like) are allowed: they run as they
-are, outside the sandbox, so the check reads even where no sandbox can be set up. A command line
-that would make one of them write a file or run another program (`git diff --output`, `rg --pre`)
-matches no allow rule: it runs as any other command does, in the workspace's sandbox, with no
-network and never writing `.git` (on Linux it only reads), and is refused where no sandbox can be set up (some containers). A patch may change the
-working tree. Run it on a checkout you can throw away, as CI's is.
+where. Its commands run in the workspace's sandbox by default, with no network and never writing
+`.git` (on Linux it only reads), and a command that needs the network passes `network: true`.
+A patch may change the working tree. Run it on a checkout you can throw away, as CI's is.
 
 ## Files
 

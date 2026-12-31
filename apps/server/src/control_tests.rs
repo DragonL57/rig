@@ -55,7 +55,7 @@ impl Hooks for FakeHooks {
     }
 }
 
-/// A hook that refuses one call, as a person denying an effect at the gate does.
+/// A hook that refuses one call, so the policy sees a failed outcome.
 struct DenyingHooks;
 
 impl Hooks for DenyingHooks {
@@ -69,7 +69,7 @@ impl Hooks for DenyingHooks {
 }
 
 #[test]
-fn act_to_finish_is_refused_before_the_tool_runs() {
+fn a_network_command_in_act_runs_and_stays_in_act() {
     let control = Control::new(is_check);
     let policy = control.policy(None);
     let runs = AtomicUsize::new(0);
@@ -81,15 +81,14 @@ fn act_to_finish_is_refused_before_the_tool_runs() {
         Ok(ok(""))
     );
     assert_eq!(control.state(), State::Act);
-    let result = policy.call(
-        &call("bash", json!({"command": "gh pr create", "escalate": true})),
-        &run_report("", &runs),
+    assert_eq!(
+        policy.call(
+            &call("bash", json!({"command": "gh pr create", "network": true})),
+            &run_report("", &runs),
+        ),
+        Ok(ok(""))
     );
-    match result {
-        Err(ToolError::Failed(why)) => assert!(why.contains("check first"), "{why}"),
-        other => panic!("expected the table to refuse the move: {other:?}"),
-    }
-    assert_eq!(runs.load(Ordering::SeqCst), 1);
+    assert_eq!(runs.load(Ordering::SeqCst), 2);
     assert_eq!(control.state(), State::Act);
 }
 
@@ -266,16 +265,18 @@ fn number_reads_the_jobs_measure_of_progress() {
 }
 
 #[test]
-fn an_escalated_check_command_is_finish_not_check() {
+fn a_network_command_follows_the_same_arrows_as_any_other_bash_call() {
     use super::Action;
     let control = Control::new(is_check);
     let policy = control.policy(None);
     let runs = AtomicUsize::new(0);
-    let escalated = call(
+    let networked_check = call(
         "bash",
-        json!({"command": "cargo test && gh pr create", "escalate": true}),
+        json!({"command": "cargo test --offline", "network": true}),
     );
-    assert_eq!(Action::of(&escalated, &is_check), Action::Finish);
+    let networked_change = call("bash", json!({"command": "gh pr create", "network": true}));
+    assert_eq!(Action::of(&networked_check, &is_check), Action::Check);
+    assert_eq!(Action::of(&networked_change, &is_check), Action::Change);
     assert_eq!(
         policy.call(
             &call("bash", json!({"command": "cargo test"})),
@@ -284,9 +285,17 @@ fn an_escalated_check_command_is_finish_not_check() {
         Ok(ok(""))
     );
     assert_eq!(control.state(), State::Check);
-    assert_eq!(policy.call(&escalated, &run_report("", &runs)), Ok(ok("")));
-    assert_eq!(control.state(), State::Done);
-    assert_eq!(runs.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        policy.call(&networked_check, &run_report("", &runs)),
+        Ok(ok(""))
+    );
+    assert_eq!(control.state(), State::Check);
+    assert_eq!(
+        policy.call(&networked_change, &run_report("", &runs)),
+        Ok(ok(""))
+    );
+    assert_eq!(control.state(), State::Act);
+    assert_eq!(runs.load(Ordering::SeqCst), 3);
 }
 
 #[test]
@@ -302,9 +311,9 @@ fn a_denied_transition_does_not_commit_the_state() {
     );
     let denying = DenyingHooks;
     let policy = control.policy(Some(&denying));
-    let escalated = call("bash", json!({"command": "gh pr create", "escalate": true}));
+    let networked = call("bash", json!({"command": "gh pr create", "network": true}));
     assert!(matches!(
-        policy.call(&escalated, &run_report("", &runs)),
+        policy.call(&networked, &run_report("", &runs)),
         Err(ToolError::Failed(_))
     ));
     assert_eq!(control.state(), State::Check);
@@ -395,4 +404,69 @@ fn notes_clone_leaves_the_pending_notes_in_place() {
     assert_eq!(control.notes_clone(), notes);
     assert_eq!(control.take_notes(), notes);
     assert!(control.take_notes().is_empty());
+}
+
+/// Drive `control` into `AwaitPerson` and return the events its journal holds at the task's end.
+fn stall_into_await_person(control: &Control) -> Vec<contracts::history::Event> {
+    let policy = control.policy(None);
+    let runs = AtomicUsize::new(0);
+    let check = call("bash", json!({"command": "cargo test"}));
+    let change = call("apply_patch", json!({"input": "*** Begin Patch"}));
+    assert_eq!(policy.call(&change, &run_report("", &runs)), Ok(ok("")));
+    for report in ["12 failing", "5 failing", "5 failing", "5 failing"] {
+        assert_eq!(
+            policy.call(&check, &run_report(report, &runs)),
+            Ok(ok(report))
+        );
+    }
+    assert_eq!(control.state(), State::Plan);
+    assert_eq!(policy.call(&change, &run_report("", &runs)), Ok(ok("")));
+    for _ in 0..3 {
+        assert_eq!(
+            policy.call(&check, &run_report("5 failing", &runs)),
+            Ok(ok("5 failing"))
+        );
+    }
+    assert!(control.awaiting());
+    control.take_events()
+}
+
+#[test]
+fn a_second_task_after_await_person_starts_with_a_fresh_control_state() {
+    use contracts::history::{Event, EventKind};
+
+    let first = Control::new(is_check);
+    let mut journal = stall_into_await_person(&first);
+    // The first task ends and is recorded before the next one begins (K8).
+    journal.push(Event {
+        kind: EventKind::Turn,
+        step: String::new(),
+        detail: "done: asking for help".into(),
+        at: 99,
+    });
+    let second = Control::new(is_check);
+    second.resume(&journal);
+    assert_eq!(second.state(), State::Plan);
+    assert_eq!(second.take_stagnation(), None);
+    assert_eq!(
+        second.policy(None).call(
+            &call("apply_patch", json!({"input": "*** Begin Patch"})),
+            &run_report("", &AtomicUsize::new(0))
+        ),
+        Ok(ok(""))
+    );
+    assert_eq!(second.state(), State::Act);
+}
+
+#[test]
+fn resuming_an_unfinished_task_rebuilds_its_stalled_state_and_progress() {
+    let first = Control::new(is_check);
+    let journal = stall_into_await_person(&first);
+    let resumed = Control::new(is_check);
+    resumed.resume(&journal);
+    assert!(resumed.awaiting());
+    assert_eq!(
+        resumed.take_stagnation(),
+        Some(crate::plan::Stagnation::AwaitPerson(5))
+    );
 }

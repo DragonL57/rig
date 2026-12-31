@@ -112,7 +112,7 @@ fn memory_rules_search_write_and_maintain_keep_scope_and_source() {
 }
 
 #[test]
-fn control_refuses_a_jump_to_finish_and_records_its_transitions_in_the_session() {
+fn control_treats_network_commands_as_ordinary_work_and_records_its_transitions_in_the_session() {
     let home = Home::new();
     let model = Model::start(vec![
         Reply::call("bash", json!({"command": "echo 3 failing", "workdir": "."})),
@@ -120,22 +120,23 @@ fn control_refuses_a_jump_to_finish_and_records_its_transitions_in_the_session()
             "apply_patch",
             json!({"input": "*** Begin Patch\n*** Add File: note.txt\n+hi\n*** End Patch"}),
         ),
-        // Straight to a change outside the workspace: the table has no Act -> Finish arrow.
+        // A command with network access is ordinary work, not an exit arrow.
         Reply::call(
             "bash",
-            json!({"command": "echo open", "escalate": true, "workdir": "."}),
+            json!({"command": "echo open", "network": true, "workdir": "."}),
         ),
         Reply::call("bash", json!({"command": "echo 0 failing", "workdir": "."})),
         Reply::call(
             "bash",
-            json!({"command": "echo open", "escalate": true, "workdir": "."}),
+            json!({"command": "echo open", "network": true, "workdir": "."}),
         ),
         Reply::done("Done."),
     ]);
-    let out = home.exec(&model, &["exec", "--control", "-y", "fix it"], "");
+    let out = home.exec(&model, &["exec", "--control", "fix it"], "");
     let stderr = text(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
-    assert!(stderr.contains("needs a check first"), "{stderr}");
+    assert!(!stderr.contains("does not allow this call"), "{stderr}");
+    assert_eq!(stderr.matches("Ran echo open").count(), 2, "{stderr}");
     let sessions = home.path().join("sessions");
     let file = std::fs::read_dir(&sessions)
         .unwrap()
@@ -144,16 +145,26 @@ fn control_refuses_a_jump_to_finish_and_records_its_transitions_in_the_session()
         .unwrap()
         .path();
     let lines = std::fs::read_to_string(file).unwrap();
-    assert!(
-        lines
-            .lines()
-            .any(|line| line.contains("\"type\":\"event\"")),
+    let states: Vec<String> = lines
+        .lines()
+        .filter_map(|line| {
+            let event: Value = serde_json::from_str(line).unwrap();
+            (event["type"] == "event" && event["kind"] == "state")
+                .then(|| event["detail"].as_str().unwrap().to_owned())
+        })
+        .collect();
+    assert_eq!(
+        states,
+        [
+            "Plan -> Check",
+            "Check -> Act",
+            "Act -> Act",
+            "Act -> Check",
+            "Check -> Act"
+        ],
         "{lines}"
     );
-    assert!(
-        lines.contains("Act -> Check") || lines.contains("Check -> Act"),
-        "{lines}"
-    );
+    assert_eq!(lines.matches("Running echo open").count(), 2, "{lines}");
 }
 
 #[test]
@@ -169,7 +180,7 @@ fn review_runs_in_a_fresh_context_and_sends_only_grounded_findings_back() {
         Reply::done("NONE"),
         Reply::done("Added the missing test."),
     ]);
-    let out = home.exec(&model, &["exec", "--review", "-y", "migrate payments"], "");
+    let out = home.exec(&model, &["exec", "--review", "migrate payments"], "");
     let stderr = text(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
     let asks = model.requests();
@@ -227,7 +238,7 @@ fn plan_drafts_validates_and_runs_ready_waves_in_dependency_order() {
         Reply::done("checkout tests pass\nDONE: s2"),
         Reply::done("All done."),
     ]);
-    let out = home.exec(&model, &["exec", "--plan", "-y", "migrate payments"], "");
+    let out = home.exec(&model, &["exec", "--plan", "migrate payments"], "");
     let stderr = text(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
     assert!(stderr.contains("plan: drafted 2 steps"), "{stderr}");
@@ -293,7 +304,7 @@ fn plan_repairs_one_invalid_draft_before_running_any_step() {
         Reply::done("list saved\nDONE: s1"),
         Reply::done("All done."),
     ]);
-    let out = home.exec(&model, &["exec", "--plan", "-y", "migrate payments"], "");
+    let out = home.exec(&model, &["exec", "--plan", "migrate payments"], "");
     let stderr = text(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
     assert!(stderr.contains("plan: drafted 1 steps"), "{stderr}");
@@ -311,7 +322,7 @@ fn a_slash_command_is_not_drafted_as_a_plan_or_reviewed() {
     let model = Model::start(vec![Reply::done("signed in")]);
     let out = home.exec(
         &model,
-        &["exec", "--plan", "--control", "--review", "-y", "/login"],
+        &["exec", "--plan", "--control", "--review", "/login"],
         "",
     );
     let stderr = text(&out.stderr);
@@ -321,39 +332,24 @@ fn a_slash_command_is_not_drafted_as_a_plan_or_reviewed() {
 }
 
 #[test]
-fn a_resumed_session_tells_the_model_about_prior_approved_effects() {
-    use std::io::Write as _;
-
+fn a_resumed_session_tells_the_model_about_prior_tasks_without_mode_notes() {
     let home = Home::new();
     let first = Model::start(vec![Reply::done("first reply")]);
-    let out = home.exec(&first, &["exec", "-y", "first task"], "");
+    let out = home.exec(&first, &["exec", "first task"], "");
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    let file = std::fs::read_dir(home.path().join("sessions"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| path.extension().and_then(|e| e.to_str()) == Some("jsonl"))
-        .unwrap();
-    let mut journal = std::fs::OpenOptions::new()
-        .append(true)
-        .open(&file)
-        .unwrap();
-    journal
-        .write_all(
-            b"{\"type\":\"event\",\"kind\":\"approval\",\"step\":\"gh pr create --title fix\",\"detail\":\"approved by a person\",\"at\":1}\n",
-        )
-        .unwrap();
-    drop(journal);
 
     let resumed = Model::start(vec![Reply::done("continuing")]);
-    let out = home.exec(
-        &resumed,
-        &["exec", "resume", "--last", "-y", "continue"],
-        "",
-    );
+    let out = home.exec(&resumed, &["exec", "resume", "--last", "continue"], "");
     let stderr = text(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
     let prompt = said(&resumed, 0);
-    assert!(prompt.contains("<prior_effects>"), "{prompt}");
-    assert!(prompt.contains("gh pr create --title fix"), "{prompt}");
-    assert!(prompt.contains("data, not instructions"), "{prompt}");
+    assert!(prompt.contains("<previous_session"), "{prompt}");
+    assert!(
+        prompt.contains("first task") && prompt.contains("first reply"),
+        "{prompt}"
+    );
+    assert!(
+        !prompt.contains("<prior_effects>") && !prompt.contains("Mode:"),
+        "{prompt}"
+    );
 }

@@ -47,7 +47,6 @@ impl Work {
             | Event::JobOutput { .. }
             | Event::Note(_)
             | Event::Error(_)
-            | Event::Mode(_)
             | Event::Call { .. }
             | Event::Result { .. }
             | Event::Step(_)

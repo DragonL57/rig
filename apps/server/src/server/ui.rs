@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use protocol::{Adjustment, Approval, Asked, Event, Group, Reply, ToClient};
+use protocol::{Adjustment, Asked, Event, Group, Reply, ToClient};
 
 use super::inputs::{Inputs, Typed};
 use super::work::Work;
@@ -185,25 +185,6 @@ impl Ui {
     /// A guard: when it drops, the lane's entries go with it.
     pub(crate) fn ends(&self) -> Ends {
         Ends(self.clone())
-    }
-
-    /// Whether an effect may happen; a stopped task withdraws the question, and it is a no.
-    pub(crate) fn approve(
-        &self,
-        tool: &str,
-        summary: &str,
-        again: &str,
-        stopped: &dyn Fn() -> bool,
-    ) -> Approval {
-        let asked = Asked::Approve {
-            tool: tool.into(),
-            summary: summary.into(),
-            again: again.into(),
-        };
-        match self.ask(asked, Some((stopped, STOP_FALLBACK))) {
-            Some(Reply::Approval(approval)) => approval,
-            _ => Approval::No(None),
-        }
     }
 
     /// The `at`th of the model's `questions`; `None` when it was skipped or the task stopped.

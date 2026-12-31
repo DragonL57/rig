@@ -19,7 +19,7 @@ fn core_7_3_4_runs_once_before_the_first_request_which_holds_its_context() {
     let says = Says::always(r#"{"additional_context":"Follow the release checklist."}"#);
     plugin.on(&[("SessionStart", &start, &says)]);
     let model = Model::start(vec![bash("echo hi"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&plugin], &[], "go"));
     assert_eq!(start.runs(), 1);
     let input = &start.inputs()[0];
     let mut keys: Vec<&String> = input.as_object().unwrap().keys().collect();
@@ -165,7 +165,7 @@ fn core_7_3_4_it_does_not_run_for_a_subagent_session() {
         ),
         Reply::only_for(CHILD, Reply::done("The build passes.")),
     ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "start scout"));
+    ok(&lab.exec(&model, &[&plugin], &[], "start scout"));
     assert!(everything(&model).contains(CHILD), "the agent ran");
     assert_eq!(start.runs(), 1);
 }

@@ -1,6 +1,6 @@
 use std::sync::mpsc::{Receiver, channel};
 
-use protocol::{Approval, Event};
+use protocol::{Answer, Event};
 
 use super::*;
 
@@ -113,12 +113,12 @@ fn a_server_that_never_answers_or_is_gone_comes_to_nothing() {
 #[test]
 fn a_reply_reaches_the_server_under_its_question() {
     let (client, at_server, _from_server, _seen) = connected();
-    client.reply(9, Reply::Approval(Approval::Yes));
+    client.reply(9, Reply::Question(Some(Answer::default())));
     assert_eq!(
         at_server.recv().unwrap(),
         ToServer::Reply {
             id: 9,
-            reply: Reply::Approval(Approval::Yes)
+            reply: Reply::Question(Some(Answer::default()))
         }
     );
 }

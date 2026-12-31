@@ -33,7 +33,6 @@ fn session() {
     for (command, shown, name, list) in [
         ("/status", "workspace", "status", false),
         ("/usage", "by model", "usage", false),
-        ("/mode", "plan", "modes", false),
         ("/diff", "", "diff", false),
         ("/model", "Search", "model-picker", true),
         ("/login", "Search", "login", true),
@@ -47,9 +46,6 @@ fn session() {
             term.wait_for("Type a task", LONG);
         }
     }
-    term.press(key::BACK_TAB);
-    term.wait_for("plan mode", LONG);
-    scene.shot(&term, "plan-mode");
     term.press(key::ESC).press(key::ESC);
     term.wait_for("Rewind the conversation to before", LONG);
     scene.shot(&term, "rewind");

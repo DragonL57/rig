@@ -284,10 +284,20 @@ impl Shop {
         hooks: &dyn Hooks,
         work: impl FnOnce(&Mcp<'_>) -> T,
     ) -> T {
-        let gate = Recorder::default();
+        self.gated_shell(asks, &Recorder::default(), hooks, work)
+    }
+
+    /// The same, with `shell_asks` asked of the program's commands.
+    pub(crate) fn gated_shell<T>(
+        &self,
+        asks: &dyn Gate,
+        shell_asks: &dyn Gate,
+        hooks: &dyn Hooks,
+        work: impl FnOnce(&Mcp<'_>) -> T,
+    ) -> T {
         let shell = BashTool {
             workspace: &self.workspace,
-            gate: &gate,
+            gate: shell_asks,
             hidden: &Vec::new,
             stop: &never,
             sight: &crate::testing::sharp,

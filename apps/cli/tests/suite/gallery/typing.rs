@@ -92,7 +92,7 @@ fn asking() {
         Reply::only_for("zzfirst", Reply::done("SQLite, with sign-in and search.")),
         Reply::only_for("zzsecond", Reply::done("Nothing to do here.")),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("zzfirst plan the service").press(key::ENTER);
     term.wait_for("Running for i in", LONG);
     term.type_text("/new").press(key::ENTER);

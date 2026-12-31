@@ -73,7 +73,6 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         with:
           model: anthropic/claude-haiku-5.5
-          allow: bash
           prompt: |
             Pull request #$PR of $GH_REPO changes dependencies. The working tree is the pull
             request merged into its base. gh is signed in, read only: gh pr diff $PR shows the

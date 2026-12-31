@@ -1,13 +1,13 @@
 //! The agents a session starts, as child sessions: announced with `subagent_update` on the
 //! parent, their work on their own session ids (the task as a `session_message` from the parent,
-//! answers, tool calls), their state mirrored on the parent, and their permission requests
-//! carrying the child's id. The client may only cancel a child; the child keeps no history of
-//! its own on the wire, so a resumed parent does not bring its children back. A v1 client sees
-//! children only when it said it shows them.
+//! answers, tool calls), their state mirrored on the parent (including when a child waits on the
+//! person), and their tool calls carrying the child's id. The client may only cancel a child; the
+//! child keeps no history of its own on the wire, so a resumed parent does not bring its children
+//! back. A v1 client sees children only when it said it shows them.
 
 use std::collections::BTreeMap;
 
-use protocol::{Asked, End, Event, Reply};
+use protocol::{End, Event, Reply};
 use serde_json::{Value, json};
 
 use super::rpc::Error;
@@ -19,7 +19,6 @@ use crate::error::Failure;
 /// One child the client knows.
 pub(super) struct Child {
     pub(super) parent: String,
-    name: String,
     calls: BTreeMap<String, Call>,
     /// The next entity id's number, its ids its own.
     next: u64,
@@ -39,7 +38,7 @@ pub(super) type Children = BTreeMap<String, Child>;
 
 impl Connection {
     /// Agent `id`, called `name`, started in `parent`.
-    pub(super) fn started(&mut self, parent: &str, id: String, name: String) -> Served {
+    pub(super) fn started(&mut self, parent: &str, id: String, name: &str) -> Served {
         if !self.client().is_some_and(|client| client.subagents) {
             return Ok(());
         }
@@ -48,7 +47,6 @@ impl Connection {
             "capabilities":{"cancel":{}}});
         let child = Child {
             parent: parent.to_string(),
-            name,
             calls: BTreeMap::new(),
             next: 0,
             working: false,
@@ -128,7 +126,6 @@ impl Connection {
             | Event::Header(_)
             | Event::Note(_)
             | Event::Error(_)
-            | Event::Mode(_)
             | Event::Step(_)
             | Event::Earlier(_)
             | Event::Updated(_)
@@ -165,17 +162,6 @@ impl Connection {
         }
         let mirror = json!({"sessionUpdate":"subagent_update","sessionId":id,"state":state});
         self.update(&parent, &mirror)
-    }
-
-    /// The child of `parent` whose approval `asked` is: its gate names it in the summary.
-    pub(super) fn asking_child(&self, parent: &str, asked: &Asked) -> Option<String> {
-        let Asked::Approve { summary, .. } = asked else {
-            return None;
-        };
-        let name = summary.strip_prefix("[agent ")?.split_once(']')?.0;
-        (self.children.iter())
-            .find(|(_, child)| child.parent == parent && child.name == name)
-            .map(|(id, _)| id.clone())
     }
 
     /// Child `id` waits on the person, or no longer does.

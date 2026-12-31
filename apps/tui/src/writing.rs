@@ -240,7 +240,6 @@ pub(super) fn closes(event: &Event) -> bool {
         | Event::LaneEnded => true,
         Event::Writing(_)
         | Event::Answer(_)
-        | Event::Mode(_)
         | Event::Step(_)
         | Event::Updated(_)
         | Event::LaneStarted { .. }

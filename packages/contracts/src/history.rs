@@ -40,7 +40,7 @@ pub enum EventKind {
     Turn,
     /// What a tool or a check returned.
     Outcome,
-    /// A person's approval or answer.
+    /// A person's approval, in older journals; not written now.
     Approval,
     /// A lesson kept for later runs.
     Lesson,

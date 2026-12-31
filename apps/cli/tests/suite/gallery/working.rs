@@ -1,9 +1,9 @@
-//! A task as it works: a question of the model's, an approval, a patch, a command running with
+//! A task as it works: a question of the model's, a patch, a command running with
 //! a message sent meanwhile, an answer being written, and a failure.
 
 use serde_json::json;
 
-use super::{LONG, Scene, settle, until_file};
+use super::{LONG, Scene, until_file};
 use crate::common::model::{Model, Reply, Sent, progress, wrote};
 use crate::common::term::{Term, key};
 
@@ -30,14 +30,8 @@ fn working() {
     let _ = std::fs::remove_file(&write);
     let model = Model::start(vec![
         Reply::call("ask", ask),
-        Reply::call(
-            "bash",
-            json!({"command": "npm install left-pad", "escalate": true}),
-        ),
-        Reply::call(
-            "bash",
-            json!({"command": "git push origin main", "escalate": true}),
-        ),
+        Reply::call("bash", json!({"command": "echo installing"})),
+        Reply::call("bash", json!({"command": "echo pushing", "network": true})),
         Reply::create("calc.py", "def add(a, b):\n    return a + b"),
         Reply::call("bash", json!({"command": until_file("go")})),
         Reply::Held("The fix is in.\n\n".into(), write.clone(), ANSWER.into()),
@@ -50,18 +44,10 @@ fn working() {
     term.press(key::DOWN);
     scene.shot(&term, "question-second-option");
     term.press(key::ENTER);
-    term.wait_for("don't ask again for npm install *", LONG);
-    scene.shot(&term, "approval-of-an-install");
-    settle();
-    term.press(key::ESC);
-    term.wait_for("don't ask again for this command", LONG);
-    scene.shot(&term, "approval");
-    settle();
-    term.press("3");
-    scene.shot(&term, "approval-no-and-why");
-    term.type_text("do not push; only change the file");
-    scene.shot(&term, "approval-why-typed");
-    term.press(key::ENTER);
+    term.wait_for("installing", LONG);
+    scene.shot(&term, "running-a-command");
+    term.wait_for("pushing", LONG);
+    scene.shot(&term, "network-command");
     term.wait_for("Running for i in", LONG);
     scene.shot(&term, "patched-and-running");
     term.type_text("also check the README").press(key::ENTER);
@@ -74,27 +60,6 @@ fn working() {
     std::fs::write(&write, "").unwrap();
     term.wait_for("■", LONG);
     scene.shot(&term, "answered-and-the-queued-task-failed");
-}
-
-#[test]
-#[ignore = "the gallery: scripts/gallery"]
-fn tall_approval() {
-    let mut scene = Scene::new("tall-approval");
-    let lines: Vec<String> = (1..=60)
-        .map(|n| format!("- change {n}: a line of the pull request's description"))
-        .collect();
-    let command = format!("gh pr create --body \"{}\"", lines.join("\n"));
-    let model = Model::start(vec![Reply::call(
-        "bash",
-        json!({"command": command, "escalate": true}),
-    )]);
-    let mut term = Term::start(&model, &[]);
-    term.type_text("open the pull request").press(key::ENTER);
-    term.wait_for("Run this command?", LONG);
-    scene.shot(&term, "the-start-stays-and-the-rest-is-above");
-    settle();
-    term.press("3");
-    scene.shot(&term, "no-and-why");
 }
 
 #[test]
@@ -113,7 +78,7 @@ fn waiting_for_the_model() {
             "Never written.".into(),
         ),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("fix the bug in calc.py").press(key::ENTER);
     term.wait_for("asked again in 4s", LONG);
     scene.shot(&term, "host-busy-asked-again");

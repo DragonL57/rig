@@ -35,7 +35,7 @@ fn switch_away_while_a_task_runs() {
         Reply::done("B is done."),
         Reply::done("A is done."),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("first task").press(key::ENTER);
     term.wait_for("Running for i in", LONG);
     new_session(&mut term, "❯ first task");
@@ -64,19 +64,17 @@ fn switch_away_while_a_task_runs() {
 #[test]
 #[expect(
     clippy::disallowed_methods,
-    reason = "a pause before the yes: keys typed as the question comes up must answer nothing"
+    reason = "a pause before the question: keys typed as it comes up must answer nothing"
 )]
-fn approval_from_background_session_is_labelled() {
+fn question_from_background_session_is_labelled() {
     let gate = std::env::temp_dir().join(format!("rig-gate-{}", std::process::id()));
     let _ = std::fs::remove_file(&gate);
+    let ask = json!({"questions": [{
+        "id": "q", "question": "Which way to run it?",
+        "options": [{"label": "Here"}],
+    }]});
     let model = Model::start(vec![
-        Reply::After(
-            gate.clone(),
-            Box::new(Reply::call(
-                "bash",
-                json!({"command": "echo from-a", "escalate": true}),
-            )),
-        ),
+        Reply::After(gate.clone(), Box::new(Reply::call("ask", ask))),
         Reply::done("A ran it."),
     ]);
     let mut term = Term::start(&model, &[]);
@@ -84,17 +82,14 @@ fn approval_from_background_session_is_labelled() {
     term.wait_for("Working", LONG);
     new_session(&mut term, "❯ first task");
     std::fs::write(&gate, "").unwrap();
-    let screen = term.wait_for("Run this command?", LONG);
+    let screen = term.wait_for("Which way to run it?", LONG);
     assert!(
         screen.contains("session first task (in the background)"),
         "{screen}"
     );
-    assert!(screen.contains("echo from-a"), "{screen}");
-    // Keys typed as it comes up answer nothing; then a yes.
     std::thread::sleep(Duration::from_millis(400));
-    term.press("1");
+    term.press(key::ENTER);
     term.wait_for("Session \"first task\" finished", LONG);
-    assert!(said(&model, 1).contains("from-a"), "the command ran");
     let _ = std::fs::remove_file(&gate);
 }
 
@@ -105,7 +100,7 @@ fn stop_shown_only() {
         Reply::call("bash", json!({"command": until_file("never")})),
         Reply::done("A is done."),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("first task").press(key::ENTER);
     term.wait_for("Running for i in", LONG);
     new_session(&mut term, "❯ first task");
@@ -123,8 +118,11 @@ fn stop_shown_only() {
 #[test]
 fn quit_with_work_running_asks() {
     let command = format!("echo $$ > pid; {}", until_file("never"));
-    let model = Model::start(vec![Reply::call("bash", json!({"command": command}))]);
-    let mut term = Term::start(&model, &["-y"]);
+    let model = Model::start(vec![Reply::call(
+        "bash",
+        json!({"command": command, "network": true}),
+    )]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("first task").press(key::ENTER);
     term.wait_for("Running echo", LONG);
     new_session(&mut term, "❯ first task");
@@ -162,7 +160,7 @@ fn quit_with_work_running_asks() {
 #[test]
 fn a_session_is_titled_in_the_background_and_listed_and_saved_so() {
     let model = Model::titling(vec![Reply::done("Fixed.")], "Fix the parser");
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("the parser drops the last token")
         .press(key::ENTER);
     term.wait_for("Fixed.", LONG);

@@ -139,7 +139,6 @@ fn attach(start: Start, width: u16, height: u16) -> io::Result<Running> {
     let Offer {
         max_lanes,
         commands,
-        modes,
         motion,
     } = start.offer;
     let mut app = App::new(usize::from(width), usize::from(height), commands);
@@ -160,7 +159,6 @@ fn attach(start: Start, width: u16, height: u16) -> io::Result<Running> {
         _ => vec![],
     });
     app.max_lanes = max_lanes;
-    app.modes = modes;
     let seat = drawing::Seat {
         client,
         quit_now: start.quit_now,

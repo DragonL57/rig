@@ -36,7 +36,6 @@ use queue::Queue;
 
 use self::inbox::Letters;
 pub(crate) use self::tool::AgentsTool;
-use crate::mode::Mode;
 use crate::output::Output;
 use crate::sync::lock;
 use protocol::Event;
@@ -89,8 +88,6 @@ struct Child {
     part: Option<Assigned>,
     /// Away while it works.
     conversation: Option<Conversation>,
-    /// The mode it last heard of.
-    told: Mode,
     /// How its last task ended.
     status: String,
     open: bool,

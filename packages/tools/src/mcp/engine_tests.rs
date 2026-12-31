@@ -261,6 +261,24 @@ fn a_command_gives_its_stdout_and_throws_when_it_fails() {
 }
 
 #[test]
+fn a_command_can_ask_for_the_network() {
+    let ran = json!({"id": 1, "gave": {"code": 0, "stdout": "ok\n", "stderr": ""}});
+    let open = said(
+        "await sh('curl https://example.com', null, true)",
+        std::slice::from_ref(&ran),
+    );
+    assert_eq!(
+        open[0]["ask"]["sh"],
+        json!({"command": "curl https://example.com", "input": null, "network": true})
+    );
+    let confined = said("await sh('ls', null, false)", &[ran]);
+    assert_eq!(
+        confined[0]["ask"]["sh"],
+        json!({"command": "ls", "input": null})
+    );
+}
+
+#[test]
 fn a_program_finds_the_variables_the_ones_before_it_left() {
     let said = session(
         &[

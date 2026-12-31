@@ -38,7 +38,7 @@ fn split() {
         Reply::done("The three modules are written, and their checks pass."),
     ));
     let model = Model::start(script);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("write the three modules").press(key::ENTER);
     term.wait_for("Running for i in", LONG);
     scene.shot(&term, "parts-at-work");

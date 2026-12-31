@@ -45,8 +45,8 @@ commands in the bash that comes with it. Without it rig starts, and each command
 missing.
 
 Use Windows Terminal, or any window that gives programs a console; in Git's own window start it as
-`winpty rig`. Windows has no sandbox rig could run commands in, so in the `default` mode you are asked
-about each one, and in `plan` none runs: [Modes and trust](modes.md#where-there-is-no-sandbox).
+`winpty rig`. Windows has no sandbox rig could run commands in, so commands there run with your
+normal file and network access: [Sandbox and trust](modes.md#where-there-is-no-sandbox).
 rig's files are where they are on other systems, `.config\rig` and `.rig` in your user folder.
 
 ## Updating

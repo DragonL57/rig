@@ -15,7 +15,6 @@ pub(crate) fn outcome(outcome: &Result<ToolOutput, ToolError>) -> protocol::Outc
         },
         // One the run ends on failed as any other, which the task's end says more of.
         Err(error) => protocol::Outcome::Failed {
-            declined: matches!(error, ToolError::Failed(why) if why.contains(crate::gate::DECLINED)),
             why: error.to_string(),
             pictures: match error {
                 ToolError::Pictured(_, seen) => pictures(seen),

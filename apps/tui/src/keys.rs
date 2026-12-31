@@ -1,5 +1,5 @@
 //! The keys the interface takes outside a question: stopping and quitting, sending (now, or for
-//! after the task with Tab), the next mode (Shift+Tab) and the reasoning level (Shift+Up/Down),
+//! after the task with Tab) and the reasoning level (Shift+Up/Down),
 //! the rewind (Esc twice), the sessions (← and ↓), the editor, the clipboard's picture and a
 //! suspend, and what `/` and `@` offer.
 
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use protocol::{Command, SHIFT_TAB};
+use protocol::Command;
 
 use super::app::{Action, App};
 use super::event::Out;
@@ -119,7 +119,6 @@ impl App {
             {
                 self.queue_for_later();
             }
-            KeyCode::BackTab => self.send(SHIFT_TAB.into(), vec![]),
             // The level up or down without a menu; it waits for a task running.
             KeyCode::Up | KeyCode::Down if key.modifiers == KeyModifiers::SHIFT => {
                 let step = if key.code == KeyCode::Up {
@@ -195,21 +194,17 @@ impl App {
 
     /// Enter on what `/` or `@` offers.
     fn enter_offer(&mut self, key: KeyEvent, offers: &[Offer]) -> Option<Action> {
-        // A command (or a mode) runs as typed when it is a whole one, else the one marked; a
+        // A command runs as typed when it is a whole one, else the one marked; a
         // file offer inserts its path.
         let typed = self.composer.text();
         let typed = typed.trim();
         let whole = offers.iter().any(|offer| match offer {
             Offer::Command(name, _) => typed.strip_prefix('/') == Some(name.as_str()),
-            Offer::Mode(name, _) => {
-                (typed.strip_suffix(name.as_str())).is_some_and(|before| before.ends_with(' '))
-            }
             Offer::File(_) => false,
         });
         if !whole {
             let entry = match &offers[self.offered.min(offers.len() - 1)] {
                 Offer::Command(name, _) => format!("/{name}"),
-                Offer::Mode(name, _) => with_mode(typed, name),
                 Offer::File(_) => {
                     self.complete(offers);
                     return None;
@@ -282,20 +277,17 @@ impl App {
                 .map(Offer::File)
                 .collect();
         }
-        let text = self.composer.text();
-        let (typed, names, offer): (_, _, fn(String, String) -> Offer) = match mode_typed(&text) {
-            Some(typed) => (typed, &self.modes, Offer::Mode),
-            None => match text.strip_prefix('/') {
-                Some(typed) => (typed, &self.commands, Offer::Command),
-                None => return vec![],
-            },
+        let holder = self.composer.text();
+        let Some(typed) = holder.strip_prefix('/').map(str::trim) else {
+            return vec![];
         };
+        let names = &self.commands;
         if typed.contains(char::is_whitespace) {
             return vec![];
         }
         (names.iter())
             .filter(|(name, _)| name.starts_with(typed))
-            .map(|(name, what)| offer(name.clone(), what.clone()))
+            .map(|(name, what)| Offer::Command(name.clone(), what.clone()))
             .collect()
     }
 
@@ -304,16 +296,7 @@ impl App {
         let offer = offers.get(self.offered.min(offers.len().saturating_sub(1)));
         match offer {
             Some(Offer::Command(name, _)) => {
-                let suffix = if MODE.contains(&name.as_str()) {
-                    " "
-                } else {
-                    ""
-                };
-                self.composer.set(&format!("/{name}{suffix}"));
-            }
-            Some(Offer::Mode(name, _)) => {
-                let entry = with_mode(&self.composer.text(), name);
-                self.composer.set(&entry);
+                self.composer.set(&format!("/{name}"));
             }
             Some(Offer::File(path)) => {
                 if let Some((start, _)) = self.composer.mention() {
@@ -333,29 +316,11 @@ enum SelectionKey {
     Pass,
 }
 
-/// The commands that take a mode's name after them.
-pub(super) const MODE: [&str; 2] = ["mode", "permissions"];
-
-/// `name` after the mode command `text` starts with (`/mode` when it starts with none).
-fn with_mode(text: &str, name: &str) -> String {
-    let command = text.split_whitespace().next().unwrap_or("/mode");
-    format!("{command} {name}")
-}
-
-/// What follows a mode command and its space, when `text` starts with one.
-pub(super) fn mode_typed(text: &str) -> Option<&str> {
-    let typed = text.strip_prefix('/')?;
-    MODE.iter()
-        .find_map(|name| typed.strip_prefix(name)?.strip_prefix(' '))
-}
-
 /// One thing the composer offers to put in.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Offer {
     /// A command's name and what it does.
     Command(String, String),
-    /// A mode's name and its effect.
-    Mode(String, String),
     /// A workspace file's path.
     File(String),
 }

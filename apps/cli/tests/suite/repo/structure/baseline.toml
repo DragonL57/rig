@@ -1,29 +1,21 @@
 [cycles]
 "apps/server: agents -> arrivals" = 1
-"apps/server: agents -> brake" = 1
 "apps/server: agents -> commands" = 1
-"apps/server: agents -> gate" = 1
 "apps/server: agents -> interrupt" = 1
 "apps/server: agents -> jobs" = 1
-"apps/server: agents -> mode" = 1
 "apps/server: agents -> output" = 1
 "apps/server: agents -> plugins" = 1
 "apps/server: agents -> server" = 1
 "apps/server: arrivals -> server" = 1
-"apps/server: brake -> gate" = 1
 "apps/server: choice -> cli" = 1
 "apps/server: choice -> providers" = 1
 "apps/server: cli -> providers" = 1
-"apps/server: commands -> brake" = 1
 "apps/server: commands -> choice" = 1
 "apps/server: commands -> cli" = 1
 "apps/server: commands -> compose" = 1
 "apps/server: commands -> desk" = 1
-"apps/server: commands -> gate" = 1
 "apps/server: commands -> interrupt" = 1
 "apps/server: commands -> meta" = 1
-"apps/server: commands -> mode" = 1
-"apps/server: commands -> modes" = 1
 "apps/server: commands -> output" = 1
 "apps/server: commands -> plugins" = 1
 "apps/server: commands -> providers" = 1
@@ -31,16 +23,12 @@
 "apps/server: commands -> spend" = 1
 "apps/server: compose -> agents" = 1
 "apps/server: compose -> arrivals" = 1
-"apps/server: compose -> brake" = 1
 "apps/server: compose -> choice" = 1
 "apps/server: compose -> cli" = 1
-"apps/server: compose -> gate" = 1
 "apps/server: compose -> interrupt" = 1
 "apps/server: compose -> jobs" = 1
 "apps/server: compose -> live" = 1
 "apps/server: compose -> meta" = 1
-"apps/server: compose -> mode" = 1
-"apps/server: compose -> modes" = 1
 "apps/server: compose -> output" = 1
 "apps/server: compose -> plugins" = 1
 "apps/server: compose -> providers" = 1
@@ -50,8 +38,6 @@
 "apps/server: desk -> compose" = 1
 "apps/server: desk -> interrupt" = 1
 "apps/server: desk -> server" = 1
-"apps/server: gate -> interrupt" = 1
-"apps/server: gate -> plugins" = 1
 "apps/server: instructions -> context" = 1
 "apps/server: interrupt -> server" = 1
 "apps/server: jobs -> agents" = 1
@@ -63,9 +49,6 @@
 "apps/server: meta -> choice" = 1
 "apps/server: meta -> compose" = 1
 "apps/server: meta -> providers" = 1
-"apps/server: mode -> gate" = 1
-"apps/server: mode -> plugins" = 1
-"apps/server: modes -> mode" = 1
 "apps/server: output -> agents" = 1
 "apps/server: output -> server" = 1
 "apps/server: output -> spend" = 1
@@ -75,7 +58,6 @@
 "apps/server: server -> arrivals" = 1
 "apps/server: server -> commands" = 1
 "apps/server: server -> desk" = 1
-"apps/server: server -> gate" = 1
 "apps/server: server -> interrupt" = 1
 "apps/server: server -> jobs" = 1
 "apps/server: server -> output" = 1
@@ -157,6 +139,6 @@
 "packages/tools: unreachable_pub" = 1
 
 [methods]
-"apps/server: commands::Connection" = 57
+"apps/server: commands::Connection" = 55
 "apps/server: providers::Provider" = 45
 "apps/tui: composer::Composer" = 44

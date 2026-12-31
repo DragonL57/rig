@@ -73,8 +73,11 @@
   const given = {
     print,
     console: { log: print, info: print, warn: print, error: print, debug: print },
-    sh: (command, input) =>
-      ask("sh", { command: String(command), input: input == null ? null : text(input) }, stdout),
+    sh: (command, input, network) => {
+      const args = { command: String(command), input: input == null ? null : text(input) };
+      if (network === true) args.network = true;
+      return ask("sh", args, stdout);
+    },
     types: (of = "") => ask("types", String(of)),
   };
 

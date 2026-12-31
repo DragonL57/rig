@@ -62,7 +62,7 @@ fn in_an_editor(version: u16, source: &str) -> (String, Vec<String>, Vec<Value>)
     let home = Home::new();
     std::fs::write(home.path().join("server.sh"), SERVER).unwrap();
     let model = Model::start(vec![program(source), Reply::done("Seen.")]);
-    let mut agent = Client::with_args(&home, &model, &["--mode", "bypass"]);
+    let mut agent = Client::with_args(&home, &model, &[]);
     agent.initialize(version);
     let mut location = root(&home);
     let mut server = json!({"name": "peer", "command": "/bin/sh", "args": ["server.sh", WHITE],
@@ -98,7 +98,7 @@ fn a_picture_a_command_prints_is_seen_by_a_model_that_can_and_named_to_one_that_
         ("amazon/ergo-1.0", false),
     ] {
         let (home, model) = (Home::new(), running(&command));
-        let out = home.exec(&model, &["exec", "-y", "-m", name, "look"], "");
+        let out = home.exec(&model, &["exec", "-m", name, "look"], "");
         assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
         let told = said(&model, 1);
         assert!(told.contains("before") && told.contains("after"), "{told}");
@@ -113,7 +113,7 @@ fn a_picture_a_command_prints_is_seen_by_a_model_that_can_and_named_to_one_that_
 fn a_broken_picture_is_said_to_be_and_no_host_is_sent_it() {
     let command = format!("printf %s '{RED}' | base64 -d | head -c 80");
     let (home, model) = (Home::new(), running(&command));
-    let out = home.exec(&model, &["exec", "-y", "look"], "");
+    let out = home.exec(&model, &["exec", "look"], "");
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let told = said(&model, 1);
     assert!(

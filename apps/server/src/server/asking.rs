@@ -1,31 +1,12 @@
-//! The gate and the `ask` tool's person, answered in the interface: an approval as a short list,
-//! a question with its options and a line for the person's own words. Nothing is approved once
-//! the task is stopped, and a stop closes the question open.
+//! The `ask` tool's person, answered in the interface: a question with its options and a line
+//! for the person's own words. A stop closes the question open.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use contracts::gate::Effect;
 use contracts::person::{Person, Question, Reply};
-use protocol::Approval;
 
 use super::Ui;
-use crate::gate::Asker;
-
-/// Approvals asked in the interface; a stopped task closes the question with a no.
-pub(crate) struct UiGate<'a> {
-    pub ui: Ui,
-    pub stopped: &'a (dyn Fn() -> bool + Sync),
-    /// The person this interface is: one question at a time (`gate::one_question`).
-    pub asking: &'a Mutex<()>,
-}
-
-impl Asker for UiGate<'_> {
-    fn approve(&self, effect: &Effect, again: &str) -> Option<Approval> {
-        let _asking = crate::gate::one_question(self.asking);
-        Some((self.ui).approve(effect.tool, effect.summary, again, self.stopped))
-    }
-}
 
 pub(crate) struct UiPerson<'a> {
     pub ui: Ui,

@@ -66,7 +66,7 @@ pub(super) enum Action {
         /// From one check's start to the next's.
         every: Duration,
         timeout: Duration,
-        /// Where it must run: `escalate` asks to run it outside the sandbox.
+        /// Where it must run: `network` asks to run it outside the sandbox.
         needs: Needs,
     },
     Schedule {
@@ -110,7 +110,7 @@ pub(super) fn action(arguments: &Value, session: bool) -> Result<Action, String>
                 .and_then(Value::as_u64)
                 .unwrap_or(WATCH_MS)
                 .clamp(1_000, MAX_WATCH_MS);
-            let needs = match arguments.get("escalate") == Some(&Value::Bool(true)) {
+            let needs = match arguments.get("network") == Some(&Value::Bool(true)) {
                 true => Needs::Open,
                 false => Needs::Sandbox,
             };

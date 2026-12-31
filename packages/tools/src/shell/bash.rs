@@ -33,7 +33,7 @@ struct Args {
     command: Option<String>,
     timeout_ms: Option<u64>,
     workdir: Option<String>,
-    escalate: Option<bool>,
+    network: Option<bool>,
     run_in_background: Option<bool>,
     description: Option<String>,
 }
@@ -43,8 +43,9 @@ pub struct BashTool<'a> {
     pub gate: &'a dyn Gate,
     /// Environment variables left out of a command's environment: the app's own secrets. Only
     /// left out, not hidden: a command can still read them from the app's own environment (`ps
-    /// -E`, `/proc/$PPID/environ`) or wherever the app keeps them, so approving a command is
-    /// what keeps them from it. Read at each command: the app's secrets can change meanwhile.
+    /// -E`, `/proc/$PPID/environ`) or wherever the app keeps them, so the gate's answer on a
+    /// command is what keeps them from it. Read at each command: the app's secrets can change
+    /// meanwhile.
     pub hidden: &'a (dyn Fn() -> Vec<String> + Sync),
     /// Whether the person stopped the task: a running command is killed when it says so.
     pub stop: &'a (dyn Fn() -> bool + Sync),
@@ -93,13 +94,13 @@ impl Tool for BashTool<'_> {
             Some(place) => format!("{}  (in {place})", summary(command)),
             None => summary(command),
         };
-        let needs = if args.escalate == Some(true) {
+        let needs = if args.network == Some(true) {
             Needs::Open
         } else {
             Needs::Sandbox
         };
         if needs == Needs::Open {
-            effect.push_str("  (outside the sandbox)");
+            effect.push_str("  (with network)");
         }
         let scope = sandbox::permit(
             self.gate,

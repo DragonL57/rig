@@ -96,60 +96,10 @@ fn v1_negotiates_without_client_info_and_loads_the_same_history_v2_wrote() {
 }
 
 #[test]
-fn v1_permission_does_not_complete_the_prompt_and_approval_runs_the_tool() {
+fn v1_cancellation_finishes_the_prompt_and_ignores_a_late_answer() {
     let home = Home::new();
     let model = Model::start(vec![
-        Reply::call("bash", json!({"command":"touch permitted","escalate":true})),
-        Reply::done("Done."),
-    ]);
-    let mut agent = Client::start(&home, &model);
-    agent.initialize(1);
-    let session = agent.open(&home);
-    agent.call(
-        3,
-        "session/prompt",
-        prompt(&session, "Run with permission.", "unused"),
-    );
-    let tool = next_signal(&agent);
-    assert_eq!(tool["params"]["update"]["sessionUpdate"], "tool_call");
-    let id = &tool["params"]["update"]["toolCallId"];
-    let permission = next_signal(&agent);
-    assert_eq!(permission["method"], "session/request_permission");
-    assert_eq!(permission["params"]["toolCall"]["toolCallId"], *id);
-    assert!(
-        permission["params"]["toolCall"]["title"]
-            .as_str()
-            .unwrap()
-            .contains("touch permitted")
-    );
-    assert!(permission["params"].get("subject").is_none());
-    assert!(!home.path().join("permitted").exists());
-    agent.send(&json!({"jsonrpc":"2.0","id":permission["id"],"result":{
-        "outcome":{"outcome":"selected","optionId":"allow-once"}
-    }}));
-    let done = agent.update("tool_call_update");
-    assert_eq!(done["toolCallId"], *id);
-    assert_eq!(done["status"], "completed");
-    assert_eq!(
-        agent.update("agent_message_chunk")["content"]["text"],
-        "Done."
-    );
-    assert_eq!(
-        agent.response(3)["result"],
-        json!({"stopReason":"end_turn"})
-    );
-    agent.finish();
-    assert!(home.path().join("permitted").exists());
-}
-
-#[test]
-fn v1_cancellation_finishes_the_prompt_and_ignores_a_late_approval() {
-    let home = Home::new();
-    let model = Model::start(vec![
-        Reply::call(
-            "bash",
-            json!({"command":"touch must-not-run","escalate":true}),
-        ),
+        Reply::call("ask", json!({"question":"Proceed?"})),
         Reply::done("Ready again."),
     ]);
     let mut agent = Client::start(&home, &model);
@@ -158,9 +108,9 @@ fn v1_cancellation_finishes_the_prompt_and_ignores_a_late_approval() {
     agent.call(
         3,
         "session/prompt",
-        prompt(&session, "Request approval.", "unused"),
+        prompt(&session, "Ask a question.", "unused"),
     );
-    let permission = agent.wait(|msg| msg["method"] == "session/request_permission");
+    let question = agent.wait(|msg| msg["method"] == "elicitation/create");
     agent.call(
         4,
         "session/prompt",
@@ -171,10 +121,9 @@ fn v1_cancellation_finishes_the_prompt_and_ignores_a_late_approval() {
         agent.response(4)["result"],
         json!({"stopReason":"cancelled"})
     );
-    agent.send(&json!({"jsonrpc":"2.0","id":permission["id"],"result":{
-        "outcome":{"outcome":"selected","optionId":"allow-once"}
+    agent.send(&json!({"jsonrpc":"2.0","id":question["id"],"result":{
+        "action":"accept","content":{}
     }}));
-    assert_eq!(agent.update("tool_call_update")["status"], "failed");
     assert_eq!(
         agent.response(3)["result"],
         json!({"stopReason":"cancelled"})
@@ -193,32 +142,24 @@ fn v1_cancellation_finishes_the_prompt_and_ignores_a_late_approval() {
         json!({"stopReason":"end_turn"})
     );
     agent.finish();
-    assert!(!home.path().join("must-not-run").exists());
 }
 
 #[test]
 fn v1_cancelling_a_prompt_rpc_only_stops_the_matching_turn() {
     let home = Home::new();
     let model = Model::start(vec![
-        Reply::call(
-            "bash",
-            json!({"command":"touch must-not-run","escalate":true}),
-        ),
+        Reply::call("ask", json!({"question":"Proceed?"})),
         Reply::done("Queued turn finished."),
     ]);
     let mut agent = Client::start(&home, &model);
     agent.initialize(1);
     let session = agent.open(&home);
-    agent.call(
-        3,
-        "session/prompt",
-        prompt(&session, "Request approval.", ""),
-    );
-    let permission = agent.wait(|msg| msg["method"] == "session/request_permission");
+    agent.call(3, "session/prompt", prompt(&session, "Ask a question.", ""));
+    let question = agent.wait(|msg| msg["method"] == "elicitation/create");
     agent.call(4, "session/prompt", prompt(&session, "Stay queued.", ""));
     agent.send(&json!({"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":3}}));
     let withdrawal = agent.wait(|msg| msg["method"] == "$/cancel_request");
-    assert_eq!(withdrawal["params"]["requestId"], permission["id"]);
+    assert_eq!(withdrawal["params"]["requestId"], question["id"]);
     assert_eq!(
         agent.response(3)["result"],
         json!({"stopReason":"cancelled"})
@@ -232,6 +173,5 @@ fn v1_cancelling_a_prompt_rpc_only_stops_the_matching_turn() {
         json!({"stopReason":"end_turn"})
     );
     agent.finish();
-    assert!(!home.path().join("must-not-run").exists());
     assert_eq!(model.requests().len(), 2);
 }

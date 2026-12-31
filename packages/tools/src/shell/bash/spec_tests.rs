@@ -18,3 +18,15 @@ fn the_times_it_says_are_those_it_is_held_to() {
     let limit = Input::stated(include_str!("told/brief.json"), None).schema();
     assert_eq!(limit["properties"]["timeout_ms"]["maximum"], MAX_TIMEOUT_MS);
 }
+
+#[test]
+fn the_network_parameter_is_what_the_model_is_told_about() {
+    let full = arguments().schema();
+    assert_eq!(full["properties"]["network"]["type"], "boolean");
+    assert!(full["properties"].get("escalate").is_none());
+    let few = Input::stated(include_str!("told/brief.json"), None).schema();
+    assert_eq!(few["properties"]["network"]["type"], "boolean");
+    let told = description("sh", 10000);
+    assert!(told.contains("`network: true`"), "{told}");
+    assert!(!told.contains("person is asked"), "{told}");
+}

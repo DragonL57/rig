@@ -18,7 +18,6 @@ use super::part::{Does, Own};
 use super::watch::{Labeled, Watch};
 use super::{Assigned, Registry};
 use crate::brake::{Halt, Limits, Wanted};
-use crate::mode;
 use crate::output::Written;
 use crate::sync::lock;
 use protocol::{End, Event};
@@ -66,7 +65,6 @@ struct Taken {
     conversation: Option<Conversation>,
     brief: Option<String>,
     part: Option<Assigned>,
-    told: mode::Mode,
     stop: Arc<AtomicBool>,
     letters: Arc<Letters>,
 }
@@ -79,7 +77,6 @@ fn taken(registry: &Registry, id: &str) -> Option<Taken> {
         conversation: child.conversation.take(),
         brief: child.brief.take(),
         part: child.part.clone(),
-        told: child.told.clone(),
         stop: Arc::clone(&child.stop),
         letters: Arc::clone(&child.letters),
     })
@@ -94,7 +91,6 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
         conversation,
         brief,
         part,
-        told,
         stop: flag,
         letters,
     }) = taken(registry, id)
@@ -140,7 +136,6 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
         inner: kit.chat,
         stop: &stop,
     };
-    let now = kit.mode.get();
     watch.show(Event::TaskStarted(message.to_string()));
     let started = Instant::now();
     let model = lock(kit.model).clone();
@@ -160,14 +155,9 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
             inbox: Some(&inbox),
             hooks: kit.hooks,
         };
-        // The brief first, and the mode when it is not the one the context states.
-        let mut said: Vec<String> = brief.into_iter().collect();
-        if now != told {
-            said.push(mode::notice(&now, kit.terminal, false));
-        }
-        let conversation = match said.is_empty() {
-            true => conversation,
-            false => Some(agent.tell(conversation, &said.join("\n\n"))),
+        let conversation = match brief {
+            None => conversation,
+            Some(brief) => Some(agent.tell(conversation, &brief)),
         };
         agent.run(conversation, message, &[])
     });
@@ -187,7 +177,7 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
         cost: run.spend.cost,
     }));
     let owes = own.as_ref().is_some_and(Own::owes);
-    keep(kit, registry, id, message, run, (status, halt), (now, owes));
+    keep(kit, registry, id, message, run, (status, halt), owes);
 }
 
 /// What `conversation` has read: what its calls gave.
@@ -213,7 +203,7 @@ fn keep(
     message: &str,
     run: Run,
     (status, halt): (&str, Option<Halt>),
-    (told, owes): (mode::Mode, bool),
+    owes: bool,
 ) {
     let turn = Turn {
         goal: message.to_string(),
@@ -226,7 +216,6 @@ fn keep(
         let mut state = registry.lock();
         state.spent.absorb(&run.spend);
         (state.children.iter_mut().find(|c| c.session.id == id)).map(|child| {
-            child.told = told;
             child.status = status.to_string();
             let heard = child.open;
             if let Some(assigned) = &mut child.part {

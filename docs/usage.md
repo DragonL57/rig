@@ -18,13 +18,11 @@ rig                                                        # a session at the te
 rig "fix the failing test in src/parse.rs"                 # a session that starts with this task
 rig -c                                                     # go on with the newest session here
 rig exec "fix the failing test in src/parse.rs"            # one task, then exit (also: rig e, rig -p)
-rig exec -y "run the tests and fix what fails"             # allow commands and edits without asking
-rig --mode plan "how should we split src/parse.rs?"        # read-only: change no file
+rig exec "run the tests and fix what fails"             # one task, then exit
 git diff | rig -p "review this change"                     # piped stdin is added to the prompt
 rig exec - < task.md                                       # the prompt from stdin
-rig exec -y "fix the lint" </dev/null                      # from a script whose stdin stays open
-rig exec -C ../site --allow 'bash(curl *)' "check that sign-up works on http://localhost:3000"
-rig exec --json -y "update the changelog" | jq -c 'select(.type == "tool.call")'
+rig exec "fix the lint" </dev/null                      # from a script whose stdin stays open
+rig exec --json "update the changelog" | jq -c 'select(.type == "tool.call")'
 rig exec --schema '{"type":"object","properties":{"version":{"type":"string"}},"required":["version"]}' \
     "which version is this crate?"                        # the data alone on stdout
 rig exec resume --last now update the README               # one more task in the newest session
@@ -36,8 +34,8 @@ prompt in a `<stdin>` block; when it is a pipe, rig says so on stderr first. A c
 stays open (a harness with a pipe, `ssh` without `-n`, a `while read` loop) should pass
 `</dev/null`.
 
-The `curl` example needs its rule: in `default` a command opens no network, so without one the
-model must escalate it, which an `exec` with no terminal refuses (there is no one to ask).
+Commands run in the OS sandbox with no network by default; the model sets `network: true` on
+`bash` when a command needs the internet ([sandbox and trust](modes.md#modes)).
 
 ### Options
 
@@ -45,10 +43,7 @@ model must escalate it, which an `exec` with no terminal refuses (there is no on
 | --- | --- |
 | `-C, --cd DIR` | The workspace: paths resolve in it and files change only inside it. Default: the current directory. |
 | `-i, --image FILE` | Pictures (PNG, JPEG, GIF, WebP) attached to the first task, in a session or in `exec`. Repeat it, or separate them with commas. A file that is missing or not a picture is a usage error, before any model is called. |
-| `--mode MODE` | A named set of rules: `default`, `plan`, `bypass`, or your own from `settings.json` (see [Modes and approvals](modes.md)). Also `--permission-mode`. Default: `mode` in `settings.json`, else `default`. |
-| `--allow RULE`, `--deny RULE` | Add a rule to the mode's for this run: `bash(cargo test *)`, `bash(git push *)`, `jobs` ([the syntax](modes.md#rules)). Repeat them. A deny refuses in every mode, `-y` included. |
 | `--plugin-dir DIR` | Load a plugin: its skills, MCP servers and hooks ([Plugins](#plugins)). It [runs with your rights](../SECURITY.md#what-rig-can-do-on-your-machine). Repeat it. |
-| `-y, --yes` | `--mode bypass`: allow commands and file changes without asking. Also `--yolo` and `--dangerously-skip-permissions`. Giving it with `--mode` is a usage error. |
 | `-p, --print` | Run the prompt as one task and exit, as `exec` does. |
 | `-c, --continue` | Go on with the newest session of this directory, as `resume --last` does. |
 | `--json` | With `exec` or `-p`: one JSON event per line on stdout (see [`--json`](reference.md#json-events)). |
@@ -64,11 +59,11 @@ model must escalate it, which an `exec` with no terminal refuses (there is no on
 | `--decision-model MODEL` | `rig doctor` only: the decision model it checks (a session or `exec` refuses the flag). Env `RIG_DECISION_MODEL`, default `~typesafe/jev-latest`. |
 | `--max-turns N` | Model turns for one task (1 to 10000). None by default: `--timeout` bounds a task in `exec`. |
 | `--budget USD` | Dollars one task may spend (more than 0, e.g. `0.50`). It stops at the next model turn once its turns and its agents' have cost that. A cost is the provider's where it reports one (OpenRouter), else the catalog's price for the tokens (a ChatGPT plan's requests at their API-equivalent value); a model the catalog has no price for never reaches it. |
-| `--timeout SECONDS` | Seconds one task may take (at most 86400; by default 1800 in `rig exec`, and none in a session, where you stop a task yourself). At the limit a command or agent running is killed, and the task stops at once, as out of time (exit 2), or while it waits on its monitors or agents. Time spent waiting on you (an approval, a question) does not count. |
+| `--timeout SECONDS` | Seconds one task may take (at most 86400; by default 1800 in `rig exec`, and none in a session, where you stop a task yourself). At the limit a command or agent running is killed, and the task stops at once, as out of time (exit 2), or while it waits on its monitors or agents. Time spent waiting on you (a question) does not count. |
 
 ### Commands
 
-A command comes before its options: `rig exec -y "…"`. After an option, `exec`, a command's name
+A command comes before its options: `rig exec "…"`. After an option, `exec`, a command's name
 alone, or one before a session's id (`resume 1700000000-ab12`) is refused; `--` before it sends it
 as a prompt.
 
@@ -111,11 +106,10 @@ interface cannot start) it is a usage error pointing to `rig exec`, which prints
 - Ctrl-R finds the last earlier entry with the words already typed (type them first; again for older ones). Ctrl-G writes the entry in `$EDITOR`. Ctrl-A and Ctrl-E go to the line's start and end; Ctrl-U clears the line before the cursor and Ctrl-K after it; Ctrl-W (or Alt+Backspace) deletes the word before it; Ctrl-_ undoes the last edit, a deletion whole and what was typed by word; Alt or Ctrl with ← → moves by word. Shift+Left and Shift+Right select (with Alt or Ctrl, by word; Shift+Home and Shift+End to the line's ends): Backspace or Delete deletes the selection, and typing or a paste replaces it. Ctrl-Z gives the terminal back and stops rig, as vim does; the shell's `fg` continues it with the screen drawn again, and the session's tasks go on meanwhile.
 - Leaving (Ctrl-C twice, Ctrl-D, `/exit`) prints, dim under the history, for each session with a task (the one shown first) what it spent, `Session usage: 24.1k in · 87% cached · 1.2k out · $0.042`, and `Resume this session: rig resume <id>`.
 - A paste goes in as text, to read and change; one past five lines or 500 characters shows as `[Paste: 120 lines]` and is sent whole. Such a mark, as one of a file or a picture, is one step for the arrows and goes whole with one Backspace.
-- Shift+Tab goes round the modes (default → plan → bypass → your own → default) without Enter; while a task runs, the switch waits until it ends.
 
 ### Stepping back: Esc and Ctrl-C
 
-Esc and Ctrl-C each undo the innermost thing open, one step at a time; Ctrl-C also stops work when nothing is selected. In order: a real visible selection (Esc clears it, Ctrl-C copies it and leaves the task running); a line typed in a question goes back to its options; a search's query is cleared (Ctrl-U clears it too); a list closes; an approval or a question closes (Esc answers no, Ctrl-C answers no and stops the task that asked); a step of `/login` goes back to the one before; in an agent's view Ctrl-C stops that agent alone, then goes back to the main view; a task running stops (while it stops, a second Ctrl-C quits at once, as the footer says); a draft is cleared (↑ brings it back, then a second Ctrl-C quits as on an empty prompt); and on an empty prompt the first Ctrl-C says `ctrl-c again to quit`, the second quits (asked first while work runs). Any other key disarms the quit, and a lone click is not a selection. Ctrl-D on an empty prompt quits too, asked first the same way. [Stopping and quitting](modes.md#stopping-and-quitting) says what a stop does and what quitting asks.
+Esc and Ctrl-C each undo the innermost thing open, one step at a time; Ctrl-C also stops work when nothing is selected. In order: a real visible selection (Esc clears it, Ctrl-C copies it and leaves the task running); a line typed in a question goes back to its options; a search's query is cleared (Ctrl-U clears it too); a list closes; a question closes (Esc answers no, Ctrl-C answers no and stops the task that asked); a step of `/login` goes back to the one before; in an agent's view Ctrl-C stops that agent alone, then goes back to the main view; a task running stops (while it stops, a second Ctrl-C quits at once, as the footer says); a draft is cleared (↑ brings it back, then a second Ctrl-C quits as on an empty prompt); and on an empty prompt the first Ctrl-C says `ctrl-c again to quit`, the second quits (asked first while work runs). Any other key disarms the quit, and a lone click is not a selection. Ctrl-D on an empty prompt quits too, asked first the same way. [Stopping and quitting](modes.md#stopping-and-quitting) says what a stop does and what quitting asks.
 
 Each list's last line names only the keys that do something there, each with what it does: `tab provider · ←→ reasoning · enter select · esc cancel`.
 
@@ -129,16 +123,15 @@ Each list's last line names only the keys that do something there, each with wha
 
 ### Slash commands
 
-Typing `/` lists them. Tab completes the highlighted command (`/mode ` with a space, then a mode's name); Enter runs the typed command when it is a whole one (`/mode`, though `/model` is highlighted), else the highlighted one (`/mo` runs `/model`). A session's first message is read the same way: `rig "/status"` carries out `/status`.
+Typing `/` lists them. Tab completes the highlighted command; Enter runs the typed command when it is a whole one, else the highlighted one (`/mo` runs `/model`). A session's first message is read the same way: `rig "/status"` carries out `/status`.
 
 | Command | What it does |
 | --- | --- |
 | `/login` | Signs in, and chooses the provider, the model and its reasoning level (see [below](#signing-in-and-choosing-a-model)). |
 | `/model` (also `/models`) | Chooses the model and its reasoning level. |
-| `/mode [name]` (also `/permissions`) | Lists the [modes](modes.md) or switches to one. |
 | `/autocompact [size] [way]` | When a conversation is [compacted](#a-long-conversation), and how: chosen on one screen, or typed (`200k`, `auto`; `trim`, `summary`). |
 | `/new` (also `/clear`) | Opens a new session and shows it, even while a task works; the old one goes on in the background. |
-| `/status` | The model and how it is signed in, the workspace, the mode, when a conversation is compacted and how, the session. |
+| `/status` | The model and how it is signed in, the workspace, when a conversation is compacted and how, the session. |
 | `/rewind` (also `/undo` or `/checkpoint`, or Esc Esc on an empty prompt) | Goes back in the conversation to before one of its tasks (one picker, "Rewind the conversation to before"): the task's words come back in the prompt and the session's agents are let go. The files stay as they are: nothing records what a command changed. |
 | `/diff` | The changes since the last commit, new files too. |
 | `/init` | Writes an `AGENTS.md` for the project. |
@@ -191,7 +184,7 @@ A server on your machine that does not say its model's window is taken to have 1
 - Each session is recorded in its own file, and Ctrl-C stops only the one shown.
 - ← on an empty prompt lists the sessions in this project: those open (working, then waiting for you, then idle or done), "+ New session", then this directory's saved sessions, newest first: the last 20, and under them how many older ones there are. ↑↓ choose, Enter or → opens one (a saved one is resumed in a session of its own), `x` stops a session's task without switching to it, Esc or ← close the list.
 - At most 8 are open: another closes the oldest idle one, and with none idle nothing opens (`8 sessions are working: stop one first`).
-- An approval or a question from a session not shown names it (`session <name> (in the background)`), ignores keys for 300 ms and is answered as any other; its own choices wait until it is shown.
+- A question from a session not shown names it (`session <name> (in the background)`), ignores keys for 300 ms and is answered as any other; its own choices wait until it is shown.
 - When a session not shown finishes, the one shown says `● Session "…" finished · ← to open`.
 
 ## Signing in and choosing a model
@@ -217,15 +210,15 @@ Any other host that speaks OpenAI's chat completions, wherever it is, is named u
 
 `/model` chooses among the models of every provider signed in to, each provider a tab over the list (`OpenAI 36 · [OpenRouter 288]`, with how many models each lists): Tab and Shift+Tab switch, and the list opens on the current model's. ←/→ change the highlighted model's reasoning level inline, and Enter confirms both. The current model keeps its level, and any other starts at its own. A list longer than 12 is searched by typing (Backspace edits the query, Esc clears it, then cancels; `/model`'s search finds a model by its name or id in every tab, each tab counting its matches, and goes to the tab of the best one when the tab shown has none) and scrolls with ↑↓, PageUp, PageDown, Home and End. Shift+Up and Shift+Down move the level without a menu.
 
-The choice is put in at once, in the same conversation, and saved as the default for later sessions and for `exec`: three keys of `~/.config/rig/settings.json` (under `XDG_CONFIG_HOME` when set), beside your [modes](modes.md#modes), which it keeps (a file with a slip in it, no JSON object, is never written over: the choice is then not saved, and rig says where the slip is):
+The choice is put in at once, in the same conversation, and saved as the default for later sessions and for `exec`: three keys of `~/.config/rig/settings.json` (under `XDG_CONFIG_HOME` when set), and nothing else (a file with a slip in it, no JSON object, is never written over: the choice is then not saved, and rig says where the slip is):
 
 ```json
-{ "provider": "openai", "model": "gpt-6-luna", "reasoning": "low", "modes": { "audit": { "reach": "read-only" } } }
+{ "provider": "openai", "model": "gpt-6-luna", "reasoning": "low" }
 ```
 
 ### The lean way
 
-A model on your own machine reads 100 to 400 tokens a second and answers one request at a time, so what a session tells it before your words takes 15 seconds to a minute, and every extra tool takes some of a small model's attention. It is asked the lean way instead: the rules in a short form, and `bash`, `apply_patch`, `ask` in a session and `mcp` where there are servers, each told in few words. That is under 6,000 characters before your words, where a session is told 24,000 in full. It has no `agents` and no `jobs`, so a command still running at its `timeout_ms` (two minutes by default, ten at most) is killed; it is not told the forms and components an answer can be drawn with; and it is asked for no title. Your instructions, your plugins' skills, the mode, the approvals and the sandbox are as in any session.
+A model on your own machine reads 100 to 400 tokens a second and answers one request at a time, so what a session tells it before your words takes 15 seconds to a minute, and every extra tool takes some of a small model's attention. It is asked the lean way instead: the rules in a short form, and `bash`, `apply_patch`, `ask` in a session and `mcp` where there are servers, each told in few words. That is under 6,000 characters before your words, where a session is told 24,000 in full. It has no `agents` and no `jobs`, so a command still running at its `timeout_ms` (two minutes by default, ten at most) is killed; it is not told the forms and components an answer can be drawn with; and it is asked for no title. Your instructions, your plugins' skills and the sandbox are as in any session.
 
 `--lean` asks any model so, a small hosted one say, and `--lean never` asks a local one in full. `"lean": "always"`, `"never"` or `"auto"` in `settings.json` says it for every session, and the option comes first. A conversation keeps the way it began, as a change would make the model read it all again: switch models in the middle of one and rig says so in a line.
 
@@ -248,10 +241,10 @@ rig loads plugins in the [Agent Plugins](https://github.com/agentplugins/agent-p
 ```
 
 - Its skills are listed to the model, which reads one when a task calls for it.
-- Its MCP servers are called by programs the model writes with the [`mcp`](tools.md#mcp) tool. A remote one is asked about as network access at each use.
+- Its MCP servers are called by programs the model writes with the [`mcp`](tools.md#mcp) tool.
 - Its hooks run around each prompt, each message sent to a running task, and each call. A hook that cannot start is said once a session, and rig goes on without it.
 
-Hooks and local MCP servers are programs that run with your rights, outside the sandbox. A read-only mode such as `plan` keeps the servers in its sandbox, but not the hooks ([Security](../SECURITY.md#what-rig-can-do-on-your-machine)). A repository never loads a plugin by itself.
+Hooks and local MCP servers are programs that run with your rights, outside the sandbox ([Security](../SECURITY.md#what-rig-can-do-on-your-machine)). A repository never loads a plugin by itself.
 
 ## Project instructions
 
@@ -269,9 +262,9 @@ A provider reads the start of a prompt it has seen before from its cache, at a f
 
 1. the system prompt and the tools, the same in every session, those only some have (`ask`, `mcp`) last;
 2. the instructions and your plugins' skills, the same in every session of a workspace;
-3. what is this session's own, a short message: the workspace, the OS, the date, the mode, and the repository's state;
+3. what is this session's own, a short message: the workspace, the OS, the date, and the repository's state;
 4. the task.
 
 A second session of a workspace, after a commit and with another task, read 97 % of its first request from the cache on DeepSeek V4.1 Flash and Claude Haiku 5.5, and as much on gpt-6.1-terra and gpt-6-luna in 21 sessions of 24 (2026-12-25). The cache is the provider's: it lasts minutes to hours, and now and then a request misses it. OpenRouter and OpenAI are given one name for all of rig's sessions, a hash of its system prompt, as they keep apart the cache of requests with other names.
 
-Within a session nothing earlier in the conversation is rewritten turn by turn. Files are read once per session; a subdirectory's file comes in as the result of the call that reads it; a mode change is a note appended later; a picture you attach stays. `/usage` and `rig spend` say what share was read from the cache.
+Within a session nothing earlier in the conversation is rewritten turn by turn. Files are read once per session; a subdirectory's file comes in as the result of the call that reads it; a picture you attach stays. `/usage` and `rig spend` say what share was read from the cache.

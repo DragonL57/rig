@@ -16,7 +16,7 @@ fn ran(command: &str, input: Option<&str>, gate: &Recorder) -> (Result<Ran, Undo
         sight: &crate::testing::sharp,
         background: None,
     };
-    let ran = tool.ran(command, input);
+    let ran = tool.ran(command, input, false);
     let asked = gate.asked.lock().unwrap().clone();
     (ran, asked)
 }
@@ -47,9 +47,28 @@ fn a_command_that_reads_none_of_its_input_does_not_wait_for_it() {
 
 #[test]
 fn a_command_the_gate_refuses_does_not_run() {
-    let (refused, _) = ran("rm -rf x", None, &Recorder::denying("not in this mode"));
-    let why = "not allowed: not in this mode".into();
+    let (refused, _) = ran("rm -rf x", None, &Recorder::denying("refused by the gate"));
+    let why = "not allowed: refused by the gate".into();
     assert_eq!(refused, Err(Undone::Refused(why)));
+}
+
+#[test]
+fn a_command_that_asks_for_network_is_shown_as_open() {
+    let dir = Scratch::new();
+    let gate = Recorder::default();
+    let tool = BashTool {
+        workspace: &Workspace::new(dir.path()).unwrap(),
+        gate: &gate,
+        hidden: &Vec::new,
+        stop: &|| false,
+        sight: &crate::testing::sharp,
+        background: None,
+    };
+    assert_eq!(tool.ran("echo hi", None, true).unwrap().out, "hi\n");
+    assert_eq!(
+        *crate::lock(&gate.asked),
+        ["bash: echo hi  (with network) [open]"]
+    );
 }
 
 #[cfg(unix)]

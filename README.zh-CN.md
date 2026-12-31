@@ -72,7 +72,7 @@ rig 0.2.3 尚无基准测试记录；运行方法见 [Benchmark](benchmark/READM
 
 ## 它如何工作
 
-rig 让模型循环使用六个工具：`bash`、`apply_patch`、`ask`、`agents`、`jobs` 和 `web_search`（Exa 网络搜索，需要 `EXA_API_KEY`）；有 MCP 服务器时还有 `mcp`。它通过 shell 阅读、搜索代码和运行检查，用补丁修改文件。
+rig 让模型循环使用八个工具：`bash`、`apply_patch`、`ask`、`agents`、`jobs` 和 Exa 的 `web_search`、`web_fetch`、`find_similar`（需要 `EXA_API_KEY`）；有 MCP 服务器时还有 `mcp`。它通过 shell 阅读、搜索代码和运行检查，用补丁修改文件。
 
 围绕模型，rig 按五个职责组织：计划、执行、反思、记忆和控制。新增的可选部分不增加工具，仍通过 `bash` 或命令行开关使用：
 
@@ -88,7 +88,7 @@ rig 让模型循环使用六个工具：`bash`、`apply_patch`、`ask`、`agents
 - 长对话不会因为窗口用完而中断：对话接近上限时，rig 先移走最不需要的内容，并保存在模型可以搜索的文件里，不额外调用模型；也可以让模型自己写摘要。用 `/autocompact` 选择。详见[长对话](docs/usage.md#a-long-conversation)。
 - 在你自己电脑上运行的模型只收到约四分之一的提示词，界面会显示它读和写的速度。详见 [lean 模式](docs/usage.md#the-lean-way)。
 - 模型能直接看到工具返回的图片和 PDF：MCP 服务器的截图、项目里的图表。每张图片按模型看得清的尺寸给出，整页长截图分成几段，很多图片拼在一张编号的图上。详见[图片与 PDF](docs/tools.md#pictures-and-pdfs)。
-- 命令默认在操作系统沙箱中运行，不能联网。Linux 上命令只读，文件修改通过补丁完成；Windows 没有可用的沙箱，每条命令都会先询问。详见[模式与信任](docs/modes.md)。
+- 只有一种模式，没有审批弹窗。命令默认在操作系统沙箱中运行，不能联网；模型只在需要联网或写入沙箱外时给 `bash` 传 `network: true`，此时命令以你的正常权限在沙箱外运行。Linux 上命令只读，文件修改通过补丁完成；Windows 没有可用的沙箱，命令以你的正常权限运行。详见[沙箱与信任](docs/modes.md)。
 - 最多八个智能体同时工作，它们是同一进程中的线程，每个约增加 1 MB 内存（[测量方法](benchmark/weight/README.md#each-more-agent)）。
 - 在 CI 中，同一个二进制文件可以评审 PR 和 MR、按 JSON Schema 输出结果，并用退出码告诉流水线下一步怎么走。模型密钥会从它运行的每条命令的环境变量中移除。详见 [CI 指南](docs/ci.md)。
 - 在 Zed、VS Code 等支持 ACP 的编辑器中，把智能体命令设为 `rig acp` 即可。详见[编辑器设置](docs/editors.md)。

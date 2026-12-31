@@ -66,7 +66,7 @@ impl Connection {
                 }
             }
             "session/set_config_option" => self.set_option(&id, params, client.version),
-            "session/set_mode" if client.version == Version::V1 => self.set_mode(&id, params),
+            "session/set_mode" if client.version == Version::V1 => self.set_mode(&id),
             "session/list" => self.reply(&id, list(params)),
             "session/resume" => self.resume(&id, params, client, Restore::Resume),
             "session/load" if client.version == Version::V1 => {

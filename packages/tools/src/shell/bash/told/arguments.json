@@ -22,9 +22,9 @@
       "type": "string",
       "description": "The directory to run it in, relative to the workspace root."
     },
-    "escalate": {
+    "network": {
       "type": "boolean",
-      "description": "Run it outside the sandbox, as it is, once the person allows it: only for a command that must write outside the workspace or reach the network."
+      "description": "Run outside the sandbox with network access (default false): set only when the command needs the internet, a socket, or to write outside the sandbox."
     }
   }
 }

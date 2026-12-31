@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bump the `--json` event `schema` from 8 to 9: approval events are no longer emitted, since there are no approval prompts (ARCHITECTURE.md A1, K5, P1).
+- One mode with no approval prompts, allow/deny rules or mode switching; `--mode`, `-y`, `--allow`, `--deny`, `/mode`, Shift+Tab cycling and `<mode_change>` notes are retired, and no mode text enters the context (ARCHITECTURE.md A1, B6, K3, K5, W3). Keep the OS sandbox: `bash` runs confined with no network by default and takes `network: true` to run outside the sandbox with network access (ARCHITECTURE.md B3, B6). Add Exa's `web_fetch` (`POST /contents`) and `find_similar` (`POST /find_similar`) beside `web_search` (`POST /search`), sharing key hiding, untrusted-data stripping and the 20 s / 1 MB / 12,000-character bounds (ARCHITECTURE.md B1a).
 - Keep legacy `TASK-<n>` spec files visible during migration to project-derived codes: `file_id` reads the id prefix from each filename, frontmatter ids and commit subjects are scanned by shape, and validation checks each file's id against its own prefix instead of skipping old tasks or duplicating numbers (ARCHITECTURE.md C5, B3, B5).
 - Ctrl+V on Linux now captures a clipboard picture through `wl-paste` on Wayland or `xclip` on X11, saves it under `~/.rig/pasted` (up to 8 MB, recognized by its bytes), shows `[image: …]` in the composer and sends the picture inline to the model; macOS keeps AppleScript and Windows keeps PowerShell (ARCHITECTURE.md L7, B13, R10).
 - Derive the spec task code from each project's name, up to four ASCII alphanumeric characters uppercased (`RIG-<n>` in this repository, `FLOW-<n>` in `flowdown`), for frontmatter ids, filenames `spec/tasks/<CODE>-<n> - <Title>.md`, INDEX.md task entries, the fixed templates, and spec validation (ARCHITECTURE.md C5, B3, B5). `DECISION-<n>` and `RESEARCH-<n>` are unchanged.
@@ -18,9 +20,6 @@
   compact size (`2%/1M`, `14%/983k`): the last request's `input_tokens + output_tokens` over the
   model's `limit.input`, updated after every model turn, replacing the old task-end `context left`
   indicator (ARCHITECTURE.md W1, W2, R2, R6).
-- Allow `web_search` without asking in read-only modes (`plan`): it sends a query off the machine
-  and changes nothing here, while commands stay in the read-only sandbox and `--deny` rules still
-  refuse it (ARCHITECTURE.md K5, B1a, B6, A1, C5).
 
 ## 0.2.3
 

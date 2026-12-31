@@ -28,8 +28,7 @@ fn an_unknown_flag_is_a_usage_error() {
     let cases: &[(&[&str], &str)] = &[
         (&["--no-such-flag", "x"], "--no-such-flag"),
         (&["resume"], "<ID|--last>"),
-        // -y is --mode bypass, so it cannot be given with another mode.
-        (&["exec", "-y", "--mode", "plan", "x"], "--mode"),
+        (&["exec", "--mode", "bypass", "x"], "--mode"),
         (&["exec", "-C", missing.to_str().unwrap(), "x"], "-C"),
         (&["exec", "--schema", "[1]", "x"], "--schema"),
         // No prompt, and stdin (closed here) gives none.
@@ -192,20 +191,32 @@ fn an_option_that_answers_one_task_is_refused_by_the_editors_server() {
 
 #[test]
 fn a_command_after_its_options_is_refused_with_the_right_order() {
-    // The bug: the command was read as the prompt's first word, so `rig -y exec "fix it"` opened
-    // a session in bypass mode that was told `exec fix it`.
+    // The bug: the command was read as the prompt's first word, so `rig --lean exec "fix it"`
+    // opened a session that was told `exec fix it`.
     let home = Home::new();
     let cases: &[(&[&str], &str)] = &[
-        (&["-m", "x/y", "exec", "fix it"], "`rig exec …`"),
-        (&["-y", "e", "fix it"], "`rig e …`"),
-        (&["-y", "acp"], "`rig acp …`"),
+        (&["--lean", "always", "exec", "fix it"], "`rig exec …`"),
+        (&["--lean", "always", "acp"], "`rig acp …`"),
         (&["-C", "/tmp", "sessions"], "`rig sessions …`"),
-        (&["exec", "-y", "resume"], "`rig exec resume …`"),
         (
-            &["exec", "-y", "resume", "1700000000-ab12", "go on"],
+            &["exec", "--lean", "always", "resume"],
             "`rig exec resume …`",
         ),
-        (&["-y", "resume", "1700000000-ab12"], "`rig resume …`"),
+        (
+            &[
+                "exec",
+                "--lean",
+                "always",
+                "resume",
+                "1700000000-ab12",
+                "go on",
+            ],
+            "`rig exec resume …`",
+        ),
+        (
+            &["--lean", "always", "resume", "1700000000-ab12"],
+            "`rig resume …`",
+        ),
         (&["-C", "/tmp", "spend", "1700000000-ab12"], "`rig spend …`"),
     ];
     for (args, said) in cases {
@@ -221,10 +232,10 @@ fn words_that_only_begin_like_a_command_are_still_a_prompt() {
     let home = Home::new();
     // `--` says that what follows is the prompt.
     let sessions: [&[&str]; 5] = [
-        &["-y", "exec is slow"],
-        &["-c", "resume", "the", "work"],
-        &["--mode", "plan", "sessions", "should", "expire"],
-        &["-y", "--", "exec", "is", "slow"],
+        &["exec is slow"],
+        &["--", "resume", "the", "work"],
+        &["sessions", "should", "expire"],
+        &["--", "exec", "is", "slow"],
         &["--", "sessions"],
     ];
     for args in sessions {
@@ -232,7 +243,11 @@ fn words_that_only_begin_like_a_command_are_still_a_prompt() {
         assert!(!stderr.contains("is a command"), "{args:?}: {stderr}");
     }
     let model = Model::start(vec![]);
-    let out = home.exec(&model, &["exec", "-y", "resume", "the", "work"], "");
+    let out = home.exec(
+        &model,
+        &["exec", "--lean", "always", "resume", "the", "work"],
+        "",
+    );
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     assert!(said(&model, 0).contains("resume the work"));
 }

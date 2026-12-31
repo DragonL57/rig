@@ -112,13 +112,12 @@ impl Rig<'_> {
             at,
         });
         self.equip_model();
-        let before = self.before_run();
+        let before = self.conversation.take();
         let sight = self.choice.selection.model().sight;
         let fitted = |(name, image): (String, Image)| tools::seen::attached(&name, image, sight);
         let attached: Vec<_> = attached.into_iter().flat_map(fitted).collect();
         let mut run = self.agent.run(before, &asked, &attached);
         self.after_run();
-        super::effects::journal(&run.conversation, &self.meta, &mut self.session);
         run.spend.absorb(&self.agents.take_spent());
         self.spent.absorb(&run.spend);
         let halt = self.brake.halted();
@@ -180,16 +179,6 @@ impl Rig<'_> {
         self.output.set_context_window(self.agent.window);
         self.agent.model = self.choice.model().to_string();
         lock(self.model).clone_from(self.choice.selection.model());
-    }
-
-    /// The conversation's beginning, with the mode's notice and prior approved effects as data.
-    fn before_run(&mut self) -> Option<Conversation> {
-        let mut before = self.told_of_mode();
-        let cue = super::effects::cue(&self.session.events);
-        if !cue.is_empty() {
-            before = Some(self.agent.tell(before, &cue));
-        }
-        before
     }
 
     /// End the task's background work, stop accepting calls and drain the control policy's notes.

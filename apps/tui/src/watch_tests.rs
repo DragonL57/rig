@@ -186,7 +186,7 @@ fn a_monitor_waiting_shows_its_checks_and_opens_to_what_its_last_check_printed()
         .unwrap_or_default();
     assert!(row.contains("curl -sf localhost:300"), "{screen}");
     assert!(row.contains("3 checks · "), "{screen}");
-    assert!(screen.contains("· 1 monitor"), "{screen}");
+    assert!(screen.contains("1 monitor"), "{screen}");
     press(&mut app, KeyCode::Down, now);
     let screen = term.draw(&mut app, now);
     assert!(

@@ -1,13 +1,10 @@
-//! The settings on the wire: what a session's responses carry (its config options, and v1's
-//! modes or v2's commands), `session/set_config_option` and v1's `session/set_mode`, and what
-//! moved meanwhile: a mode a `/mode` command switched to, told once its turn ends, a choice all
-//! sessions share made in another. v1 keeps its modes and the `mode` option in step: a change
-//! through either is told through the other.
+//! The settings on the wire: what a session's responses carry (its config options, and v1's or
+//! v2's commands), `session/set_config_option`, and what moved meanwhile: a choice all sessions
+//! share made in another.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::config::MODE;
 use super::rpc::{self, Error};
 use super::wire::Version;
 use super::{Connection, Served, commands};
@@ -24,13 +21,6 @@ struct SetOption {
     value: Value,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SetMode {
-    session_id: String,
-    mode_id: String,
-}
-
 impl Connection {
     /// What `session`'s new, load and resume responses carry beside their own fields.
     pub(super) fn settled(&self, session: &str, version: Version) -> Value {
@@ -38,12 +28,7 @@ impl Connection {
             return json!({});
         };
         let options = lane.settings.options(version);
-        match version {
-            Version::V1 => json!({"configOptions":options,"modes":lane.settings.modes()}),
-            Version::V2 => {
-                json!({"configOptions":options,"availableCommands":commands::available(version)})
-            }
-        }
+        json!({"configOptions":options,"availableCommands":commands::available(version)})
     }
 
     /// v1's commands, told once the client knows the session (v2's are in the response).
@@ -80,7 +65,7 @@ impl Connection {
             self.change(&set.session_id, &set.config_id, value)
                 .map(|()| (set.session_id, set.config_id))
         });
-        let (session, option) = match result {
+        let (session, _) = match result {
             Ok(set) => set,
             Err(error) => return self.reply(id, Err(error)),
         };
@@ -91,30 +76,15 @@ impl Connection {
             self.update(&session, &update)?;
         }
         self.reply(id, Ok(json!({"configOptions":options})))?;
-        if option == MODE && version == Version::V1 {
-            let mode = self.lanes[&session].settings.mode();
-            let update = json!({"sessionUpdate":"current_mode_update","currentModeId":mode});
-            self.update(&session, &update)?;
-        }
         self.settings_moved(version)
     }
 
-    /// v1's `session/set_mode`.
-    pub(super) fn set_mode(&mut self, id: &Value, params: Value) -> Served {
-        let result = rpc::params::<SetMode>(params).and_then(|set| {
-            self.change(&set.session_id, MODE, &set.mode_id)
-                .map(|()| set)
-        });
-        match result {
-            Ok(set) => {
-                self.reply(id, Ok(json!({})))?;
-                let options = self.lanes[&set.session_id].settings.options(Version::V1);
-                let update =
-                    json!({"sessionUpdate":"config_option_update","configOptions":options});
-                self.update(&set.session_id, &update)
-            }
-            Err(error) => self.reply(id, Err(error)),
-        }
+    /// v1's `session/set_mode`: modes are retired.
+    pub(super) fn set_mode(&mut self, id: &Value) -> Served {
+        self.reply(
+            id,
+            Err(Error::params("rig has one mode; there are no modes to set")),
+        )
     }
 
     pub(super) fn change(&mut self, session: &str, option: &str, value: &str) -> rpc::Result<()> {
@@ -140,15 +110,10 @@ impl Connection {
             let Some(settings) = self.lanes.get_mut(&session).map(|lane| &mut lane.settings) else {
                 continue;
             };
-            let mode = settings.mode_moved().then(|| settings.mode());
-            if !settings.moved() {
+            if !settings.way_moved() {
                 continue;
             }
             let options = settings.options(version);
-            if let Some(mode) = mode.filter(|_| version == Version::V1) {
-                let update = json!({"sessionUpdate":"current_mode_update","currentModeId":mode});
-                self.update(&session, &update)?;
-            }
             let update = json!({"sessionUpdate":"config_option_update","configOptions":options});
             self.update(&session, &update)?;
         }

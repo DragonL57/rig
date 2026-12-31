@@ -171,7 +171,7 @@ fn core_5_2_unknown_fields_are_given_no_meaning() {
         "---\nname: other\ndescription: OTHER-SKILL-MARK\n---\nBody.\n",
     );
     let model = Model::start(vec![connect("inline-server"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&probe], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&probe], &[], "go"));
     let first = said(&model, 0);
     assert!(
         first.contains("PROBE-SKILL-MARK"),
@@ -401,7 +401,7 @@ fn core_5_2_a_rejected_plugin_runs_none_of_its_components() {
     let server = lab.server("rejected-server");
     probe.servers(&[("rejected-server", &server)]);
     let model = Model::start(vec![connect("rejected-server"), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&probe, &control], &["-y"], "go"));
+    ok(&lab.exec(&model, &[&probe, &control], &[], "go"));
     let first = said(&model, 0);
     assert!(first.contains("CONTROL-SKILL-MARK"), "{first}");
     assert!(!first.contains("PROBE-SKILL-MARK"), "{first}");

@@ -28,17 +28,24 @@ impl Lines for Picks {
     }
 }
 
-fn change(command: &str) -> Completion {
-    crate::testing::call("b", "bash", json!({"command": command}))
+fn add(value: &str) -> Completion {
+    let input = format!("*** Begin Patch\n*** Add File: a.txt\n+{value}\n*** End Patch");
+    crate::testing::call("b", "apply_patch", json!(input))
+}
+
+fn change(from: &str, to: &str) -> Completion {
+    let input =
+        format!("*** Begin Patch\n*** Update File: a.txt\n@@\n-{from}\n+{to}\n*** End Patch");
+    crate::testing::call("b", "apply_patch", json!(input))
 }
 
 #[test]
 fn rewinding_goes_back_in_the_conversation_and_leaves_the_files() {
-    let mut replies = vec![change("echo 1 > a.txt")];
+    let mut replies = vec![add("1")];
     replies.extend(answers(1));
-    replies.push(change("echo 2 > a.txt"));
+    replies.push(change("1", "2"));
     replies.extend(answers(1));
-    composed(crate::modes::built("bypass"), true, replies, |rig| {
+    composed(true, replies, |rig| {
         rig.task("make a");
         let after_first = rig.conversation.as_ref().unwrap().messages().len();
         rig.task("change a");
@@ -63,7 +70,7 @@ fn rewinding_goes_back_in_the_conversation_and_leaves_the_files() {
 fn rewinding_to_an_older_task_forgets_those_after_it() {
     let mut replies = answers(1);
     replies.extend(answers(1));
-    composed(crate::modes::built("bypass"), true, replies, |rig| {
+    composed(true, replies, |rig| {
         rig.task("first");
         rig.task("second");
         // The oldest of the two: the list is newest first.
@@ -76,7 +83,7 @@ fn rewinding_to_an_older_task_forgets_those_after_it() {
 
 #[test]
 fn background_tasks_are_listed_as_the_transcript_shows_them_and_not_put_back_in_the_prompt() {
-    composed(crate::modes::built("bypass"), true, answers(2), |rig| {
+    composed(true, answers(2), |rig| {
         rig.task("(scheduled `hello`) say hello");
         rig.task(&crate::arrivals::monitor("ready", "met after 1 check (0 s)", "up").render());
         let (ui, frames) = crate::testing::fake_ui();
@@ -123,7 +130,7 @@ impl Chat for Delegates {
     reason = "a test picks out the variant it checks"
 )]
 fn rewinding_the_conversation_lets_its_agents_go() {
-    composed_with(crate::modes::built("bypass"), true, &Delegates, |rig| {
+    composed_with(true, &Delegates, |rig| {
         rig.task("write it with an agent");
         steps(rig, &mut picks(&[Some(0)]));
         rig.task("write it with an agent");
@@ -148,7 +155,7 @@ fn rewinding_the_conversation_lets_its_agents_go() {
 
 #[test]
 fn init_is_listed_as_the_command_typed_not_its_instruction() {
-    composed(crate::modes::built("bypass"), true, answers(1), |rig| {
+    composed(true, answers(1), |rig| {
         rig.task(crate::commands::extras::INIT);
         let mut person = picks(&[None]);
         steps(rig, &mut person);
@@ -159,7 +166,7 @@ fn init_is_listed_as_the_command_typed_not_its_instruction() {
 
 #[test]
 fn a_task_pasted_with_a_tab_is_listed_with_a_space_for_it() {
-    composed(crate::modes::built("bypass"), true, answers(1), |rig| {
+    composed(true, answers(1), |rig| {
         rig.task("run\tmake");
         let mut picks = picks(&[None]);
         steps(rig, &mut picks);

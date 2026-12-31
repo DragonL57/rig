@@ -1,5 +1,5 @@
-//! The questions the session puts to the person, as choices: an approval, one of the model's
-//! questions, a choice of rig's own; and the answer each pick sends back.
+//! The questions the session puts to the person, as choices: one of the model's questions, a
+//! choice of rig's own; and the answer each pick sends back.
 
 use protocol::{Answer, Question, Reply};
 use ratatui::text::{Line, Span};
@@ -9,37 +9,6 @@ use super::select::render::coded;
 use super::select::{Choice, Picked, Select};
 use super::style;
 use crate::printable::printable;
-use protocol::Approval;
-
-/// Whether `tool` may do what `summary` says, the summary whole under the title: yes, yes and
-/// don't ask again for what `again` names, or no with what to do instead. `label` names the session asking
-/// when it is not the one shown.
-pub(crate) fn approval(tool: &str, summary: &str, again: &str, label: Option<&str>) -> Select {
-    let title = match tool {
-        "bash" => "Run this command?".to_string(),
-        "apply_patch" => "Change this file?".to_string(),
-        tool => format!("Allow {}?", printable(tool)),
-    };
-    let mut title = vec![heading(&title, "")];
-    let named = named(&mut title, label);
-    title.push(Line::from(vec![
-        Span::raw("  "),
-        Span::styled(printable(summary), style::code()),
-    ]));
-    Select::new(
-        title,
-        vec![
-            Choice::new("Yes"),
-            Choice::new(&format!(
-                "Yes, and don't ask again for {}",
-                printable(again)
-            )),
-            Choice::new("No, and tell rig what to do differently").types(),
-        ],
-        "esc no · ctrl-c stop",
-    )
-    .labelled(named)
-}
 
 /// The `at`th of `of` questions: the questions' tabs when they have headers, its options (each
 /// with its preview), then the person's own words.
@@ -173,28 +142,10 @@ pub(super) fn heading(title: &str, after: &str) -> Line<'static> {
     ])
 }
 
-/// What `picked` means to whoever asked, as the reply under its question's id; and, for a
-/// refused approval, what the person said (empty for nothing), for the call's block.
-pub(crate) fn answer(open: &Open, picked: Picked) -> (Option<(u64, Reply)>, Option<String>) {
+/// What `picked` means to whoever asked, as the reply under its question's id.
+pub(crate) fn answer(open: &Open, picked: Picked) -> Option<(u64, Reply)> {
     let (id, reply) = match *open {
-        Open::Quit => return (None, None),
-        Open::Approval(id) => {
-            let approval = match picked {
-                Picked::Option(0) => Approval::Yes,
-                Picked::Option(1) => Approval::Always,
-                Picked::Typed(_, why) if !why.is_empty() => Approval::No(Some(why)),
-                Picked::Option(_)
-                | Picked::Adjusted(..)
-                | Picked::Many(_)
-                | Picked::Typed(..)
-                | Picked::Cancelled => Approval::No(None),
-            };
-            let said = match &approval {
-                Approval::No(why) => Some(why.clone().unwrap_or_default()),
-                Approval::Yes | Approval::Always => None,
-            };
-            return (Some((id, Reply::Approval(approval))), said);
-        }
+        Open::Quit => return None,
         Open::Question(id) => (id, Reply::Question(answered(picked))),
         Open::Line(id) => (
             id,
@@ -222,7 +173,7 @@ pub(crate) fn answer(open: &Open, picked: Picked) -> (Option<(u64, Reply)>, Opti
             }),
         ),
     };
-    (Some((id, reply)), None)
+    Some((id, reply))
 }
 
 /// A question of the model's as the person answered it: an option, their words, several

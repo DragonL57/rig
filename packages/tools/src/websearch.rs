@@ -1,6 +1,6 @@
-//! A web search tool on the Exa Search API, through the web and gate ports (ARCHITECTURE.md B1a,
-//! B6): it holds no network stack (A7), asks before sending a query off the machine, and treats
-//! every returned page as untrusted data (C5).
+//! Exa tools (`web_search`, `web_fetch`, `find_similar`) on the web and gate ports
+//! (ARCHITECTURE.md B1a): they hold no network stack (A7) and treat every returned page as
+//! untrusted data (C5).
 
 use contracts::gate::Gate;
 use contracts::web::Web;
@@ -25,12 +25,18 @@ impl<'a> WebSearchTool<'a> {
     }
 }
 
+mod exchange;
+mod fetch;
 mod format;
 mod key;
 mod request;
+mod similar;
 mod spec;
 mod tool;
 mod validate;
+
+pub use self::fetch::WebFetchTool;
+pub use self::similar::FindSimilarTool;
 
 #[cfg(test)]
 #[path = "websearch_tests.rs"]

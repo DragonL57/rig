@@ -50,7 +50,7 @@ impl<'scope, 'env> JobsTool<'scope, 'env> {
         let dir = self.jobs.kit.workspace.root();
         // Refused before the person is asked about it; looked at again where it is listed (R7).
         room_for_a_monitor(&self.jobs.lock())?;
-        // The command is its subject: a deny on it refuses a monitor that runs it (K5).
+        // The command is the effect's subject (A1).
         let effect = Effect {
             tool: spec::NAME,
             subject: Subject::Command(command),

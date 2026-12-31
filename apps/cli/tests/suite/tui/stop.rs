@@ -13,7 +13,7 @@ fn esc_stops_the_task_running() {
         Reply::call("bash", json!({"command": until_file("go")})),
         Reply::done("Done."),
     ]);
-    let mut term = Term::start(&model, &["-y"]);
+    let mut term = Term::start(&model, &[]);
     term.type_text("wait a little").press(key::ENTER);
     term.wait_for("Running for i in", LONG);
     term.press(key::ESC);

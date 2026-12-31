@@ -1,6 +1,6 @@
 //! Text from the model or a tool, made safe to show at a terminal. A carriage return, an escape
 //! sequence or a mark that reorders text could redraw what the person reads, so they would
-//! approve one command and run another; each is shown as an escape instead (`\r`, `\u{1b}`).
+//! authorize one command and run another; each is shown as an escape instead (`\r`, `\u{1b}`).
 
 /// `text` with every control character and every reordering mark escaped.
 pub(crate) fn printable(text: &str) -> String {

@@ -1,98 +1,66 @@
-# Modes, approvals and trust
+# Sandbox and trust
 
-What rig asks before it acts, how to stop it, and what it does and does not protect.
+How rig runs commands, what the sandbox keeps from them, and what it does and does not protect.
 
-- [Modes](#modes)
-- [Approvals](#approvals)
+- [One mode and the sandbox](#modes)
+- [No approval prompts](#approvals)
+- [Retired rules](#rules)
+- [Where there is no sandbox](#where-there-is-no-sandbox)
 - [Stopping and quitting](#stopping-and-quitting)
 - [Trust boundaries](#trust-boundaries)
 
 ## Modes
 
-`bash`, `apply_patch` and `jobs` ask before they act, through one gate. What the gate answers comes from rules, then from what the mode's commands reach:
+There is one mode and no mode switching: every effect is allowed, and rig never asks you to
+approve a command, a file change, a monitor or an MCP call. `--mode`, `-y`, `--allow`, `--deny`,
+`/mode`, Shift+Tab mode cycling and `<mode_change>` notes are gone, and no mode text appears in
+the context or `--help`. Plugin hooks still run before and after each tool call, and task limits
+(time, budget, turns) still stop a run.
 
-1. A **deny** rule that matches refuses, and the refusal names the rule.
-2. An **allow** rule that matches runs it without asking, as it is (in a read-only mode, commands still run in their sandbox and what must leave it is still refused; a read-only web search is allowed without asking, K5, B1a, B6).
-3. What the mode's **reach** covers runs without asking, in its sandbox.
-4. Anything else is asked of the person at the terminal (in `exec` too, when it has one); with no one there (CI, cron, an `exec` with no terminal), it is refused, and the agent is told how the person can allow it. Where every tool is allowed whole (`bypass`), there is nothing else: the model is told so, and nothing about refusals.
+The operating system's sandbox is what keeps a command in bounds: Seatbelt (`sandbox-exec`) on
+macOS, and Landlock (ABI 3: Linux 6.2 or later) with a seccomp filter on Linux. `bash` runs in
+that sandbox with no network by default, so ordinary runs and tests cannot reach the internet or
+change files outside its scope. When a command needs the network (a download, a package install,
+an API call), the model sets `network: true` on `bash`; the command then runs outside the sandbox
+with your normal file and network access. Nothing asks your permission, so run rig in a container or on a
+throwaway machine when a wrong command would cost you ([SECURITY.md](../SECURITY.md)).
 
-A **mode** is a named set of those rules (`allow`, `deny`), and what its commands reach (`reach`: `anything`, `workspace` or `read-only`). Three are built in:
+In both cases a command reads every file but rig's own (its keys, tokens and sessions: on macOS
+only, as Landlock cannot take a path out of what it lets read), and writes only `/dev/null`, a
+scratch `$TMPDIR` of its own, and where the sandbox can grant it the workspace but no `.git` in
+it (on macOS also no nested repository's, in any case). On Linux Landlock cannot keep a `.git`
+out of a tree it lets write, so commands only read. A server on this computer
+(`curl localhost:3000`) is network too: one that does not answer there may be running.
 
-| Mode | What it does |
-| --- | --- |
-| `default` | reaches the workspace: commands run without asking in the sandbox, which writes only inside the workspace (never its `.git`; on Linux they only read) and opens no network; file changes there are made; what must reach further is asked, or refused with no one to ask |
-| `plan` | read-only: its commands run without asking, inside the sandbox, and file changes are refused; web search is allowed without asking because it sends a query off the machine and changes nothing here, and a matching deny rule still refuses it |
-| `bypass` (`-y`) | allows `bash`, `apply_patch` and `jobs` |
-
-The sandbox is the operating system's: Seatbelt (`sandbox-exec`) on macOS, and Landlock (ABI 3: Linux 6.2 or later) with a seccomp filter on Linux. In `default` and `plan` a command reads every file but rig's own (its keys, tokens and sessions: on macOS only, as Landlock cannot take a path out of what it lets read), and opening a socket or network connection, or reaching another program (Apple events, launchd, daemons), fails. On Linux before 6.12 a command can still signal your other processes ([SECURITY.md](../SECURITY.md)).
-
-In `default` a command writes inside the workspace and a scratch `$TMPDIR` of its own, never the workspace's `.git` (a hook written there would run outside any sandbox at your next commit), and on macOS never a nested repository's either (any `.git` inside the workspace, in any case); writing anywhere else fails. A command the sandbox stops is told its failure looks like the sandbox's refusal, and the model can run it again with `escalate`: that one is asked of you, and with your yes runs as it is. A server on this computer (`curl localhost:3000`) is network too: one that does not answer there may be running. A patch inside `.git` is asked the same way. Two cases only read: a workspace that is your home directory or holds it, and every workspace on Linux, where Landlock cannot take a path out of a tree it lets write, so no `.git` in it (its own, a nested repository's, or one made anew) could be kept. Where no sandbox can be set up at all (on Linux, a kernel before 6.2 or without Landlock), each command is asked as one that runs as it is. On macOS `cargo test`, `npm test` and builds that write into the project work; on Linux they fail and are escalated, as is a command that downloads (`cargo add`, `npm install`), which needs the network.
-
-In `plan` a command writes no file (but `/dev/null` and a scratch `$TMPDIR` of its own). On Linux it, and a sandboxed command of `default`, can still change the permissions, the times and the extended attributes of a file you own (`chmod`, `touch`), as Landlock does not restrict those ([SECURITY.md](../SECURITY.md)). Deny rules still refuse. Where no sandbox can be set up, the command is refused, never run open. Reading, `git log`, `git diff`, `rg` and tests that write nothing work; a build that writes (`cargo test` into `target/`, `vite build` into `dist/`) fails.
-
-Web search is allowed without asking in `plan` (and in any read-only mode): it sends a query to `https://api.exa.ai/search` and changes nothing on your machine, so it needs no allow rule, though `EXA_API_KEY` is needed and results stay untrusted data ([`web_search`](tools.md#web_search)). A `bash` deny rule matching the tool and the address (`--deny bash`, for example) still refuses it, and a command that must leave the sandbox (`escalate`) or a patch inside `.git` is still refused (K5, B1a, B6, A1, C5).
-
-### Where there is no sandbox
-
-Windows (in beta) has no sandbox rig could run a command in, nor has a Linux without Landlock. rig says so to you and to the model, and never runs a command as if there were one. In `default` each command is asked of you, and with your yes runs as it is; allow the ones you trust by a rule (`--allow 'bash(cargo test*)'`). With no one at a terminal (`rig exec` in a script) a command no rule allows is refused: use rules, or `-y` where the machine is a throwaway one. In `plan` no command runs, but a read-only web search still sends a query off the machine and changes nothing here, so the model can read web results. File changes inside the workspace are made and asked as everywhere.
-
-Your own go in `modes` in `~/.config/rig/settings.json` (under `XDG_CONFIG_HOME` when set); one with the name of a built-in mode replaces it. `"reach"` says what its commands reach: `"anything"` (the default for a mode of your own: what no rule allows is asked), `"workspace"` (as `default`) or `"read-only"` (as `plan`; the older `"read_only"` key is an error that says so):
-
-```json
-{
-  "mode": "default",
-  "modes": {
-    "review": { "allow": ["bash(cargo test *)", "bash(git log *)"], "description": "Review, tests allowed." },
-    "audit":  { "reach": "read-only", "description": "Read and search, nothing written." },
-    "fix":    { "allow": ["bash(cargo *)"], "deny": ["bash(git push *)"] }
-  }
-}
-```
-
-- `"mode": "NAME"` in `~/.config/rig/settings.json` sets the mode a run starts in, for a session, `exec` and `acp` alike; set it to `"bypass"` to start every run with everything allowed, or to one of your own modes. Left out, the start mode is `default`. `--mode NAME` and `-y` (which is `bypass`) override the setting for one run; `/mode` and Shift+Tab switch a session without changing it. A name that is not a mode, a `"mode"` that is not a name, or a mode whose rules cannot be read, stops the run before a model is called (exit 3). So does a `settings.json` that is not a JSON object, with the line and column to fix: taken for empty, what it denies would not hold. rig writes nothing over such a file.
-- `--allow RULE` and `--deny RULE`, repeated, add to the mode's rules for that run: `rig exec --mode review --deny 'bash(cargo publish *)' …`.
-- In a session, `/mode` lists the modes, `/mode <name>` switches from the next task on, and Shift+Tab goes round them all without Enter (queued until the current task ends). The agent hears of a change before its next task, in a `<mode_change>` note; its context lists the rules in force.
-- Rules come from the command line and your settings only, never from the repository: a pull request in CI could otherwise allow itself anything. In a container, mount your settings file read-only (`-v ./rig.json:/root/.config/rig/settings.json:ro`) and pass the key as a variable; `/login` writes to that file, so do not sign in through a read-only one.
-
-### Rules
-
-Rules are written as Claude Code writes them:
-
-| Rule | Matches |
-| --- | --- |
-| `bash` or `bash(*)` | every command |
-| `bash(cargo test)` | that command exactly |
-| `bash(cargo test *)` | `cargo test`, `cargo test -q`, …, not `cargo testing` |
-| `bash(* --version)` | any program's `--version` |
-| `apply_patch` | every file change |
-| `apply_patch(docs/**)` | a file under `docs/`, from the workspace root |
-| `apply_patch(tests/)` | a file under any directory named `tests`, at any depth (`src/gen/` from the root) |
-| `apply_patch(*.md)` | a Markdown file at any depth |
-| `jobs` | every monitor or schedule |
-| `bash(http://127.0.0.1:4100/mcp tools/*)` | every listing and call of an editor's MCP server at that address (ACP) |
-| `bash(http://127.0.0.1:4100/mcp tools/call search)` | that server's `search` tool alone |
-
-- `*` stands for any text, spaces included (the older `bash(ls:*)` reads as `bash(ls *)`); the words before it limit the rule, so put it after the subcommand (`git log *`, not `git * main`).
-- A command is **allowed** only when every part of it matches an allow rule: it is split at `&&`, `||`, `;`, `|`, `&` and line breaks, outside quotes; its comments and blank lines are no part of it. One with `$(…)`, backticks, `<(…)`, a subshell `( … )`, a here-document, a redirect to a file (`> /dev/null` and `2>&1` are fine), `eval`, `exec`, `source`, `sh -c`, `tee` to a file, `find -exec`/`-delete`, `rg --pre`/`--hostname-bin` (ripgrep runs the program they name), or a word the shell builds (`$X`, `${…}`, `$[…]`, `$'…'`, an unquoted `{a,b}`), or a line break joined by a backslash inside a word (one beside a blank is fine), or a control character or a blank that is no space or tab (a no-break space) outside quotes, or an unquoted glob where `rg`, `git`, `find`, `sudo` or a shell reads options or a program (`rg foo *`: the shell may fill it with a file named `--pre=sh`; `ls *` and `rg foo -- *` are fine) is never allowed by a pattern: no allow rule matches it, so the mode decides (in `default` and `plan` it runs in the sandbox without asking; in a mode of your own that reaches anything, it is asked, or refused with no one to ask).
-- A `git` command that can run another program or write a file is never allowed by a pattern either: an option that names a program (`--receive-pack`, `--upload-pack`, `--exec`, `rebase -x`) or a file to write (`--output`, `archive -o`, `format-patch -o`, `bundle create`, `interpret-trailers --in-place`, `apply --unsafe-paths`), a path to or through a `.git` (`git -C .git apply`, `git mv x .git/hooks/y`), config given on the command line (`git -c`, `--config-env`), a repository named by `--git-dir`, `--work-tree` or `--bare`, hooks to copy (`--template`), a `git config` that sets anything but `user.name` and `user.email`, a subcommand rig does not know as one of git's own, everyday or harmless (an alias; a program beside git, as `git lfs` is; and git's rarer ones, as `maintenance`, `mergetool`, `fast-export`, `merge-file` and `checkout-index` are: even a rule that names one, `bash(git maintenance run)`, does not allow it), a remote that is a command (`ext::`), a `push` to a folder by its path or `file://` address, a `remote add` or `set-url` that names one, and any `archive --remote` (git runs what that folder's hooks and config name), or a subcommand that runs what it is given (`bisect run`, `submodule foreach`, `filter-branch`). A `--` right after an option that takes a value is that value, not the end of the options. `bash(git push *)` does not allow `git push --receive-pack='sh -c …' origin`, and `bash(git log *)` does not allow `git log --output=~/.bashrc`. `git -C dir` is allowed, and git heeds the config of the repository it finds there: a pattern as wide as `bash(git *)` trusts it, and a folder or a link that leads into a `.git` under another name. `git push fork` is allowed as a push to the remote `fork`: where there is no such remote, git takes the name for a folder beside it, and an allowed push runs that folder's hooks.
-- A program is read without its quotes and by its name: `'sh' -c` and `/bin/sh -c` are `sh -c`. `timeout`, `time`, `nice`, `nohup`, `stdbuf`, `env`, `command`, `builtin`, `noglob` and a bare `xargs` (but not before `git`, `rg`, `find`, `sudo` or a shell, whose options the words it reads could be) are looked through, and one with options of its own that could do more than run the command (`xargs -0`, `time -p`, `env -C`) is never allowed by a pattern; a leading `VAR=value`, or `env` with an assignment or an option, stops an allow. An allow matches `sudo` and `doas` as written (`bash(sudo apt *)`; `bash(npm test)` does not allow `sudo npm test`), and never one told to run a shell (`-s`, `-i`), one whose command an assignment or `env` would stop, or one that runs another.
-- A command is **denied** when any part matches a deny rule, inside `$(…)`, a group, a loop or a condition (`for … do`, `if … then`) and a here-document, run by `xargs` or `find -exec`, and past any redirect, `VAR=value`, wrapper (whatever its options), `env`, `sudo` or `doas` too: as written, without its quotes, with its program by name, or a `git` command without git's own options before the subcommand; a `$(…)` or backticks among its words stand for one word. `bash(git push *)` in deny stops `/usr/bin/git push`, `'git' push`, `git -C dir push`, `git -C "$(pwd)" push` and `sudo -nu root git push`; `bash(sudo *)` stops `sudo rm …` and `nice sudo rm …`. A monitor's command (`jobs`) is held to `bash`'s deny rules too; only a `jobs` rule allows a monitor.
-- A rule on an MCP server's address is matched against the whole address, its query too, and the operation, as one text: it is never split as a command is, and `bash(https://h/mcp?team=a tools/*)` does not cover `?team=b`. A rule on an address with a query, which may hold a key, is never shown to the model: the rules it reads, and a refusal, name it by its place (`HTTP MCP deny rule #1`). Better still, keep a key in the server's headers, which neither the model nor an approval shows.
-- A deny rule does not look inside the text a shell is given: `bash(rm *)` does not stop `sh -c 'rm …'`. It is a guard on what the model usually writes, not a sandbox; for that, use a read-only mode (`plan`), or run rig in a container. A rule that names an unknown tool is an error at startup (exit 3).
+`apply_patch` writes files directly inside the workspace; a patch inside `.git` is written as any
+other file is. Exa's `web_search`, `web_fetch` and `find_similar` and an editor's Streamable HTTP
+MCP servers reach their API through rig's web port ([`web_search`](tools.md#web_search)).
 
 ## Approvals
 
-In a session, an approval replaces the prompt with what would happen (`Run this command?`, `Change this file?` or `Allow jobs?`, then the command or the patch's files in full; what is taller than the window is printed whole above, and the question keeps its first rows and says how many are there) and three choices: `1. Yes`, `2. Yes, and don't ask again for …`, `3. No, and tell rig what to do differently`, which opens a line for why. The second holds for the rest of the session, in this mode only, and only for what it names: `npm install *` (that subcommand of a package manager or build tool with any names after it, in the same directory; one with an option, a redirect to or from a file, or another command beside it is asked about again), `this command` (any other command, word for word, in the same directory; for an MCP server that is a program on this machine, the same call), `this file` (any patch of it), an MCP server's address (every call to that server) or `schedules`. An answer given to a command that stays in the sandbox does not let it out of the sandbox later. An editor over ACP is offered the same: allow once, allow and don't ask again for what it names, or reject.
+There are no approval prompts. rig does not ask `y`/`n`/`a` at the terminal or in an editor
+before a command, a patch, a monitor or an MCP call. An open `ask` question still ends when you
+stop the task, and Ctrl-C kills the command that is running.
 
-- Pick with the arrows and Enter, or a number; Esc says no. Letters pick nothing, so words typed as the box opens cannot approve or refuse.
-- Line breaks show as `⏎` and control characters are escaped, so what you approve is what runs.
-- Outside a session (`exec` with a terminal), the question goes to the terminal itself as one line: `y`, `n`, `n <why>` or `a`, where only the bare word approves. This works while stdin is a pipe, stdout carries JSON and stderr goes to a file.
-- A refusal goes back to the model as a failed call with its reason, and it is told not to work around it.
+## Rules
+
+`--allow`, `--deny`, `allow` and `deny` in `settings.json`, and the `modes` and `mode` settings
+are retired. Settings still hold the provider, model, reasoning level, lean mode, widgets, skills
+and plugins; rig refuses to write over a `settings.json` that is not a JSON object. Rules from a
+repository are never read as policy.
+
+## Where there is no sandbox
+
+Windows (in beta) has no sandbox rig could run a command in, nor has a Linux without Landlock.
+rig says so to you and to the model, and never runs a command as if a sandbox confined it. On
+those systems `bash` runs with your normal file and network access; the separate `network`
+parameter has no further effect there. Keep your work committed so `git` can show and undo what
+the model changed.
 
 ## Stopping and quitting
 
-- **Esc or Ctrl-C stops the task.** The command running is killed with everything it started, a reply being written is given up where it is (what it had said stays in the conversation), an open approval or question ends at once, nothing more is approved, and the task ends as `interrupted`, with its session saved. In `exec`, Ctrl-C, SIGTERM or SIGHUP stops it the same way (exit 130), and a second one quits at once.
-- **Ctrl-C closes what is open first:** an approval or a question says no and stops the task that asked (Esc only says no); the list under the prompt or the ← list closes, and nothing more happens. While a task works, it stops the task and keeps what you were typing. With text typed and no task, it clears the text into the earlier entries (↑ brings it back). At an empty prompt it says `ctrl-c again to quit`; a second Ctrl-C within 2 s quits, any other key cancels. A second Ctrl-C while a task is stopping quits at once (asked first while another session works). Each step in order is in [Using rig](usage.md#stepping-back-esc-and-ctrl-c).
+- **Esc or Ctrl-C stops the task.** The command running is killed with everything it started, a reply being written is given up where it is (what it had said stays in the conversation), an open question ends at once, and the task ends as `interrupted`, with its session saved. In `exec`, Ctrl-C, SIGTERM or SIGHUP stops it the same way (exit 130), and a second one quits at once.
+- **Ctrl-C closes what is open first:** a question ends and stops the task that asked; the list under the prompt or the ← list closes, and nothing more happens. While a task works, it stops the task and keeps what you were typing. With text typed and no task, it clears the text into the earlier entries (↑ brings it back). At an empty prompt it says `ctrl-c again to quit`; a second Ctrl-C within 2 s quits, any other key cancels. A second Ctrl-C while a task is stopping quits at once (asked first while another session works).
 - **Ctrl-D** at an empty prompt (or `/exit`) quits, asked first while work runs, as below. Esc twice on an empty prompt with nothing running rewinds (`esc again to rewind`).
 - **Quitting while work runs** asks first (`Background work is running`, then each thing that would stop: `session · <its title>`, `monitor · <name>`, `schedule · <name>`):
   - "Exit and stop tasks" stops every session, waits at most 2 s for them and exits (a task whose model request is still in flight then is not recorded);
@@ -101,9 +69,9 @@ In a session, an approval replaces the prompt with what would happen (`Run this 
 
 ## Trust boundaries
 
-- **Tool output is data, not instructions.** File contents and command output are untrusted. The system prompt says so. This lowers the risk of prompt injection without removing it: approve commands with that in mind, and use `-y` in places where a wrong command costs little.
-- **`bash` is a real shell with your permissions.** In `default` its commands run in the operating system's sandbox: they write only inside the workspace (never its `.git`; on Linux they only read), open no network and reach no other program; a command an allow rule names, one you approve with `escalate`, and everything in `bypass` run with no sandbox, and the gate is what stands between the model and your machine. A read-only mode (`plan`) writes no file at all, though on Linux a command there can still change a file's permissions. The workspace's own files are the model's to change in `default`: keep your work committed, so `git` can show and undo what it did. A `workdir` outside the workspace is named as such in the question. A command that names `git` runs with `safe.bareRepository=explicit`: a folder laid out as a bare repository, whose config could name a program to run, is none to a command that is only run in it. This takes git 2.38 or newer: an older one (Ubuntu 22.04 has 2.34) does not know the setting, and an allowed `git status` run in such a folder still starts what its config names. A command that names the folder (`--git-dir`, `--bare`, or as a remote to push to) runs what it names with any git, so no pattern allows that by a path ([rules](#rules)). A program that starts `git` itself is not given the setting, as one may keep bare repositories of its own (Swift's package manager does): a rule that allows such a program trusts it with the folder it runs in. On one line with a `git` command it is given it too, so run `swift package resolve` on a line of its own.
+- **Tool output is data, not instructions.** File contents and command output are untrusted. The system prompt says so, and Exa's results have control and bidi characters stripped, non-http(s) URLs dropped and `EXA_API_KEY` redacted. This lowers the risk of prompt injection without removing it: prefer confined commands, and use `network: true` only when a command needs the internet.
+- **`bash` is a real shell with your permissions.** By default its commands run in the operating system's sandbox: they write only inside its scope and open no network or local socket; `network: true` runs it outside the sandbox with your normal access. On Linux a confined command can still change the permissions, the times and the extended attributes of a file you own (`chmod`, `touch`), as Landlock does not restrict those ([SECURITY.md](../SECURITY.md)). A `workdir` outside the workspace is named as such in the report. A command that names `git` runs with `safe.bareRepository=explicit`: a folder laid out as a bare repository, whose config could name a program to run, is none to a command that is only run in it. This takes git 2.38 or newer: an older one (Ubuntu 22.04 has 2.34) does not know the setting, and a `git status` run in such a folder still starts what its config names. A command that names the folder (`--git-dir`, `--bare`, or as a remote to push to) runs what it names with any git, so be careful with paths to bare repositories. A program that starts `git` itself is not given the setting, as one may keep bare repositories of its own (Swift's package manager does): on one line with a `git` command it is given it too, so run `swift package resolve` on a line of its own.
 - **What rig does by itself in a folder:** as a session begins it asks git for the branch, the changes and the last commits (`/diff` and `@` ask it too), and reads the folder's instruction files. A folder may be someone else's, and its `.git/config` can name programs for git to run (a watcher, a filter, a checker of signatures): no watcher, hook, external diff or checker is heeded, nothing is fetched, and a filter runs in the read-only sandbox where the system has one; where it has none (Windows), the filters the repository names are off, and changes inside a submodule are not told. Outside a repository it runs no git. A project's instruction file brings in nothing outside the repository by an `@path` line or by being a link (outside a git repository, nothing outside the workspace), and never rig's own keys and sessions; the session says what was left out. Your own `~/.rig/AGENTS.md` brings in what it names. On Windows a project's file brings in nothing from another computer (a `//server/share` path), but for the share the project is on.
 - **Keys and tokens:** `/login` saves an OpenRouter key in `~/.config/rig/credentials`, any other provider's in `~/.config/rig/key-<id>`, an added host's in `~/.config/rig/host-key-<name>`, and a ChatGPT sign-in's tokens (access, refresh, and the account id) in `~/.config/rig/openai.json` (under `XDG_CONFIG_HOME` when set), mode 0600, also when an older file was wider (on Windows the folder's access list lets you alone in); the choice of provider, model and level goes in `settings.json` beside them. Keys and tokens are never printed or logged; a pasted key is read with the echo off and shown only as its masked ends. The ChatGPT access token is refreshed five minutes before it lapses (and once when a request is refused), and the refreshed tokens are saved. `rig logout` removes these files' keys and tokens; the key of a host written in `settings.json` stays, and `logout` names the host. A provider's key variable (`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`…) wins over its saved key when set.
 - **A command and the key:** commands start without `OPENROUTER_API_KEY` or the key variables of the provider in use (or of one chosen later with `/login`) in their environment, but that is no barrier. A command can read the key from rig's own environment (`ps -E` on macOS; `/proc/<rig pid>/environ` on Linux, which rig closes to other processes of the same user by marking itself non-dumpable, but not to root, and a hosted CI runner gives passwordless `sudo`) or from the saved file.
-- **The saved files:** on macOS the sandbox keeps them from a command: one of `default` or `plan` cannot read rig's own files (Linux's Landlock cannot take them out of what it lets read); one that runs as it is (a rule allows it, you approve it with `escalate`, or the mode is `bypass`) can. Where `bash` is allowed on input from strangers, assume the key can leak: use a key made for the job, with a spend limit, and narrow rules ([CI](ci.md#security)).
+- **The saved files:** on macOS the sandbox keeps them from a confined command (Linux's Landlock cannot take them out of what it lets read); a command with `network: true` runs outside it, while on Windows there is none. Where `bash` runs on input from strangers, assume the key can leak: use a key made for the job, with a spend limit, and run rig in a container ([CI](ci.md#security)).
