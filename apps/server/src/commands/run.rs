@@ -8,6 +8,7 @@ mod ended;
 mod front;
 mod interface;
 mod plan;
+mod spec;
 mod task;
 
 use std::any::Any;

@@ -254,6 +254,7 @@ pub(crate) fn isolate(command: &mut Command, home: &Path) {
         .env("RIG_MODELS_REFRESH", "0")
         .env("RIG_UPDATE_CHECK", "0")
         .env("RIG_LOCAL", "0")
+        .env("RIG_SPEC", "off")
         .env("OPENROUTER_BASE_URL", "http://127.0.0.1:1");
 }
 

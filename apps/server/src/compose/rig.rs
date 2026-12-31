@@ -7,6 +7,7 @@ use agent::agent::{Agent, Rules};
 use agent::conversation::Conversation;
 use contracts::catalog::ModelEntry;
 use contracts::catalog::Price;
+use contracts::gate::Gate;
 use contracts::history::Session;
 use contracts::hooks::Hooks;
 use contracts::shape::Shape;
@@ -15,6 +16,7 @@ use contracts::tool::Tool;
 use super::offer::{Offer, Offers};
 use super::{Base, Lane, Seat, Shared};
 use crate::agents::fork::Recording;
+use crate::agents::spec::Splits;
 use crate::agents::{AgentsTool, Registry};
 use crate::brake::Brake;
 use crate::choice::Choice;
@@ -44,6 +46,8 @@ pub(crate) struct Rig<'a> {
     pub interrupt: &'a Interrupt,
     /// The agents the session started: let go with it, and what they spend is the task's.
     pub agents: &'a Registry,
+    /// Whether the person allowed the model to split its work of its own accord (K9).
+    pub splits: Splits,
     /// The monitors and schedules running in the background.
     pub jobs: &'a Jobs<'a>,
     /// The model the requests go to, for the agents and the tools (set at each task).
@@ -65,6 +69,8 @@ pub(crate) struct Rig<'a> {
     pub conversation: Option<Conversation>,
     /// The mode now: the gate and the person read it at each question.
     pub mode: &'a ModeCell,
+    /// The gate that answers effects outside the conversation (B3).
+    pub gate: &'a dyn Gate,
     /// The mode the model last heard of.
     pub told: Mode,
     /// The interface the session is shown in, at a terminal.
@@ -107,8 +113,7 @@ pub(super) fn drive(
         mcp,
         mode: _,
     } = seat;
-    let shared = base.shared;
-    let hooks = plugged(base, &session, schema.as_ref());
+    let (shared, hooks) = (base.shared, plugged(base, &session, schema.as_ref()));
     let hooks: Option<&dyn Hooks> = shared.plugins.any().then_some(&hooks as &dyn Hooks);
     let policy = base.control.as_ref().map(|control| control.policy(hooks));
     let hooks = policy.as_ref().map(|policy| policy as &dyn Hooks).or(hooks);
@@ -176,6 +181,7 @@ pub(super) fn drive(
                     brake: base.brake,
                     interrupt: base.interrupt,
                     agents: lane.registry,
+                    splits: lane.kit.splits,
                     jobs: lane.jobs,
                     model: lane.kit.model,
                     checkpoints: vec![],
@@ -187,6 +193,7 @@ pub(super) fn drive(
                     context: &context,
                     conversation: None,
                     mode: base.mode,
+                    gate: base.gate,
                     told: shared.started.clone(),
                     ui,
                     attached: vec![],
@@ -265,6 +272,11 @@ impl Drop for Ending<'_> {
 }
 
 impl Rig<'_> {
+    /// Whether `agents` `split` is offered in this run (K10, B3).
+    pub(crate) fn allows_splits(&self) -> bool {
+        self.splits == Splits::Yes
+    }
+
     /// Keep the variables of `provider`'s key from commands too, from the next command on: a
     /// provider chosen after the session began. Those of the one before stay hidden.
     pub(crate) fn hide_for(&self, provider: &Provider) {

@@ -71,7 +71,7 @@ fn the_pieces_of_a_job_are_written_at_once_each_in_one_turn_and_checked_together
     );
     // Once its work has begun, and not before, the model is asked how many pieces it is.
     let asks = |request: &[(String, String)]| {
-        let aside = "how many pieces is the work";
+        let aside = "how many pieces need nothing";
         request
             .iter()
             .filter(|(_, said)| said.contains(aside))

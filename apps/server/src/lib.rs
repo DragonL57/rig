@@ -43,6 +43,7 @@ mod rules;
 mod server;
 mod settings;
 mod shape;
+mod spec;
 mod spend;
 mod sync;
 #[cfg(any(test, feature = "testing"))]

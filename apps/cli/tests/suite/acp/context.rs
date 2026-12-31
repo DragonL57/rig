@@ -94,11 +94,13 @@ fn holds_the_context(home: &Home, model: &Model) {
     );
     assert_eq!(context, expected);
     let expected = format!(
-        "<context>\n<project_instructions path=\"{root}/AGENTS.md\">\nSay it plainly.\n\
+        "<project_instructions path=\"{root}/AGENTS.md\">\nSay it plainly.\n\
          </project_instructions>\n</context>",
         root = root.display(),
     );
-    assert_eq!(lasting["content"][0]["text"], json!(expected));
+    let said = lasting["content"][0]["text"].as_str().unwrap();
+    assert!(said.contains("Five jobs, in order"), "{said}");
+    assert_eq!(said.split("\n\n").last().unwrap_or_default(), expected);
 }
 
 #[test]

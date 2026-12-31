@@ -120,6 +120,7 @@ pub(crate) fn is_check(call: &ToolCall) -> bool {
         "make test",
         "just test",
         "scripts/check",
+        "rig spec validate",
     ]
     .iter()
     .any(|stem| command.contains(stem))

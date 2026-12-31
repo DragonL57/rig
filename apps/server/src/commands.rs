@@ -16,6 +16,7 @@ pub(crate) mod rewind;
 pub mod run;
 pub(crate) mod sessions;
 pub(crate) mod signin;
+pub(crate) mod spec;
 pub(crate) mod update;
 
 use clap::parser::{ArgMatches, ValueSource};
@@ -47,6 +48,7 @@ fn parse_cli() -> Result<Cli, clap::Error> {
             Some(Command::Doctor(args)) => inherit_saved(&mut args.models, sub),
             Some(Command::Plan(_))
             | Some(Command::Memory(_))
+            | Some(Command::Spec(_))
             | Some(Command::Exec(_))
             | Some(Command::Decide(_))
             | Some(Command::Sessions)
@@ -166,6 +168,7 @@ pub(crate) fn dispatch(cli: Cli, front: &'static dyn Front) -> Result<i32, Failu
         Some(Command::Doctor(args)) => doctor::doctor(&args),
         Some(Command::Plan(args)) => plan::run(&args),
         Some(Command::Memory(args)) => memory::run(&args),
+        Some(Command::Spec(args)) => spec::run(&args),
     }
 }
 

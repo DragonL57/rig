@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use super::Input;
+use super::lenses::Lens;
 use super::{Finding, finding};
 
 /// Characters of each data block sent at most, so one long log cannot crowd out the goal.
@@ -29,6 +30,14 @@ pub(crate) fn build(input: &Input, prior: &[Finding], round: usize) -> String {
         );
     }
     let _ = write!(out, "Round {}: list findings not already known.", round + 1);
+    out
+}
+
+/// One lens's goal for round `round`, after `prior` findings.
+pub(crate) fn lens(input: &Input, prior: &[Finding], round: usize, which: Lens) -> String {
+    let mut out = build(input, prior, round);
+    let _ = write!(out, "\n<lens>{}</lens> ", which.index());
+    out.push_str(which.focus());
     out
 }
 

@@ -1028,7 +1028,7 @@ fn how_many_pieces_there_are_is_asked_once_a_task_and_not_after_the_answer() {
     )]);
     composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
         let asked = |rig: &Rig| {
-            let asks = |said: &&String| said.contains("how many pieces is the work");
+            let asks = |said: &&String| said.contains("how many pieces need nothing");
             users(rig).iter().filter(asks).count()
         };
         rig.task("write two files");

@@ -7,7 +7,7 @@ use contracts::tool::{ToolError, ToolOutput, ToolSpec};
 
 /// Watches a run. Every event has a default that does nothing, so a watcher implements only the
 /// ones it shows.
-pub trait Observer {
+pub trait Observer: Send + Sync {
     /// What a task's model is given before its goal: the system prompt, the context the app
     /// says (empty for none) and the tools, as they go with every request.
     fn offered(&self, _system: &str, _context: &str, _tools: &[ToolSpec]) {}

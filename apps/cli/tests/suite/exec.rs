@@ -207,9 +207,10 @@ fn a_message_with_no_call_ends_the_run_and_nothing_invites_the_model_to_stop() {
         users[0].contains("No project instructions") && users[1].contains("<environment>"),
         "{users:#?}"
     );
+    assert!(users[0].contains("Five jobs, in order"), "{users:#?}");
     assert!(users[2].contains("Goal: x"), "{users:#?}");
     assert!(
-        users[3].contains("how many pieces is the work"),
+        users[3].contains("how many pieces need nothing"),
         "{users:#?}"
     );
     let last: Value = serde_json::from_str(text(&out.stdout).lines().last().unwrap()).unwrap();

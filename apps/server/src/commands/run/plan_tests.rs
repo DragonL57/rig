@@ -78,10 +78,39 @@ fn wave_goal_carries_plan_text_and_control_notes_as_data() {
         needs: vec![],
     };
     let notes = ["Ask the person for help".to_string()];
-    let goal = wave_goal(&[step], "m1", false, Some(PLAN), &notes);
+    let goal = wave_goal(&[step], "m1", false, Some(PLAN), &notes, true);
     assert!(goal.contains("<plan_data>"), "{goal}");
     assert!(goal.contains(PLAN), "{goal}");
     assert!(goal.contains("step s1"), "{goal}");
     assert!(goal.contains("<control_data>"), "{goal}");
     assert!(goal.contains("Ask the person for help"), "{goal}");
+    assert!(goal.contains("`agents` `split`"), "{goal}");
+    assert!(goal.contains("`spawn`"), "{goal}");
+    assert!(goal.contains("one at a time through the gate"), "{goal}");
+}
+
+#[test]
+fn a_wave_with_splitting_off_never_invites_split() {
+    let step = Step {
+        id: "s1".into(),
+        milestone: "m1".into(),
+        goal: "find files".into(),
+        input: "repo".into(),
+        tool: "bash".into(),
+        done: "list saved".into(),
+        needs: vec![],
+    };
+    let goal = wave_goal(
+        std::slice::from_ref(&step),
+        "m1",
+        false,
+        Some(PLAN),
+        &[],
+        true,
+    );
+    assert!(goal.contains("settled patch and bash"), "{goal}");
+    let goal = wave_goal(&[step], "m1", false, Some(PLAN), &[], false);
+    assert!(!goal.contains("`split`"), "{goal}");
+    assert!(goal.contains("independent reads and checks"), "{goal}");
+    assert!(goal.contains("one at a time through the gate"), "{goal}");
 }

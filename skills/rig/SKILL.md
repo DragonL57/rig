@@ -211,6 +211,16 @@ Model:
           How a conversation that comes to its size is made less: the size it is kept to (200k, 1m, max for all the model takes, or auto, where a long session pays best), the way (trim: old outputs and steps go, no model asked; summary: the model sums up the work so far), or both, as "200k summary". What it leaves out is as `autocompact` in ~/.config/rig/settings.json has it, else auto and trim. /autocompact changes both in a session
 
 Workspace:
+      --spec <WHEN>
+          Keep a project's spec in `spec/` from fixed templates: `auto` creates it when a real task arrives (questions and lookups stay quick), `on` uses it for every plain goal, `off` leaves it alone. `rig spec init|validate|new` works either way. Default: `auto`
+
+          Possible values:
+          - auto: Triage the goal and initialize `spec/` on a real task
+          - on:   Always use the spec for a plain goal
+          - off:  Never create or validate a spec automatically; `rig spec` still works by hand
+          
+          [default: auto]
+
   -C, --cd <DIR>
           The directory the agent works in: paths resolve in it and files change only inside it. Default: the current directory
 

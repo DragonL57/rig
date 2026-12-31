@@ -162,21 +162,44 @@ fn review_runs_in_a_fresh_context_and_sends_only_grounded_findings_back() {
     let model = Model::start(vec![
         Reply::done("Changed the payment call."),
         Reply::done("src/pay.rs:12 | no test covers the refund path\nNONE"),
+        Reply::done("NONE"),
+        Reply::done("NONE"),
+        Reply::done("NONE"),
+        Reply::done("NONE"),
+        Reply::done("NONE"),
         Reply::done("Added the missing test."),
     ]);
     let out = home.exec(&model, &["exec", "--review", "-y", "migrate payments"], "");
     let stderr = text(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
     let asks = model.requests();
-    assert_eq!(asks.len(), 4, "{asks:?}");
-    let review = said(&model, 1);
-    assert!(
-        review.contains("<diff_data>") && review.contains("Changed the payment call."),
-        "{review}"
-    );
-    assert!(!review.contains("systemone"));
-    assert!(said(&model, 2).contains("Round 2"), "{}", said(&model, 2));
-    let follow = said(&model, 3);
+    // Three parallel lenses in each of the two rounds, then the main loop's follow-up.
+    assert_eq!(asks.len(), 8, "{asks:?}");
+    let mut lenses = vec![];
+    for at in 1..=3 {
+        let review = said(&model, at);
+        assert!(
+            review.contains("<diff_data>") && review.contains("Changed the payment call."),
+            "{review}"
+        );
+        assert_eq!(review.matches("<lens>").count(), 1, "{review}");
+        assert!(!review.contains("systemone"));
+        let from = review.find("<lens>").unwrap_or_default();
+        let marker = review
+            .get(from..)
+            .unwrap_or_default()
+            .split("</lens>")
+            .next()
+            .unwrap_or_default();
+        lenses.push(marker.to_string());
+    }
+    // Arrival order on the model server is not fixed: each lens is distinct, and all three ran.
+    lenses.sort_unstable();
+    assert_eq!(lenses, ["<lens>1", "<lens>2", "<lens>3"], "{lenses:?}");
+    for at in 4..=6 {
+        assert!(said(&model, at).contains("Round 2"), "{}", said(&model, at));
+    }
+    let follow = said(&model, 7);
     assert!(follow.contains("src/pay.rs:12"), "{follow}");
     assert!(follow.contains("data"), "{follow}");
 }

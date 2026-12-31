@@ -156,8 +156,11 @@ pub(crate) fn setup(scratch: &Scratch, mode: Mode, asks: bool) -> (Shared, Seat)
     };
     let session = history.start();
     let record = history.hold(&session).unwrap();
+    let mut options = Cli::try_parse_from(["rig"]).unwrap().run;
+    // A harness task is not a project's spec task: no spec is created in a test's scratch.
+    options.spec = crate::cli::SpecMode::Off;
     let shared = Shared {
-        options: Cli::try_parse_from(["rig"]).unwrap().run,
+        options,
         workspace: Workspace::new(scratch.path()).unwrap(),
         history,
         fresh: crate::context::late::Late::said(String::new()),

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::common::home::output;
 use crate::common::home::{Home, detach, text};
 use crate::common::model::{Model, Reply, said};
 
@@ -21,6 +22,86 @@ fn the_version_is_printed() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let version = format!("rig {}", env!("CARGO_PKG_VERSION"));
     assert_eq!(text(&out.stdout).trim(), version);
+}
+
+/// The five fixed templates are written by hand and validated with no model call (C5).
+#[test]
+fn spec_init_and_validate_use_the_fixed_templates() {
+    let home = Home::new();
+    let out = output(
+        home.rig(&["spec", "init", "Build a queue"])
+            .current_dir(home.path()),
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(home.path().join("spec/INDEX.md").is_file());
+    assert!(home.path().join("spec/ARCHITECTURE.md").is_file());
+    assert!(
+        home.path()
+            .join("spec/tasks/task-1 - Build-a-queue.md")
+            .is_file()
+    );
+    let out = output(home.rig(&["spec", "validate"]).current_dir(home.path()));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stdout).contains("spec/ARCHITECTURE.md"));
+}
+
+/// A decision file is written from its fixed template with the next number (C5).
+#[test]
+fn spec_new_writes_a_decision_from_its_template() {
+    let home = Home::new();
+    let out = output(
+        home.rig(&["spec", "init", "Build a queue"])
+            .current_dir(home.path()),
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let out = output(
+        home.rig(&["spec", "new", "decision", "One writer"])
+            .current_dir(home.path()),
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let written =
+        std::fs::read_to_string(home.path().join("spec/decisions/2 - One-writer.md")).unwrap();
+    assert!(written.contains("id: DECISION-2"), "{written}");
+    assert!(written.contains("## Alternatives"), "{written}");
+}
+
+/// A quick question executes without a spec; a real task initializes one and tags problems as data.
+#[test]
+fn a_real_task_initializes_the_spec_and_a_question_does_not() {
+    let home = Home::new();
+    let model = Model::start(vec![Reply::done("A gate asks before an effect.")]);
+    let out = home.exec(
+        &model,
+        &["exec", "--spec", "auto", "-y", "what is a gate?"],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(!home.path().join("spec").exists());
+
+    let model = Model::start(vec![Reply::done("Fixed.")]);
+    let out = home.exec(
+        &model,
+        &["exec", "--spec", "auto", "-y", "fix the failing test"],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(
+        home.path()
+            .join("spec/tasks/task-1 - fix-the-failing-test.md")
+            .is_file()
+    );
+    assert!(said(&model, 0).contains("<spec_data>"));
+}
+
+/// `-C DIR` on `rig spec` selects the project for it (C2).
+#[test]
+fn spec_honours_the_top_level_cd_option() {
+    let home = Home::new();
+    let dir = home.path().to_str().unwrap();
+    let out = output(&mut home.rig(&["spec", "-C", dir, "init", "Build a queue"]));
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(home.path().join("spec/INDEX.md").is_file());
+    assert!(home.path().join("spec/ARCHITECTURE.md").is_file());
 }
 
 /// The command reaches the shell as it was written: quotes, backslashes, a glob, several lines.

@@ -23,7 +23,8 @@ const VAGUE: &[&str] = &[
     "better style",
 ];
 
-/// The findings in `answer` whose anchor is concrete and not already in `prior`.
+/// The findings in `answer` whose anchor is concrete and whose `(anchor, text)` pair is not
+/// already in `prior` or earlier in `answer`.
 pub(crate) fn parse(answer: &str, prior: &[Finding]) -> Vec<Finding> {
     let mut found: Vec<Finding> = vec![];
     for line in answer.lines() {
@@ -46,13 +47,14 @@ pub(crate) fn parse(answer: &str, prior: &[Finding]) -> Vec<Finding> {
         {
             continue;
         }
-        if prior.iter().any(|f| f.anchor == anchor) || found.iter().any(|f| f.anchor == anchor) {
-            continue;
-        }
-        found.push(Finding {
+        let item = Finding {
             anchor: anchor.to_string(),
             text: text.to_string(),
-        });
+        };
+        if prior.contains(&item) || found.contains(&item) {
+            continue;
+        }
+        found.push(item);
     }
     found
 }

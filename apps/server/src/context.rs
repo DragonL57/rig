@@ -14,6 +14,7 @@ use crate::instructions;
 
 pub(crate) mod late;
 pub(crate) mod repository;
+mod spec;
 
 /// The runtimes a script can be written in, named in this order when the shell has them, then
 /// the search the `bash` tool's description suggests where it is installed: told, so the model
@@ -36,6 +37,8 @@ const ANSWER_LIMIT: usize = 1500;
 const GOAL_LIMIT: usize = 500;
 /// How Human Writing's structure is drawn natively by the interface (`context/human.md`).
 const NATIVE: &str = include_str!("context/human.md");
+/// The five-job workflow the agent follows, and where parallel work belongs (C4, K10).
+const WORKFLOW: &str = include_str!("context/workflow.md").trim_ascii_end();
 
 /// Where the run happens, as the context block's first part says it.
 pub(crate) struct Environment<'a> {
@@ -71,15 +74,16 @@ pub(crate) enum Answer {
 /// The context as it was gathered: `agent::context::Context`, owned.
 pub(crate) struct Gathered {
     pub lasting: String,
-    /// The same without the forms the answer is drawn with: a lean conversation's (K10).
+    /// The same without the forms the answer is drawn with or the standing workflow block: a
+    /// lean conversation's (K10).
     pub plain: String,
     pub now: String,
     /// What the project's instructions asked for and did not get, as the person is told it.
     pub left_out: Option<String>,
 }
 
-/// The whole context: the answer's forms, the instructions and the skills; the environment and
-/// the repository's state.
+/// The whole context: the answer's forms, the standing workflow block, the instructions and the
+/// skills; the environment, the repository's state and a bounded `<spec_data>` pointer.
 pub(crate) fn gather(environment: &Environment) -> Gathered {
     let forms = match environment.answer {
         Answer::Drawn(sections) => format!(
@@ -90,14 +94,19 @@ pub(crate) fn gather(environment: &Environment) -> Gathered {
         Answer::Plain => String::new(),
     };
     let (instructions, left_out) = instructions(environment.root, environment.private);
+    let spec = spec::brief(environment.root);
     let joined = |parts: &[&str]| {
         let said = parts.iter().filter(|part| !part.is_empty());
         said.copied().collect::<Vec<_>>().join("\n\n")
     };
     Gathered {
-        lasting: joined(&[&forms, &instructions, environment.skills]),
+        lasting: joined(&[&forms, WORKFLOW, &instructions, environment.skills]),
         plain: joined(&[&instructions, environment.skills]),
-        now: joined(&[&describe(environment), environment.repository]),
+        now: joined(&[
+            &describe(environment),
+            environment.repository,
+            spec.as_deref().unwrap_or(""),
+        ]),
         left_out,
     }
 }

@@ -73,6 +73,37 @@ fn subcommands_parse() {
 }
 
 #[test]
+fn spec_mode_parses_and_defaults_to_auto() {
+    assert_eq!(parse(&["a goal"]).unwrap().run.spec, SpecMode::Auto);
+    for (text, mode) in [
+        ("auto", SpecMode::Auto),
+        ("on", SpecMode::On),
+        ("off", SpecMode::Off),
+    ] {
+        let cli = parse(&["--spec", text, "a goal"]).unwrap();
+        assert_eq!(cli.run.spec, mode, "{text}");
+    }
+    assert_eq!(
+        parse(&["--spec", "maybe", "a goal"]).unwrap_err().kind(),
+        ErrorKind::InvalidValue
+    );
+}
+
+#[test]
+fn spec_subcommands_parse_with_cd() {
+    let cli = parse(&["spec", "-C", "/tmp", "new", "decision", "One writer"]).unwrap();
+    let Some(Command::Spec(args)) = cli.command else {
+        panic!("expected a spec command");
+    };
+    assert_eq!(args.cd.as_deref(), Some(std::path::Path::new("/tmp")));
+    assert!(matches!(
+        args.command,
+        SpecCommand::New { ref kind, ref title }
+            if *kind == SpecKind::Decision && title == "One writer"
+    ));
+}
+
+#[test]
 fn the_decision_model_is_doctors_alone() {
     let Some(Command::Doctor(args)) = parse(&["doctor", "--decision-model", "a/b"])
         .unwrap()
@@ -256,4 +287,36 @@ fn the_help_says_how_sessions_run_side_by_side() {
     for said in ["/new", "Left arrow", "Exit and stop tasks", "x stops"] {
         assert!(help.contains(said), "{said}: {help}");
     }
+}
+
+#[test]
+fn spec_modes_and_new_kinds_parse() {
+    assert_eq!(
+        parse(&["--spec", "sometimes", "hi"]).unwrap_err().kind(),
+        ErrorKind::InvalidValue
+    );
+    let new_kind = |args: &[&str]| {
+        let Some(Command::Spec(SpecArgs {
+            command: SpecCommand::New { kind, .. },
+            ..
+        })) = parse(args).unwrap().command
+        else {
+            panic!("spec new")
+        };
+        kind
+    };
+    assert_eq!(
+        new_kind(&["spec", "new", "decision", "One writer"]),
+        SpecKind::Decision
+    );
+    assert_eq!(
+        new_kind(&["spec", "new", "research", "Sandbox options"]),
+        SpecKind::Research
+    );
+    assert_eq!(
+        parse(&["spec", "new", "other", "Title"])
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidValue
+    );
 }

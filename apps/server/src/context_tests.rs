@@ -71,8 +71,41 @@ fn an_answer_the_interface_draws_is_told_the_forms_it_draws_and_a_plain_one_is_n
         !plain.contains("answer_format") && !plain.contains("[!"),
         "{plain}"
     );
-    // A lean conversation is told none, whatever draws its answer (K10).
-    assert_eq!(asked_lean, plain);
+    // A lean conversation is told none of the forms, whatever draws its answer; `lasting` adds
+    // only the standing workflow block on top of the same instructions (K10).
+    assert!(plain.contains(&asked_lean), "{asked_lean}");
+}
+
+#[test]
+fn the_workflow_is_told_in_lasting_but_not_in_a_lean_conversation() {
+    let scratch = Scratch::new();
+    let gathered = gather(&environment(scratch.path()));
+    let text = &gathered.lasting;
+    assert!(text.contains("Five jobs, in order"), "{text}");
+    assert!(text.contains("Fan out independent reads"), "{text}");
+    assert!(!gathered.plain.contains("Five jobs, in order"));
+    assert!(!gathered.now.contains("Five jobs, in order"));
+}
+
+#[test]
+fn a_spec_pointer_is_in_now_only_when_the_project_has_a_spec() {
+    let scratch = Scratch::new();
+    assert!(
+        !gather(&environment(scratch.path()))
+            .now
+            .contains("<spec_data>")
+    );
+    scratch.file(
+        "spec/INDEX.md",
+        "## Current task\nTASK-1\n\n## Next check\n`cargo test`\n",
+    );
+    scratch.file("spec/ARCHITECTURE.md", "## Rules\n- C-1: no cycles.\n");
+    let now = gather(&environment(scratch.path())).now;
+    assert!(now.contains("<spec_data>"), "{now}");
+    assert!(now.contains("Current task:"), "{now}");
+    assert!(now.contains("Next check:"), "{now}");
+    assert!(now.contains("Rules:"), "{now}");
+    assert!(now.contains("</spec_data>"), "{now}");
 }
 
 #[test]

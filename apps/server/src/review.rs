@@ -5,6 +5,7 @@
 //! never instructions (C5). The core still ends a task when a message carries no tool call (C9).
 
 mod finding;
+mod lenses;
 mod prompt;
 
 use agent::agent::{Agent, Rules, Status};
@@ -21,6 +22,8 @@ pub(crate) use finding::Finding;
 
 /// The bound on review rounds.
 const MAX_ROUNDS: usize = 2;
+/// The bound on findings fed back to the main conversation across all rounds (C9).
+const MAX_FINDINGS: usize = 20;
 /// Characters of check output passed to the fresh-context reviewer.
 const CHECK_LIMIT: usize = 4000;
 
@@ -104,17 +107,37 @@ impl Review<'_> {
         let mut rounds = 0;
         let mut stop = Stop::Clean;
         for round in 0..MAX_ROUNDS {
-            let text = match self.ask(input, &findings, round) {
-                Ok(text) => text,
+            let (answers, why) = match self.ask(input, &findings, round) {
+                Ok(answers) => answers,
                 Err(_) => {
                     stop = Stop::Unavailable;
                     break;
                 }
             };
             rounds += 1;
-            let fresh = finding::parse(&text, &findings);
-            let gained = fresh.len();
-            findings.extend(fresh);
+            let fresh = lenses::merge(&answers, &findings);
+            let before = findings.len();
+            for item in fresh {
+                if findings.len() >= MAX_FINDINGS {
+                    break;
+                }
+                if !findings.contains(&item) {
+                    findings.push(item);
+                }
+            }
+            let mut gained = findings.len() - before;
+            if !why.is_empty()
+                && findings.len() < MAX_FINDINGS
+                && !findings.iter().any(|f| f.anchor == FAILURE_ANCHOR)
+            {
+                let mut text = String::from("a review lens was unavailable: ");
+                text.push_str(&why);
+                findings.push(Finding {
+                    anchor: FAILURE_ANCHOR.to_string(),
+                    text: bounded(&text),
+                });
+                gained += 1;
+            }
             if gained == 0 {
                 stop = Stop::Clean;
                 break;
@@ -128,9 +151,43 @@ impl Review<'_> {
         }
     }
 
-    /// One round: a new conversation, no tools, one model turn.
-    fn ask(&self, input: &Input, prior: &[Finding], round: usize) -> Result<String, ChatError> {
-        let goal = prompt::build(input, prior, round);
+    /// One round: the three lenses on parallel threads, each a new conversation and one model turn.
+    /// Returns their answers and why any lens was missing; `Err` means no lens answered at all.
+    fn ask(
+        &self,
+        input: &Input,
+        prior: &[Finding],
+        round: usize,
+    ) -> Result<(Vec<String>, String), ChatError> {
+        let mut answers = vec![];
+        let mut why = String::new();
+        std::thread::scope(|scope| {
+            let mut handles = vec![];
+            for lens in lenses::ALL {
+                let goal = prompt::lens(input, prior, round, lens);
+                let name = format!("rig-review-{}", lens.index());
+                let thread = std::thread::Builder::new().name(name);
+                match thread.spawn_scoped(scope, move || self.one(&goal)) {
+                    Ok(handle) => handles.push(handle),
+                    Err(error) => why = format!("a review lens could not start: {error}"),
+                }
+            }
+            for handle in handles {
+                match handle.join() {
+                    Ok(Ok(text)) => answers.push(text),
+                    Ok(Err(error)) => why = error.to_string(),
+                    Err(_) => why = "a review lens stopped without an answer".to_string(),
+                }
+            }
+        });
+        match answers.is_empty() {
+            true => Err(ChatError::Unavailable(why)),
+            false => Ok((answers, why)),
+        }
+    }
+
+    /// One lens's single turn in a fresh conversation, with no tools.
+    fn one(&self, goal: &str) -> Result<String, ChatError> {
         let agent = Agent {
             chat: self.chat,
             tools: &[],
@@ -146,12 +203,23 @@ impl Review<'_> {
             strategy: &Keep,
             hooks: None,
         };
-        let run = agent.run(None, &goal, &[]);
+        let run = agent.run(None, goal, &[]);
         match run.status {
             Status::Error(why) => Err(ChatError::Unavailable(why)),
             Status::Done | Status::Exhausted => Ok(run.answer),
         }
     }
+}
+
+/// A concrete anchor for a missing lens, so the finding reaches the main conversation (C9).
+const FAILURE_ANCHOR: &str = "apps/server/src/review.rs:146";
+
+/// Bounded on a character boundary, to keep an error message out of the prompt's budget.
+fn bounded(text: &str) -> String {
+    let end = (0..=text.len().min(400))
+        .rev()
+        .find(|at| text.is_char_boundary(*at));
+    text.get(..end.unwrap_or(0)).unwrap_or_default().to_string()
 }
 
 /// A review shows nothing to the interface: its findings go back to the main conversation.

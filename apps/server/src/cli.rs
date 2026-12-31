@@ -11,7 +11,11 @@ use crate::lean::When;
 
 mod parts;
 
-pub(crate) use parts::{MemoryArgs, MemoryCommand, PlanArgs, PlanCommand};
+#[cfg(test)]
+pub(crate) use parts::SpecKind;
+pub(crate) use parts::{
+    MemoryArgs, MemoryCommand, PlanArgs, PlanCommand, SpecArgs, SpecCommand, SpecMode,
+};
 
 const USAGE: &str = "rig [OPTIONS] [PROMPT]\n       \
     rig exec [OPTIONS] [PROMPT | -]\n       \
@@ -174,6 +178,9 @@ pub(crate) enum Command {
     /// External content is never stored as a rule. `rig memory` lets the model and the person
     /// inspect and maintain it through `bash`, without a new tool.
     Memory(MemoryArgs),
+    /// Initialize or check a project's spec: template-backed architecture, tasks, decisions and
+    /// research kept in `spec/`, so a run does not invent its own structure. No model is called.
+    Spec(SpecArgs),
 }
 
 #[derive(Args, Debug)]
@@ -313,6 +320,19 @@ pub(crate) struct RunOptions {
     /// and nothing more. Not a flag of its own.
     #[arg(skip)]
     pub once: bool,
+
+    /// Keep a project's spec in `spec/` from fixed templates: `auto` creates it when a real task
+    /// arrives (questions and lookups stay quick), `on` uses it for every plain goal, `off` leaves
+    /// it alone. `rig spec init|validate|new` works either way. Default: `auto`.
+    #[arg(
+        long,
+        value_name = "WHEN",
+        env = "RIG_SPEC",
+        hide_env = true,
+        default_value = "auto",
+        help_heading = "Workspace"
+    )]
+    pub spec: SpecMode,
 
     /// The directory the agent works in: paths resolve in it and files change only inside it.
     /// Default: the current directory.
