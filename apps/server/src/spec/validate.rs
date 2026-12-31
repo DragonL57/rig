@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::layout::{read_cap, spec_dir};
+use super::layout::{code, read_cap, spec_dir};
 
 mod check;
 mod folder;
@@ -83,7 +83,7 @@ pub(crate) fn validate(root: &Path) -> Vec<Problem> {
         &dir,
         "tasks",
         TASK_HEADINGS,
-        "TASK",
+        &code(root),
         &rules,
         &mut problems,
     );

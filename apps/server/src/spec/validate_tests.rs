@@ -15,9 +15,10 @@ struct Temp {
 impl Temp {
     fn new() -> Self {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir =
+        let outer =
             std::env::temp_dir().join(format!("rig-spec-validate-{}-{id}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&outer);
+        let dir = outer.join("rig");
         fs::create_dir_all(&dir).unwrap_or_default();
         Self { dir }
     }
@@ -44,17 +45,17 @@ impl Temp {
 
 impl Drop for Temp {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.dir);
+        let _ = fs::remove_dir_all(self.dir.parent().unwrap_or(&self.dir));
     }
 }
 
 const INDEX: &str = "## Goal\nBuild a queue.\n\n## Architecture\nSee below.\n\n\
-    ## Tasks\n- TASK-1 | Build a queue | In Progress\n\n## Decisions\n- DECISION-1 | One writer\n\n\
-    ## Current task\nTASK-1\n\n## Next check\n`cargo test`\n\n## Stop conditions\nAsk the owner.\n";
+    ## Tasks\n- RIG-1 | Build a queue | In Progress\n\n## Decisions\n- DECISION-1 | One writer\n\n\
+    ## Current task\nRIG-1\n\n## Next check\n`cargo test`\n\n## Stop conditions\nAsk the owner.\n";
 const ARCHITECTURE: &str = "## Layers\n- app | owns the loop | contracts\n\n\
     ## File map\n- src/app.rs | A-1\n\n## Rules\n- A-1: no cycles. Checked by: cargo test\n\n\
     ## Check command\n`cargo test`\n\n## Contracts\nNo public contract yet.\n\n## Non-goals\nNo network.\n";
-const TASK: &str = "---\nid: TASK-1\ntitle: Build a queue\nstatus: In Progress\n---\n\n\
+const TASK: &str = "---\nid: RIG-1\ntitle: Build a queue\nstatus: In Progress\n---\n\n\
     ## Description\nMake a queue.\n\n## Acceptance Criteria\n- [ ] #1 `cargo test` passes.\n\
     - [ ] #2 `scripts/check` is clean.\n\n## Touched rules\nA-1\n\n\
     ## Evidence\n- `cargo test`: 12 passed.\n\n## Final Summary\nQueue built.\n";
@@ -69,7 +70,7 @@ fn fixture() -> Temp {
     let tmp = Temp::new();
     tmp.write("spec/INDEX.md", INDEX);
     tmp.write("spec/ARCHITECTURE.md", ARCHITECTURE);
-    tmp.write("spec/tasks/task-1 - Build-a-queue.md", TASK);
+    tmp.write("spec/tasks/RIG-1 - Build-a-queue.md", TASK);
     tmp.write("spec/decisions/1 - One-writer.md", DECISION);
     tmp.write("spec/research/1 - Sandbox-options.md", RESEARCH);
     tmp
@@ -119,24 +120,24 @@ fn a_missing_or_extra_heading_is_reported() {
 fn a_mismatched_frontmatter_id_is_reported() {
     let tmp = fixture();
     tmp.write(
-        "spec/tasks/task-1 - Build-a-queue.md",
-        &TASK.replace("TASK-1", "TASK-9"),
+        "spec/tasks/RIG-1 - Build-a-queue.md",
+        &TASK.replace("RIG-1", "RIG-9"),
     );
     let problems = validate(&tmp.dir);
-    assert!(has(&problems, "spec/tasks/task-1 - Build-a-queue.md", "id"));
+    assert!(has(&problems, "spec/tasks/RIG-1 - Build-a-queue.md", "id"));
 }
 
 #[test]
 fn an_unknown_rule_id_in_a_task_is_reported() {
     let tmp = fixture();
     tmp.write(
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         &TASK.replace("## Touched rules\nA-1", "## Touched rules\nB-9"),
     );
     let problems = validate(&tmp.dir);
     assert!(has(
         &problems,
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         "unknown rule"
     ));
 }
@@ -240,7 +241,7 @@ fn a_symlinked_kind_directory_is_refused() {
 
     let tmp = fixture();
     let outside = Temp::new();
-    outside.write("task-9 - Outside.md", TASK);
+    outside.write("RIG-9 - Outside.md", TASK);
     fs::remove_dir_all(tmp.dir.join("spec/tasks")).unwrap();
     symlink(&outside.dir, tmp.dir.join("spec/tasks")).unwrap();
     let problems = validate(&tmp.dir);
@@ -266,7 +267,7 @@ fn crlf_files_are_checked() {
     for (path, text) in [
         ("spec/INDEX.md", INDEX),
         ("spec/ARCHITECTURE.md", ARCHITECTURE),
-        ("spec/tasks/task-1 - Build-a-queue.md", TASK),
+        ("spec/tasks/RIG-1 - Build-a-queue.md", TASK),
         ("spec/decisions/1 - One-writer.md", DECISION),
         ("spec/research/1 - Sandbox-options.md", RESEARCH),
     ] {
@@ -288,15 +289,15 @@ fn crlf_files_are_checked() {
 fn malformed_frontmatter_is_reported() {
     let tmp = fixture();
     tmp.write(
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         &TASK.replace(
-            "---\nid: TASK-1\ntitle: Build a queue\nstatus: In Progress\n---\n",
+            "---\nid: RIG-1\ntitle: Build a queue\nstatus: In Progress\n---\n",
             "",
         ),
     );
     assert!(has(
         &validate(&tmp.dir),
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         "frontmatter"
     ));
 }
@@ -324,7 +325,7 @@ fn a_hollow_architecture_is_reported() {
 fn a_hollow_task_is_reported() {
     let tmp = fixture();
     tmp.write(
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         &TASK
             .replace("- [ ] #1 `cargo test` passes.", "stuff")
             .replace("- [ ] #2 `scripts/check` is clean.", "more stuff")
@@ -333,12 +334,12 @@ fn a_hollow_task_is_reported() {
     let problems = validate(&tmp.dir);
     assert!(has(
         &problems,
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         "Acceptance Criteria"
     ));
     assert!(has(
         &problems,
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         "## Evidence"
     ));
 }
@@ -383,18 +384,18 @@ fn a_hollow_decision_is_reported() {
 fn an_acronym_in_touched_rules_is_not_an_unknown_rule() {
     let tmp = fixture();
     tmp.write(
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         &TASK.replace("## Touched rules\nA-1", "## Touched rules\nAPI"),
     );
     let problems = validate(&tmp.dir);
     assert!(has(
         &problems,
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         "needs at least one rule id"
     ));
     assert!(!has(
         &problems,
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         "unknown rule"
     ));
 }
@@ -437,9 +438,9 @@ fn the_problem_list_is_capped() {
     let tmp = Temp::new();
     for n in 1..=30 {
         tmp.write(
-            &format!("spec/tasks/task-{n} - Task.md"),
+            &format!("spec/tasks/RIG-{n} - Task.md"),
             &TASK
-                .replace("id: TASK-1", &format!("id: TASK-{n}"))
+                .replace("id: RIG-1", &format!("id: RIG-{n}"))
                 .replace("Make a queue.", "<describe>"),
         );
     }
@@ -465,7 +466,7 @@ fn an_empty_spec_subdirectory_is_valid() {
 #[test]
 fn placeholder_sections_do_not_get_a_second_substance_problem() {
     let tmp = fixture();
-    let path = "spec/tasks/task-1 - Build-a-queue.md";
+    let path = "spec/tasks/RIG-1 - Build-a-queue.md";
     tmp.write(path, &TASK.replace("Make a queue.", "<describe>"));
     let problems = validate(&tmp.dir);
     assert!(has(&problems, path, "unresolved `<...>` placeholder"));
@@ -476,7 +477,7 @@ fn placeholder_sections_do_not_get_a_second_substance_problem() {
 fn arrows_and_autolinks_are_not_placeholders() {
     let tmp = fixture();
     tmp.write(
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         &TASK.replace("Make a queue.", "Use A -> B to translate."),
     );
     tmp.write(
@@ -511,7 +512,7 @@ fn duplicate_headings_are_reported() {
 #[test]
 fn vague_criteria_and_evidence_are_reported() {
     let tmp = fixture();
-    let path = "spec/tasks/task-1 - Build-a-queue.md";
+    let path = "spec/tasks/RIG-1 - Build-a-queue.md";
     tmp.write(
         path,
         &TASK
@@ -545,9 +546,9 @@ fn walk_stops_at_the_problem_limit() {
     let tmp = Temp::new();
     for n in 1..=30 {
         tmp.write(
-            &format!("spec/tasks/task-{n} - Task.md"),
+            &format!("spec/tasks/RIG-{n} - Task.md"),
             &TASK
-                .replace("id: TASK-1", &format!("id: TASK-{n}"))
+                .replace("id: RIG-1", &format!("id: RIG-{n}"))
                 .replace("Make a queue.", "<describe>"),
         );
     }
@@ -561,7 +562,7 @@ fn walk_stops_at_the_problem_limit() {
 fn degenerate_filled_sections_are_reported() {
     let tmp = fixture();
     tmp.write(
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         &TASK
             .replace("- [ ] #1 `cargo test` passes.", "- [ ] #1 /")
             .replace("- [ ] #2 `scripts/check` is clean.", "- [ ] #2 /")
@@ -575,12 +576,12 @@ fn degenerate_filled_sections_are_reported() {
     let problems = validate(&tmp.dir);
     assert!(has(
         &problems,
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         "criteria"
     ));
     assert!(has(
         &problems,
-        "spec/tasks/task-1 - Build-a-queue.md",
+        "spec/tasks/RIG-1 - Build-a-queue.md",
         "Evidence"
     ));
     assert!(has(&problems, "spec/INDEX.md", "Next check"));

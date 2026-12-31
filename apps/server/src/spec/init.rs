@@ -6,7 +6,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::layout::{next_number, spec_dir};
+use super::layout::{code, next_number, spec_dir};
 use super::templates::{ARCHITECTURE, DECISION, INDEX, RESEARCH, TASK};
 
 /// Longest title kept in a task file's name.
@@ -26,18 +26,22 @@ pub(crate) fn init(root: &Path, title: &str) -> Result<Vec<PathBuf>, String> {
         spec.join("research"),
     ];
     let number = next_number(root);
+    let code = code(root);
     let safe = safe_title(title);
     let date = utc_date();
-    let task = format!("task-{number} - {safe}.md");
+    let task = format!("{code}-{number} - {safe}.md");
     let files = [
-        (spec.join("INDEX.md"), fill(INDEX, number, &safe, &date)),
+        (
+            spec.join("INDEX.md"),
+            fill(INDEX, &code, number, &safe, &date),
+        ),
         (
             spec.join("ARCHITECTURE.md"),
-            fill(ARCHITECTURE, number, &safe, &date),
+            fill(ARCHITECTURE, &code, number, &safe, &date),
         ),
         (
             spec.join("tasks").join(task),
-            fill(TASK, number, &safe, &date),
+            fill(TASK, &code, number, &safe, &date),
         ),
     ];
     // Check every path before creating the first directory: a refusal leaves no half skeleton.
@@ -80,6 +84,7 @@ pub(crate) fn new_file(root: &Path, kind: &str, title: &str) -> Result<PathBuf, 
         return Err("spec/ is not initialized; run `rig spec init` first".into());
     }
     let number = next_number(root);
+    let code = code(root);
     let safe = safe_title(title);
     let path = dir.join(format!("{number} - {safe}.md"));
     check_links(root, &path)?;
@@ -89,15 +94,16 @@ pub(crate) fn new_file(root: &Path, kind: &str, title: &str) -> Result<PathBuf, 
     if let Err(error) = std::fs::create_dir_all(&dir) {
         return Err(format!("{}: {error}", dir.display()));
     }
-    let text = fill(template, number, &safe, &utc_date());
+    let text = fill(template, &code, number, &safe, &utc_date());
     create_new(&path, &text)?;
     Ok(path)
 }
 
 /// Fill the derived values in one template, leaving the rest verbatim.
 #[must_use]
-pub(crate) fn fill(template: &str, number: u64, title: &str, date: &str) -> String {
+pub(crate) fn fill(template: &str, code: &str, number: u64, title: &str, date: &str) -> String {
     template
+        .replace("<CODE>", code)
         .replace("<n>", &number.to_string())
         .replace("<Title>", title)
         .replace("<date>", date)

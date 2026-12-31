@@ -5,13 +5,13 @@
 <one-line summary>; the binding rules are in `spec/ARCHITECTURE.md`
 
 ## Tasks
-- <TASK-n> | <title> | <status>
+- <CODE>-<n> | <title> | <status>
 
 ## Decisions
-- <DECISION-n> | <title>
+- DECISION-<n> | <title>
 
 ## Current task
-- id: <TASK-n>
+- id: <CODE>-<n>
 - goal: <task goal>
 
 ## Next check

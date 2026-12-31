@@ -97,7 +97,7 @@ fn a_spec_pointer_is_in_now_only_when_the_project_has_a_spec() {
     );
     scratch.file(
         "spec/INDEX.md",
-        "## Current task\nTASK-1\n\n## Next check\n`cargo test`\n",
+        "## Current task\nRIG-1\n\n## Next check\n`cargo test`\n",
     );
     scratch.file("spec/ARCHITECTURE.md", "## Rules\n- C-1: no cycles.\n");
     let now = gather(&environment(scratch.path())).now;

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{fill, init, new_file, safe_title, utc_date};
-use crate::spec::layout::{next_number, spec_dir};
+use crate::spec::layout::{code, next_number, spec_dir};
 use crate::spec::templates::{ARCHITECTURE, DECISION, INDEX, RESEARCH, TASK};
 
 struct Temp(PathBuf);
@@ -15,8 +15,9 @@ impl Temp {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path =
+        let outer =
             std::env::temp_dir().join(format!("rig-init-{tag}-{}-{nanos}", std::process::id()));
+        let path = outer.join("rig");
         std::fs::create_dir_all(&path).unwrap();
         Self(path)
     }
@@ -24,7 +25,7 @@ impl Temp {
 
 impl Drop for Temp {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = std::fs::remove_dir_all(self.0.parent().unwrap_or(&self.0));
     }
 }
 
@@ -45,7 +46,23 @@ fn safe_title_keeps_only_filename_characters() {
 #[test]
 fn fill_substitutes_only_the_derived_values() {
     assert_eq!(
-        fill("<n> <Title> <date>", 8, "New-Spec", "2026-12-31T00:00:00Z"),
+        fill(
+            "<CODE>-<n> <Title> <date>",
+            "RIG",
+            8,
+            "New-Spec",
+            "2026-12-31T00:00:00Z"
+        ),
+        "RIG-8 New-Spec 2026-12-31T00:00:00Z"
+    );
+    assert_eq!(
+        fill(
+            "<n> <Title> <date>",
+            "RIG",
+            8,
+            "New-Spec",
+            "2026-12-31T00:00:00Z"
+        ),
         "8 New-Spec 2026-12-31T00:00:00Z"
     );
 }
@@ -54,8 +71,8 @@ fn fill_substitutes_only_the_derived_values() {
 fn init_creates_the_skeleton_with_the_derived_number() {
     let dir = Temp::new("skeleton");
     write(
-        &spec_dir(&dir.0).join("tasks/task-7 - Old.md"),
-        "---\nid: TASK-7\n---\n",
+        &spec_dir(&dir.0).join("tasks/RIG-7 - Old.md"),
+        "---\nid: RIG-7\n---\n",
     );
     let created = init(dir.0.as_path(), "First Spec").unwrap();
     let spec = spec_dir(&dir.0);
@@ -65,11 +82,11 @@ fn init_creates_the_skeleton_with_the_derived_number() {
     assert_eq!(created.len(), 3);
     assert!(created.contains(&spec.join("INDEX.md")));
     assert!(created.contains(&spec.join("ARCHITECTURE.md")));
-    let task = spec.join("tasks/task-8 - First-Spec.md");
+    let task = spec.join("tasks/RIG-8 - First-Spec.md");
     assert!(created.contains(&task), "created {created:?}");
     assert_eq!(
         std::fs::read_to_string(&task).unwrap(),
-        fill(TASK, 8, "First-Spec", &utc_date())
+        fill(TASK, "RIG", 8, "First-Spec", &utc_date())
     );
     assert_eq!(next_number(dir.0.as_path()), 9);
 }
@@ -105,12 +122,31 @@ fn init_writes_the_index_and_architecture_templates() {
     let date = utc_date();
     assert_eq!(
         std::fs::read_to_string(spec.join("INDEX.md")).unwrap(),
-        fill(INDEX, 1, "Goal", &date)
+        fill(INDEX, "RIG", 1, "Goal", &date)
     );
     assert_eq!(
         std::fs::read_to_string(spec.join("ARCHITECTURE.md")).unwrap(),
-        fill(ARCHITECTURE, 1, "Goal", &date)
+        fill(ARCHITECTURE, "RIG", 1, "Goal", &date)
     );
+}
+
+#[test]
+fn init_uses_the_projects_name_for_the_task_code() {
+    let dir = Temp::new("flowdown");
+    let root = dir.0.join("flowdown");
+    std::fs::create_dir_all(&root).unwrap();
+    assert_eq!(code(&root), "FLOW");
+    init(&root, "First Spec").unwrap();
+    let spec = spec_dir(&root);
+    let task = spec.join("tasks/FLOW-1 - First-Spec.md");
+    assert!(task.is_file());
+    assert_eq!(
+        std::fs::read_to_string(&task).unwrap(),
+        fill(TASK, "FLOW", 1, "First-Spec", &utc_date())
+    );
+    let index = std::fs::read_to_string(spec.join("INDEX.md")).unwrap();
+    assert!(index.contains("- FLOW-1 | <title> | <status>"), "{index}");
+    assert!(index.contains("- id: FLOW-1"), "{index}");
 }
 
 #[test]
@@ -146,7 +182,7 @@ fn new_file_creates_decision_and_research_from_their_templates() {
         .unwrap();
     assert_eq!(date.len(), 20, "date must be an ISO-8601 timestamp");
     assert!(date.ends_with('Z'), "{date}");
-    assert_eq!(text, fill(DECISION, number, "One-writer", date));
+    assert_eq!(text, fill(DECISION, "RIG", number, "One-writer", date));
     assert_eq!(
         crate::spec::templates::headings(&text),
         crate::spec::templates::headings(DECISION)

@@ -9,8 +9,44 @@ use tools::workspace::Workspace;
 const FILE_LIMIT: usize = 64 * 1024;
 /// How many commit subjects to scan for spec ids.
 const SUBJECTS: &str = "200";
+/// How many characters of a project's name its task code carries.
+const CODE_LIMIT: usize = 4;
+/// The prefixes of the other spec files' ids; a task's comes from the project's name.
+const OTHER_PREFIXES: [&str; 2] = ["DECISION-", "RESEARCH-"];
+
+/// The task code of the project at `root`: up to four ASCII alphanumeric characters, uppercased.
+#[must_use]
+pub(crate) fn code(root: &Path) -> String {
+    // `-C .` has no file_name of its own; the canonical path does.
+    let canonical = root.canonicalize();
+    let name = canonical
+        .as_deref()
+        .unwrap_or(root)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    let mut out = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_uppercase());
+            if out.len() == CODE_LIMIT {
+                break;
+            }
+        }
+    }
+    if out.is_empty() {
+        String::from("SPEC")
+    } else {
+        out
+    }
+}
+
 /// The prefixes a spec id carries in frontmatter or a commit subject.
-const PREFIXES: [&str; 3] = ["TASK-", "DECISION-", "RESEARCH-"];
+fn prefixes(root: &Path) -> Vec<String> {
+    let mut out = vec![format!("{}-", code(root))];
+    out.extend(OTHER_PREFIXES.iter().map(|prefix| (*prefix).to_string()));
+    out
+}
 
 #[must_use]
 pub(crate) fn spec_dir(root: &Path) -> PathBuf {
@@ -32,6 +68,8 @@ pub(crate) fn read_cap(path: &Path) -> Option<String> {
 pub(crate) fn next_number(root: &Path) -> u64 {
     let spec = spec_dir(root);
     let mut max = 0_u64;
+    let code = code(root);
+    let prefixes = prefixes(root);
     // A symlinked `spec/` would let symlink_metadata on its children follow the link.
     if std::fs::symlink_metadata(&spec).is_ok_and(|meta| meta.is_dir()) {
         for folder in ["tasks", "decisions", "research"] {
@@ -40,9 +78,9 @@ pub(crate) fn next_number(root: &Path) -> u64 {
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or_default();
-                max = max.max(file_number(name, folder).unwrap_or(0));
+                max = max.max(file_number(name, folder, &code).unwrap_or(0));
                 if let Some(text) = read_cap(&path)
-                    && let Some(id) = frontmatter_id(&text)
+                    && let Some(id) = frontmatter_id(&text, &prefixes)
                 {
                     max = max.max(id);
                 }
@@ -50,7 +88,7 @@ pub(crate) fn next_number(root: &Path) -> u64 {
         }
     }
     for subject in subjects(root) {
-        for prefix in PREFIXES {
+        for prefix in &prefixes {
             if let Some(number) = anchored(&subject, prefix) {
                 max = max.max(number);
             }
@@ -82,11 +120,13 @@ fn files(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// The number in `<kind-singular>-<n> - <title>.md` or `<n> - <title>.md` (B11).
+/// The number in `<code>-<n> - <title>.md` (tasks) or `<kind-singular>-<n> - <title>.md` (B11).
 #[must_use]
-pub(super) fn file_number(name: &str, kind: &str) -> Option<u64> {
-    let singular = kind.strip_suffix('s').unwrap_or(kind);
-    let prefix = format!("{singular}-");
+pub(super) fn file_number(name: &str, kind: &str, code: &str) -> Option<u64> {
+    let prefix = match kind {
+        "tasks" => format!("{code}-"),
+        _ => format!("{}-", kind.strip_suffix('s').unwrap_or(kind)),
+    };
     let rest = name.strip_prefix(&prefix).unwrap_or(name);
     let count = rest.chars().take_while(|c| c.is_ascii_digit()).count();
     if count == 0
@@ -100,7 +140,7 @@ pub(super) fn file_number(name: &str, kind: &str) -> Option<u64> {
 }
 
 /// The `id: <PREFIX>-<n>` line in a file's frontmatter.
-fn frontmatter_id(text: &str) -> Option<u64> {
+fn frontmatter_id(text: &str, prefixes: &[String]) -> Option<u64> {
     let rest = text.strip_prefix("---")?;
     let rest = rest
         .strip_prefix("\r\n")
@@ -110,7 +150,7 @@ fn frontmatter_id(text: &str) -> Option<u64> {
         let Some(value) = line.strip_prefix("id:") else {
             continue;
         };
-        for prefix in PREFIXES {
+        for prefix in prefixes {
             if let Some(number) = anchored(value, prefix) {
                 return Some(number);
             }

@@ -10,7 +10,7 @@ fn a_spec_brief_needs_the_index_and_is_capped() {
         "spec/INDEX.md",
         &format!(
             "## Current task\n{}\n\n## Next check\n`cargo test`\n",
-            "TASK-1 ".repeat(100)
+            "RIG-1 ".repeat(100)
         ),
     );
     scratch.file("spec/ARCHITECTURE.md", "## Rules\n- C-1: no cycles.\n");

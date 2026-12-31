@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::{FILE_LIMIT, file_number, next_number, spec_dir};
+use super::{FILE_LIMIT, code, file_number, next_number, spec_dir};
 
 struct Temp(PathBuf);
 
@@ -13,8 +13,10 @@ impl Temp {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path =
+        let outer =
             std::env::temp_dir().join(format!("rig-spec-{tag}-{}-{nanos}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&outer);
+        let path = outer.join("rig");
         std::fs::create_dir_all(&path).unwrap();
         Self(path)
     }
@@ -22,7 +24,7 @@ impl Temp {
 
 impl Drop for Temp {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = std::fs::remove_dir_all(self.0.parent().unwrap_or(&self.0));
     }
 }
 
@@ -41,16 +43,36 @@ fn spec_dir_is_under_the_project_root() {
 
 #[test]
 fn file_number_accepts_kind_prefixes_and_bare_numbers() {
-    assert_eq!(file_number("task-7 - Fix parser.md", "tasks"), Some(7));
-    assert_eq!(file_number("7 - Fix parser.md", "tasks"), Some(7));
     assert_eq!(
-        file_number("decision-3 - One writer.md", "decisions"),
+        file_number("RIG-7 - Fix parser.md", "tasks", "RIG"),
+        Some(7)
+    );
+    assert_eq!(file_number("7 - Fix parser.md", "tasks", "RIG"), Some(7));
+    assert_eq!(
+        file_number("decision-3 - One writer.md", "decisions", "RIG"),
         Some(3)
     );
-    assert_eq!(file_number("4 - Cache.md", "decisions"), Some(4));
-    assert_eq!(file_number("research-5 - Sandbox.md", "research"), Some(5));
-    assert_eq!(file_number("12 - Sandbox.md", "research"), Some(12));
-    assert_eq!(file_number("notes.md", "tasks"), None);
+    assert_eq!(file_number("4 - Cache.md", "decisions", "RIG"), Some(4));
+    assert_eq!(
+        file_number("research-5 - Sandbox.md", "research", "RIG"),
+        Some(5)
+    );
+    assert_eq!(file_number("12 - Sandbox.md", "research", "RIG"), Some(12));
+    assert_eq!(file_number("notes.md", "tasks", "RIG"), None);
+}
+
+#[test]
+fn code_comes_from_the_projects_name_up_to_four_letters() {
+    assert_eq!(code(Path::new("/work/rig")), "RIG");
+    assert_eq!(code(Path::new("/work/my-cool-app")), "MYCO");
+    assert_eq!(code(Path::new("/work/abcdefgh")), "ABCD");
+    assert_eq!(code(Path::new("/work/!!!")), "SPEC");
+}
+
+#[test]
+fn code_canonicalizes_a_relative_root() {
+    let dir = Temp::new("layout-relative");
+    assert_eq!(code(&dir.0.join(".")), "RIG");
 }
 
 #[test]
@@ -64,8 +86,8 @@ fn next_number_reads_filenames_and_frontmatter_ids() {
     let dir = Temp::new("layout-files");
     let spec = spec_dir(&dir.0);
     write(
-        &spec.join("tasks/task-7 - Fix parser.md"),
-        "---\nid: TASK-9\n---\n",
+        &spec.join("tasks/RIG-7 - Fix parser.md"),
+        "---\nid: RIG-9\n---\n",
     );
     write(
         &spec.join("decisions/4 - Cache.md"),
@@ -104,7 +126,7 @@ fn next_number_reads_recent_git_subjects() {
             "-q",
             "--allow-empty",
             "-m",
-            "TASK-23 feat: something"
+            "RIG-23 feat: something"
         ])
         .status
         .success()
@@ -115,10 +137,10 @@ fn next_number_reads_recent_git_subjects() {
 #[test]
 fn next_number_ignores_an_oversized_file() {
     let dir = Temp::new("layout-big");
-    let path = spec_dir(&dir.0).join("tasks/task-1 - Large.md");
+    let path = spec_dir(&dir.0).join("tasks/RIG-1 - Large.md");
     write(
         &path,
-        &format!("id: TASK-98\n{}", "x".repeat(FILE_LIMIT + 1)),
+        &format!("id: RIG-98\n{}", "x".repeat(FILE_LIMIT + 1)),
     );
     assert_eq!(next_number(dir.0.as_path()), 2);
 }
@@ -131,8 +153,8 @@ fn next_number_ignores_a_symlinked_spec_directory() {
     let dir = Temp::new("layout-link");
     let other = dir.0.join("elsewhere");
     write(
-        &other.join("tasks/task-99 - Outside.md"),
-        "---\nid: TASK-99\n---\n",
+        &other.join("tasks/RIG-99 - Outside.md"),
+        "---\nid: RIG-99\n---\n",
     );
     symlink(&other, spec_dir(&dir.0)).unwrap();
     assert_eq!(next_number(dir.0.as_path()), 1);
@@ -141,7 +163,7 @@ fn next_number_ignores_a_symlinked_spec_directory() {
 #[test]
 fn next_number_reads_crlf_frontmatter_ids() {
     let dir = Temp::new("layout-crlf");
-    let path = spec_dir(&dir.0).join("tasks/task-7 - CRLF.md");
-    write(&path, "---\r\nid: TASK-7\r\n---\r\n");
+    let path = spec_dir(&dir.0).join("tasks/RIG-7 - CRLF.md");
+    write(&path, "---\r\nid: RIG-7\r\n---\r\n");
     assert_eq!(next_number(dir.0.as_path()), 8);
 }

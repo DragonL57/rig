@@ -4,7 +4,9 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::cli::SpecMode;
+use crate::cli::{SpecArgs, SpecCommand};
 use crate::compose::Rig;
+use crate::exit;
 use crate::mode::{Mode, Reach};
 use crate::rules::Rules;
 use crate::test_support::{Scratch, setup};
@@ -12,21 +14,25 @@ use crate::test_support::{Scratch, setup};
 use super::{begin, cue, taken};
 
 const INDEX: &str = "## Goal\nA small queue.\n\n## Architecture\nRules in `spec/ARCHITECTURE.md`.\n\n\
-    ## Tasks\n- TASK-1 | Build the queue | In Progress\n\n## Decisions\nNone yet.\n\n\
-    ## Current task\n- id: TASK-1\n- goal: Build the queue\n\n## Next check\n`cargo test`\n\n\
+    ## Tasks\n- RIG-1 | Build the queue | In Progress\n\n## Decisions\nNone yet.\n\n\
+    ## Current task\n- id: RIG-1\n- goal: Build the queue\n\n## Next check\n`cargo test`\n\n\
     ## Stop conditions\n- All tests pass.\n";
 const ARCHITECTURE: &str = "---\nstatus: accepted\n---\n\n## Layers\n- core | owns the queue | none\n\n\
     ## File map\n- src/core.rs | P1\n\n## Rules\n- P1: core has no deps. Checked by: cargo test\n\n\
     ## Check command\n`cargo test`\n\n## Contracts\nNo public contract yet.\n\n## Non-goals\nNo network.\n";
-const TASK: &str = "---\nid: TASK-1\ntitle: Build-the-queue\nstatus: In Progress\n---\n\n\
+const TASK: &str = "---\nid: RIG-1\ntitle: Build-the-queue\nstatus: In Progress\n---\n\n\
     ## Description\nAdd the queue.\n\n## Acceptance Criteria\n- [ ] #1 `cargo test` passes\n\
     - [ ] #2 `cargo fmt --check` passes\n\n## Touched rules\n- P1\n\n\
     ## Evidence\n- `cargo test`: 12 passed\n\n## Final Summary\nAdded the queue.\n";
 
-struct Temp(PathBuf);
+struct Temp(PathBuf, PathBuf);
 
 impl Temp {
     fn new() -> Self {
+        Self::named("rig")
+    }
+
+    fn named(name: &str) -> Self {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -34,14 +40,15 @@ impl Temp {
         let path =
             std::env::temp_dir().join(format!("rig-run-spec-{}-{nanos}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).unwrap_or_default();
-        Self(path)
+        let root = path.join(name);
+        std::fs::create_dir_all(&root).unwrap_or_default();
+        Self(root, path)
     }
 }
 
 impl Drop for Temp {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = std::fs::remove_dir_all(&self.1);
     }
 }
 
@@ -157,7 +164,7 @@ fn a_valid_spec_leaves_the_prompt_unchanged() {
     let dir = Temp::new();
     dir.write("spec/INDEX.md", INDEX);
     dir.write("spec/ARCHITECTURE.md", ARCHITECTURE);
-    dir.write("spec/tasks/task-1 - Build-the-queue.md", TASK);
+    dir.write("spec/tasks/RIG-1 - Build-the-queue.md", TASK);
     assert_eq!(
         cue(
             "Fix the test".into(),
@@ -198,7 +205,7 @@ fn the_cue_is_bounded_in_problems_and_bytes() {
     let dir = Temp::new();
     dir.write("spec/INDEX.md", "## Goal\nWrong.\n");
     for n in 1..=20 {
-        dir.write(&format!("spec/tasks/task-{n} - Task-{n}.md"), "wrong\n");
+        dir.write(&format!("spec/tasks/RIG-{n} - Task-{n}.md"), "wrong\n");
     }
     let asked = cue(
         "Fix the test".into(),
@@ -206,7 +213,7 @@ fn the_cue_is_bounded_in_problems_and_bytes() {
         &dir.0,
         SpecMode::Auto,
     );
-    assert!(asked.contains("more problems"));
+    assert!(asked.contains("more problems"), "{asked}");
     assert!(asked.len() < 5000, "cue was {} bytes", asked.len());
     assert_eq!(asked.matches("\n- ").count(), 11);
 }
@@ -283,7 +290,7 @@ fn the_byte_cap_counts_the_cue_not_the_prompt() {
 
     dir.write("spec/INDEX.md", INDEX);
     dir.write("spec/ARCHITECTURE.md", ARCHITECTURE);
-    dir.write("spec/tasks/task-1 - Build-the-queue.md", TASK);
+    dir.write("spec/tasks/RIG-1 - Build-the-queue.md", TASK);
     let deep = (1..=24)
         .map(|n| format!("d{n:02}-{}", "x".repeat(180)))
         .collect::<Vec<_>>()
@@ -309,4 +316,20 @@ fn spec_mode_on_initializes_even_for_a_quick_goal() {
             assert!(root.join("spec/INDEX.md").is_file());
         },
     );
+}
+
+#[test]
+fn a_differently_named_project_gets_its_own_task_code() {
+    let dir = Temp::named("my-cool-app");
+    let project = &dir.0;
+    let args = SpecArgs {
+        cd: None,
+        command: SpecCommand::Init {
+            title: "Build a queue".into(),
+        },
+    };
+    assert_eq!(crate::commands::spec::run_at(&args, project), Ok(exit::OK));
+    let written =
+        std::fs::read_to_string(project.join("spec/tasks/MYCO-1 - Build-a-queue.md")).unwrap();
+    assert!(written.contains("id: MYCO-1"), "{written}");
 }

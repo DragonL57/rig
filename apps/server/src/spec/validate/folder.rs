@@ -34,7 +34,7 @@ pub(super) fn each(
         if path.extension().and_then(|ext| ext.to_str()) != Some("md") {
             continue;
         }
-        let Some(num) = file_number(name, kind) else {
+        let Some(num) = file_number(name, kind, prefix.trim_end_matches('-')) else {
             continue;
         };
         let Some(text) = load(root, dir, &format!("{kind}/{name}"), problems) else {

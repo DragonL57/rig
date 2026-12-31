@@ -4,6 +4,11 @@
 //! path (`@`), and the agent reads it.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Same cap as the server's picture reader (`packages/tools/src/seen/picture.rs`): the interface
+/// may not depend on `tools` (L7).
+pub(super) const MAX_BYTES: usize = 8 << 20;
 
 /// A file named in what the person typed or dropped in.
 #[derive(Debug, Clone, PartialEq)]
@@ -105,7 +110,21 @@ pub(crate) fn keep(path: &Path, dir: &Path) -> PathBuf {
 /// Where pictures the person pasted or dropped in are kept: beside the sessions, so they outlive
 /// the files they came from.
 pub(crate) fn pasted_dir() -> PathBuf {
-    home().unwrap_or_default().join(".rig").join("pasted")
+    home()
+        .unwrap_or_else(std::env::temp_dir)
+        .join(".rig")
+        .join("pasted")
+}
+
+/// A unique filename for a saved clipboard picture, with its extension from the bytes.
+pub(super) fn pasted_name(ext: &str) -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let count = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!("pasted-{nanos}-{count}.{ext}")
 }
 
 /// The person's home directory: `HOME`, or `USERPROFILE`, which Windows sets instead.
@@ -114,61 +133,19 @@ fn home() -> Option<PathBuf> {
     set.map(PathBuf::from)
 }
 
-/// What the clipboard held as the person pressed Ctrl-V: a picture, saved as this PNG, else text. A
-/// terminal pastes text by itself, but for Windows' own console, which hands the key on.
+/// What the clipboard held as the person pressed Ctrl-V: a picture, saved under `dir`, else text.
 pub(crate) type Pasted = (Option<PathBuf>, String);
 
-/// The clipboard's picture, saved as a PNG under `dir`; why not when there is none.
-#[cfg(target_os = "macos")]
-pub(crate) fn clipboard(dir: &Path) -> Result<Pasted, String> {
-    std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-    let stamp = super::time::now_ms();
-    let path = dir.join(format!("pasted-{stamp}.png"));
-    // AppleScript writes the clipboard's PNG data to the file; it fails when there is none.
-    let script = format!(
-        "set f to open for access POSIX file \"{}\" with write permission\n\
-         write (the clipboard as «class PNGf») to f\nclose access f",
-        path.display()
-    );
-    let mut osascript = std::process::Command::new("osascript");
-    osascript.args(["-e", &script]);
-    let ran = super::within::within(osascript, std::time::Duration::from_secs(5));
-    match ran {
-        Some(_) if path.metadata().is_ok_and(|m| m.len() > 0) => Ok((Some(path), String::new())),
-        _ => {
-            let _ = std::fs::remove_file(&path);
-            Err("the clipboard holds no picture".into())
-        }
-    }
-}
+/// The clipboard's picture, saved under `dir`, else its text; why not when it has neither.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+#[cfg_attr(target_os = "macos", path = "attach/macos.rs")]
+#[cfg_attr(windows, path = "attach/windows.rs")]
+#[cfg_attr(target_os = "linux", path = "attach/unix.rs")]
+mod os;
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub(crate) use os::clipboard;
 
-/// The clipboard's picture, saved as a PNG under `dir`, else its text; why not when it has neither.
-#[cfg(windows)]
-pub(crate) fn clipboard(dir: &Path) -> Result<Pasted, String> {
-    /// Saves the picture where `RIG_PASTED` says, or prints the text as UTF-8.
-    const SCRIPT: &str = "$picture = Get-Clipboard -Format Image; \
-         if ($picture) { \
-         $picture.Save($env:RIG_PASTED, [Drawing.Imaging.ImageFormat]::Png) } else { \
-         [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); \
-         [Console]::Out.Write((Get-Clipboard -Raw)) }";
-    std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-    let path = dir.join(format!("pasted-{}.png", super::time::now_ms()));
-    let mut powershell = std::process::Command::new("powershell");
-    powershell
-        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
-        .env("RIG_PASTED", &path);
-    let printed = super::within::within(powershell, std::time::Duration::from_secs(10));
-    if path.metadata().is_ok_and(|picture| picture.len() > 0) {
-        return Ok((Some(path), String::new()));
-    }
-    let text = String::from_utf8(printed.unwrap_or_default()).unwrap_or_default();
-    match text.is_empty() {
-        true => Err("the clipboard holds no picture and no text".into()),
-        false => Ok((None, text)),
-    }
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 pub(crate) fn clipboard(_: &Path) -> Result<Pasted, String> {
     Err("pasting a picture is not supported here yet: drag the file in instead".into())
 }

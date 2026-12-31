@@ -32,6 +32,7 @@ pub(crate) mod key {
     pub(crate) const CTRL_G: &str = "\x07";
     pub(crate) const CTRL_O: &str = "\x0f";
     pub(crate) const CTRL_R: &str = "\x12";
+    pub(crate) const CTRL_V: &str = "\x16";
     /// Shift+Left with Alt: the word before the cursor, selected.
     pub(crate) const SELECT_WORD: &str = "\x1b[1;4D";
     pub(crate) const CTRL_Z: &str = "\x1a";

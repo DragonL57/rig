@@ -1,5 +1,5 @@
 ---
-id: TASK-<n>
+id: <CODE>-<n>
 title: <Title>
 status: In Progress
 created_date: <date>

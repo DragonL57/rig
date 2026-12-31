@@ -42,8 +42,21 @@ fn a_prompt_runs_with_its_options() {
     assert_eq!(run.models.reasoning.as_deref(), Some("high"));
     assert_eq!(run.output_last_message, Some(PathBuf::from("last.txt")));
     assert_eq!(run.max_turns, Some(7));
+    // Clap reads `RIG_PROVIDER`, `RIG_MODEL` and `RIG_REASONING` from the shell; a plain prompt
+    // takes exactly those ambient values and nothing more (the explicit flags above win over them).
     let plain = parse(&["x"]).unwrap().run.models;
-    assert!(plain.provider.is_none() && plain.model.is_none() && plain.reasoning.is_none());
+    assert_eq!(
+        plain.provider.as_deref(),
+        std::env::var("RIG_PROVIDER").ok().as_deref()
+    );
+    assert_eq!(
+        plain.model.as_deref(),
+        std::env::var("RIG_MODEL").ok().as_deref()
+    );
+    assert_eq!(
+        plain.reasoning.as_deref(),
+        std::env::var("RIG_REASONING").ok().as_deref()
+    );
 }
 
 #[test]
@@ -74,7 +87,14 @@ fn subcommands_parse() {
 
 #[test]
 fn spec_mode_parses_and_defaults_to_auto() {
-    assert_eq!(parse(&["a goal"]).unwrap().run.spec, SpecMode::Auto);
+    // Clap reads `RIG_SPEC` from the shell; a plain prompt takes that ambient value.
+    let ambient = match std::env::var("RIG_SPEC").as_deref() {
+        Ok("auto") => SpecMode::Auto,
+        Ok("on") => SpecMode::On,
+        Ok("off") => SpecMode::Off,
+        _ => SpecMode::Auto,
+    };
+    assert_eq!(parse(&["a goal"]).unwrap().run.spec, ambient);
     for (text, mode) in [
         ("auto", SpecMode::Auto),
         ("on", SpecMode::On),

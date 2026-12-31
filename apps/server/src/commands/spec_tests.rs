@@ -16,11 +16,12 @@ impl Temp {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!(
+        let base = std::env::temp_dir().join(format!(
             "rig-command-spec-{tag}-{}-{nanos}",
             std::process::id()
         ));
-        let _ = std::fs::remove_dir_all(&path);
+        let _ = std::fs::remove_dir_all(&base);
+        let path = base.join("rig");
         std::fs::create_dir_all(&path).unwrap();
         Self(path)
     }
@@ -43,7 +44,7 @@ fn init_writes_the_skeleton_and_validate_reports_its_unfilled_placeholders() {
     };
     assert_eq!(run_at(&init, &dir.0), Ok(exit::OK));
     assert!(dir.0.join("spec/ARCHITECTURE.md").is_file());
-    assert!(dir.0.join("spec/tasks/task-1 - Build-a-queue.md").is_file());
+    assert!(dir.0.join("spec/tasks/RIG-1 - Build-a-queue.md").is_file());
     let validate = SpecArgs {
         cd: None,
         command: SpecCommand::Validate,
