@@ -8,7 +8,7 @@ and a small release binary (5 to 7 MB). A change that adds a dependency has to e
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) and [AGENTS.md](AGENTS.md). ARCHITECTURE.md is binding:
 it fixes the layers, what may know what, and every rule by id (L, C, P, A, K, W, B, R, S).
-AGENTS.md has the behaviour and code rules, and [LAYOUT.md](LAYOUT.md) says what each file is.
+AGENTS.md has the behaviour and code rules, and [LAYOUT.md](LAYOUT.md) says what each package and module holds.
 They apply to people as much as to coding agents, and the tests in `apps/cli/tests/suite/repo/`
 check the layering and the size budgets. A change that does not fit a rule is redesigned, or the rule is changed first,
 in its own commit.

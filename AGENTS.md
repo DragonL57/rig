@@ -31,7 +31,7 @@ Packages and three apps: the server (the composition root), the interface and th
 - `docs/`: the guides, each a page of the site. `site/`: the website (npm, Vite, React).
 - `scripts/`: `check` (the checks' one entry point, below) with `checks/`, the hooks, the release and the runners' scripts. `benchmark/`: rig scored as an agent.
 
-**[LAYOUT.md](LAYOUT.md) is the map of every file**: what each module holds and the rule it serves. Read the part for the package you are about to change before opening files to find out, and change its line in the same change when a file is added, moved, removed or given another job.
+**[LAYOUT.md](LAYOUT.md) is the map of packages and modules**: what each holds and the layer it serves. Read the part for the package you are about to change before opening files to find out, and change its line in the same change when a module is added, moved, removed or given another job.
 
 ## Rules
 
@@ -45,6 +45,11 @@ Layers (checked by `apps/cli/tests/suite/repo/architecture.rs`):
 
 Behaviour:
 
+- Two loops carry a run: the outer loop accepts one goal at a time, and the inner loop calls the model, runs its tool calls and appends one result per call as tagged data until the model answers with no call. Refusals and failures return to the model with what happened and how to go on; nothing judges the final answer or pushes for another turn (ARCHITECTURE.md C9, C11).
+- Keep the harness's three responsibilities distinct: the tool registry, context management and guardrails. The loop is the same across domains; only the registry and the rules change (ARCHITECTURE.md C7, F1-F5).
+- Bound oversized tool results with a note to ask for a smaller part and keep their full text on the shelf; keep the stable prefix cacheable and compact before the model's price step (ARCHITECTURE.md C4, C10, C12).
+- Enforce budgets (steps, tokens, cost, time) in the app, verify actual outcomes with named checks, and hand independent phases fresh contexts with self-contained briefs and short checked notes (ARCHITECTURE.md C2, F1-F5, K9, K11, K12).
+- Strict loop for full runs (ARCHITECTURE.md C9, F5, K5, K9, K12, K13): workflow guidance, not a new gate. Fan out independent research with `agents spawn` before planning; write the plan with its proving check; get an independent fresh-context review of the plan; fan out `agents split` on the independent pieces the model names with failing checks; fan out bounded review on the result; then finalize the plan, spec and checks and commit or push only when the person's goal names it.
 - There is one allow-all mode with no approval prompts, allow/deny rules or mode switching. A tool asks the `Gate` before an effect outside the conversation: a changed file, a command, an Exa request. The `Effect` summary is one line naming what happens. Only the app answers the gate (`apps/server/src/gate.rs`); a tool never decides its own approval. A `ReadOnly` verdict runs the command in the OS sandbox, with no network and writes confined to its scope; a `Workspace` verdict runs it in the sandbox with writes in the workspace; an `Allow` verdict runs it with your normal access. `bash` takes `network: true` to run outside the sandbox with network access (ARCHITECTURE.md B3, B6, K5).
 - A tool asks the person only through `Person`; only the app answers it (`apps/server/src/server/asking.rs`), never in `exec`.
 - A path the model wrote (a command's `workdir`) goes through `Workspace::readable`. Never open one without it.
@@ -61,7 +66,7 @@ Code:
 - Every file holds at most 300 lines of working code (ARCHITECTURE.md S1, checked by `budget.rs`): a file about to pass it is split by what it does first. rustfmt defaults. Comments explain why.
 - The workspace's lints are hard (`Cargo.toml`, `clippy.toml`; ARCHITECTURE.md S4): no `unwrap`, `expect`, `panic!` or `unreachable!` in working code, no prints outside the output, no `process::exit` but in `main.rs`, no `Rc`/`Cell`/`RefCell`, functions at most 100 lines, `pub` only across crates. Our own enums are matched exhaustively, no `_` arm (S10); a struct's fields are all bare `pub` or none, another crate reading a private one through a method (P3); `write!` into a String, not `push_str(&format!(..))`; a default built lazily (`unwrap_or_else`, `map_or_else`); `clone_from` over a value already there; `sort_unstable` for primitives; a parameter only read is borrowed; a method returning a changed copy is `#[must_use]`; no dependency left unused (the clippy checks). Never turn a lint off in `Cargo.toml` or for a whole module to get a change through: handle the case; the exception is an `#[expect(lint, reason = "...")]` on the smallest item, never an `#[allow]` (an exception that no longer applies fails the build); one that fires on one system or build only goes under `cfg_attr`, and a foreign enum's `_` arm names the enum in its reason. `unsafe` only in `tools` and the apps (S5).
 - The project stays under 70,000 lines of working code (`apps/cli/tests/suite/repo/budget.rs`; build scripts count; tests, comments and blanks do not). This is the maximum. New code is paid for first by cutting or simplifying existing code. If a change still cannot fit, stop and ask the owner before going over: say how many lines it needs, what was already cut, why the rest cannot be, and the alternatives. Never raise the limit on your own.
-- English only, in code, comments and docs. One exception (owner, 2026-12-24): `README.zh-CN.md`, a shorter README in Chinese; a figure or a command changed in `README.md` changes there too.
+- English only, in code, comments and docs.
 
 ## Lab ids
 

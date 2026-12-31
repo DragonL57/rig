@@ -86,6 +86,76 @@ fn the_workflow_is_told_in_lasting_but_not_in_a_lean_conversation() {
 }
 
 #[test]
+fn the_workflow_states_the_two_loops_tool_results_and_checked_phase_notes() {
+    let scratch = Scratch::new();
+    let text = gather(&environment(scratch.path())).lasting;
+    for needed in [
+        "outer loop",
+        "inner loop",
+        "one result per call",
+        "no tool call ends the task",
+        "self-contained brief",
+        "short note",
+        "actual outcome",
+        "ask for a smaller part",
+    ] {
+        assert!(text.contains(needed), "missing {needed:?} in {text}");
+    }
+}
+
+#[test]
+fn the_strict_loop_names_the_stages_in_order_and_gates_commit_on_the_person() {
+    let scratch = Scratch::new();
+    let text = gather(&environment(scratch.path())).lasting;
+    let stages = [
+        "1. Research",
+        "2. Plan",
+        "3. Plan review",
+        "4. Implement",
+        "5. Review",
+        "6. Finalize",
+    ];
+    let mut at = 0;
+    for stage in stages {
+        let rest = text.get(at..).unwrap();
+        assert!(rest.contains(stage), "missing {stage:?} in order in {text}");
+        let found = rest.find(stage).unwrap();
+        at += found + stage.len();
+    }
+    assert!(text.contains("commit or push"), "{text}");
+    assert!(text.contains("only when the person's goal names"), "{text}");
+
+    let body = |from: &str, to: &str| {
+        let start = text.find(from).unwrap() + from.len();
+        let end = text.get(start..).unwrap().find(to).unwrap() + start;
+        text.get(start..end).unwrap()
+    };
+    let research = body("1. Research", "2. Plan");
+    assert!(research.contains("agents spawn"), "{research}");
+    assert!(research.contains("no writes"), "{research}");
+    let plan = body("2. Plan", "3. Plan review");
+    assert!(plan.contains("check that proves the change"), "{plan}");
+    assert!(plan.contains("`spec/`"), "{plan}");
+    let review_plan = body("3. Plan review", "4. Implement");
+    assert!(
+        review_plan.contains("fresh-context reviewer"),
+        "{review_plan}"
+    );
+    assert!(review_plan.contains("no writes"), "{review_plan}");
+    let implement = body("4. Implement", "5. Review");
+    assert!(implement.contains("agents split"), "{implement}");
+    assert!(implement.contains("failing check per part"), "{implement}");
+    assert!(implement.contains("one writer per file"), "{implement}");
+    let review = body("5. Review", "6. Finalize");
+    assert!(review.contains("at most"), "{review}");
+    assert!(review.contains("two rounds"), "{review}");
+    assert!(review.contains("concrete anchored findings"), "{review}");
+    let finalize = text.get(text.find("6. Finalize").unwrap()..).unwrap();
+    assert!(finalize.contains("rig spec validate"), "{finalize}");
+    assert!(finalize.contains("scripts/check"), "{finalize}");
+}
+
+#[test]
 fn a_spec_pointer_is_in_now_only_when_the_project_has_a_spec() {
     let scratch = Scratch::new();
     assert!(

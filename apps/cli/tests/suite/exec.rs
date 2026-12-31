@@ -209,6 +209,7 @@ fn a_message_with_no_call_ends_the_run_and_nothing_invites_the_model_to_stop() {
         "{users:#?}"
     );
     assert!(users[0].contains("Five jobs, in order"), "{users:#?}");
+    assert!(users[0].contains("## Strict loop"), "{users:#?}");
     assert!(users[2].contains("Goal: x"), "{users:#?}");
     assert!(
         users[3].contains("how many pieces need nothing"),

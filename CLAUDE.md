@@ -4,7 +4,7 @@ AGENTS.md). No file over 300 lines of working code; new code goes in its target 
 @AGENTS.md
 @ARCHITECTURE.md
 
-`LAYOUT.md` is the map of every file. It is not loaded with this file: read the part for the package
+`LAYOUT.md` is the map of packages and modules. It is not loaded with this file: read the part for the package
 you are about to change, and keep its line true in the same change.
 
 # Compact instructions

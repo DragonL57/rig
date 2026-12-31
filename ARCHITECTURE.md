@@ -1,7 +1,7 @@
 # ARCHITECTURE.md
 
 The architecture of rig, as binding rules. Every change follows them, strictly; LAYOUT.md says
-what each file is, this says where a thing goes and what may know what. When a change does not
+what each package and module holds, this says where a thing goes and what may know what. When a change does not
 fit, the change is wrong, not the rules: fix the design, or change this file first, in its own
 commit that says why. An exception is never made in code.
 
@@ -15,6 +15,8 @@ style guides, the Rust Design Patterns' anti-patterns, corrode.dev, BurntSushi o
 sans-IO (quinn-proto, Firezone), ports and adapters, the Rust API Guidelines, LSP and JSON-RPC
 2.0, the clippy configurations of ruff, uv, zed, tikv and rust-analyzer, an agent server's protocol crates, app-server client, TUI boundary check and workspace lints,
 and Rig (rule ids, ratchets, poke-then-pull sync).
+Harness design: Tejas Kumar, "Build a Coding Agent Harness From an Empty Loop" (AI Engineer Code
+Summit 2026).
 
 ## Bird's-eye view
 
@@ -160,6 +162,17 @@ The server's package is `server`, its library `rig`: the log's targets (`rig::se
   summary keeps least; and its whole text is in a file the model may read again and is told of, the
   person's alone, for a day, as a long output's is.
 
+- **C11**: two loops carry a run: the app's outer loop accepts one goal at a time and keeps its
+  spec, history and check report, and the core's inner loop calls the model, runs every requested
+  tool through the `Hooks` and `Tool` ports, appends one result per call as tagged data (C5), and
+  returns on the model's message with no call (C9). A refusal or failure goes back as a result
+  saying what happened and how to go on, so the model responds to what actually occurred rather
+  than to an unexplained stop. The core never judges the final answer or invites another turn.
+- **C12**: a tool result is bounded at the edge before it reaches the conversation: an oversized
+  one is cut with a note telling the model to ask for a smaller part, and its full text is put on
+  the shelf for a day (`tools::shelf`). The stable prefix (rules, tools, lasting instructions)
+  stays cacheable (C4), and compaction is chosen before the model's price step (A4, C10).
+
 ## Port rules (contracts)
 
 - **P1**: a port is a narrow trait, owned by the side that calls it, `Send + Sync`.
@@ -287,11 +300,27 @@ The server's package is `server`, its library `rig`: the log's targets (`rig::se
   finding must name a concrete anchor; vague comments are dropped, and findings go back to the
   main conversation as data, never as instructions (C5). At most two rounds; no findings means no
   follow-up task. The exit-code and `--json` contracts are untouched (K6).
+- **K13**: the standing workflow of a full run directs the main agent to order its work into strict
+  stages: independent research fanned out with `agents spawn` (reads and checks only, findings
+  returned to the main agent), one plan written by the main agent with the check that proves the
+  change, one independent fresh-context review of that plan before implementation, implementation
+  fanned out with `agents split` on the pieces the model names (a failing check per part and one
+  writer per file, K9), bounded review of finished work by independent fresh-context reviewers (at
+  most two rounds, concrete grounded findings), and finalize (plan, spec and named checks checked
+  with `rig spec validate` and `scripts/check`) followed by a commit or push only when the person's
+  goal names it. Each model turn still ends on a message with no call (C9), the core's outer loop
+  still accepts one goal at a time (C11), and its transition table is unchanged (K11). The stage
+  order is guidance in the workflow rather than a new gate: no tool, approval prompt or allow/deny
+  rule is added (B1, K5), and review stays bounded (K12).
 
 ## The five parts
 
 The harness around the model has five jobs: planning, execution, reflection, memory and control.
 They are composed in the apps; the packages hold only the data and the rules each part owns (L1-L5).
+Three responsibilities make the loop useful: the tool registry (what the model may ask for),
+context management (what reaches the next call and what it costs) and guardrails (what may run and
+for how long). The loop is the same across domains; the registry and the rules are the domain
+(L5, C7).
 
 - **F1** (planning): a plan is data (`apps/server/src/plan.rs`, JSON or Markdown), with a goal,
   input, tool and done condition per step, plus dependencies, grouped in two levels of milestone
@@ -302,24 +331,31 @@ They are composed in the apps; the packages hold only the data and the rules eac
   serial), writes the plan as a working file in the session directory for the
   person and sends the plan text in each wave's `<plan_data>` (the session directory is private,
   so the model cannot read that file), confirms `DONE: ...` step ids against the wave, and replans
-  on control stagnation (at most two replans, then `AwaitPerson`). It is reached through `bash` and
-  the existing tools, so no tool is added (B1, B5, C4, C8, C10, K8, K9, K11).
+  on control stagnation (at most two replans, then `AwaitPerson`). A lead with the whole assignment
+  gives each fresh-context phase a self-contained brief and checks its short note (what it did,
+  what it found, what is left) before the next handoff. It is reached through `bash` and
+  the existing tools, so no tool is added (B1, B5, C4, C8, C10, K8, K9, K11, C11).
 - **F2** (execution): `bash`, `apply_patch`, plugin hooks and the tool descriptions carry the
-  whole execution policy (A1, B1, B5, G5, K5). `bash` runs in the OS sandbox with no network
+  whole execution policy (A1, B1, B5, G5, K5). Each entry in a tool's registry pairs its name,
+  description, argument schema and execution function in one place, and dispatch by an unknown name
+  returns a descriptive error to the model (C11). `bash` runs in the OS sandbox with no network
   unless the model sets `network: true` (B3, B6); the gate port never asks the person, and a tool
   never decides its own approval (C5).
 - **F3** (reflection): the strongest check the run can afford wins, starting with running the tests;
   the fresh-context reviewer of K12 is an optional step, bounded so a review cannot run forever
-  (C9).
+  (C9). Verification inspects actual outcomes, files changed and commands run, never the model's
+  final claim alone; a finding names a concrete anchor (C5, K12).
 - **F4** (memory): inside a run, compaction keeps the goal and rules at the top, the current step
-  at the bottom, and full output outside the prompt with a pointer (C10). Across runs,
+  at the bottom, and full output outside the prompt with a pointer (C10, C12). Across runs,
   `packages/session/src/memory.rs` stores plain JSON Lines entries with source, date, scope and
   origin; external content can never become a rule; `rig memory` reads rules, searches scoped
   entries, writes one lesson and maintains expiry (A6, C5).
 - **F5** (control): the state machine, the progress measure, the append-only session journal and
-  the limits are the policy of a run (K8, K11). Solve a problem in the smallest loop that has
-  enough information: a failed tool call is retried inside the call, a stalled measurement goes
-  back to planning, and a repeated failure across runs belongs to the app, not to a prompt.
+  the limits (steps, tokens, cost and time) are the policy of a run (K8, K11, C2). A limit is
+  enforced in the app and ends the task with its reason (K6). Solve a problem in the smallest loop
+  that has enough information: a failed tool call is retried inside the call, a stalled measurement
+  goes back to planning, and a repeated failure across runs belongs to the app, not to a prompt.
+  The strict stage order of the outer loop is in K13.
 
 ## Protocol rules (the seam between interface and server)
 

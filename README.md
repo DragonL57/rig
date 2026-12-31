@@ -21,8 +21,7 @@
   <a href="#benchmarks">Benchmarks</a> ·
   <a href="#in-ci">CI</a> ·
   <a href="#in-your-editor">Editors</a> ·
-  <a href="https://github.com/DragonL57/rig/tree/main/docs">Docs</a> ·
-  <a href="README.zh-CN.md">简体中文</a>
+  <a href="https://github.com/DragonL57/rig/tree/main/docs">Docs</a>
 </p>
 
 <p align="center">
@@ -67,7 +66,7 @@ it for one run. [Install guide and other ways to install](docs/install.md).
 
 ## Benchmarks
 
-No benchmarks are recorded yet for rig 0.2.3; see [Benchmark](benchmark/README.md) to run them.
+No benchmarks are recorded yet for rig 0.3.0; see [Benchmark](benchmark/README.md) to run them.
 
 ## At your terminal
 

@@ -24,7 +24,13 @@ Changing a rule's meaning, adding a layer or breaking a contract requires a deci
 - `packages/tools/src/shell/sandbox/` | M2-SANDBOX
 - `packages/tools/src/websearch/` | M3-EXA
 - `packages/agent/src/conversation.rs` | L3-CONTEXT
+- `packages/agent/src/agent.rs` | H1-LOOP
+- `packages/tools/src/shelf.rs` | H2-CONTEXT
+- `apps/server/src/control.rs` | H3-GUARD
+- `apps/server/src/agents.rs` | H4-PHASES, H6-STAGES
+- `apps/server/src/context/workflow.md` | H1-LOOP, H4-PHASES, H5-VERIFY, H6-STAGES
 - `apps/cli/tests/suite/` | L5-TEST
+- `LAYOUT.md` | H7-MAP
 
 ## Rules
 - L1-INPUT: Terminal input and clipboard handling live in `apps/tui`; pasted image bytes never enter the prompt as text. Checked by: `cargo test -p tui`
@@ -35,6 +41,13 @@ Changing a rule's meaning, adding a layer or breaking a contract requires a deci
 - M1-SINGLE: One mode; no mode switching, allow/deny rules, approval prompts or mode text in the context or `--help`. Checked by: `cargo test -p rig-cli --test all`
 - M2-SANDBOX: `bash` runs in the OS sandbox with no network by default; `network: true` runs outside the sandbox with network access on Linux and macOS. Checked by: `cargo test -p tools shell::sandbox`
 - M3-EXA: `web_search`, `web_fetch` and `find_similar` share `EXA_API_KEY` hiding, untrusted-data stripping and the 20 s / 1 MB / 12,000-character bounds. Checked by: `cargo test -p tools websearch`
+- H1-LOOP: An outer loop accepts one goal and an inner loop calls the model, runs its tool calls and appends one result per call as tagged data until the model answers with no call. Refusals and failures return to the model with what happened and how to go on. Checked by: `cargo test -p agent` and `cargo test -p rig-cli --test all suite::exec`
+- H2-CONTEXT: Oversized tool results are cut with a note to ask for a smaller part, with the full text kept on the shelf; the stable prefix stays cacheable and the conversation compacts before the model's price step. Checked by: `cargo test -p agent` and `cargo test -p tools`
+- H3-GUARD: A task's steps, tokens, cost and time are bounded by values the app enforces, and effects outside the conversation pass through the gate and OS sandbox in one allow-all mode with no approval prompts. Checked by: `cargo test -p tools shell::sandbox` and `cargo test -p rig-cli --test all suite::exec`
+- H4-PHASES: Independent parts of a job run in fresh contexts with self-contained briefs, and the lead checks each short note (what it did, found, left) before the next handoff. Checked by: `cargo test -p rig-cli --test all suite::split`
+- H5-VERIFY: A change is proved by its named check and inspected actual outcome, not the model's final answer; findings name a concrete file, line, test or requirement. Checked by: `scripts/check`
+- H6-STAGES: The standing workflow of a full run directs the main agent's stage order: parallel research before planning, a main-agent plan naming its proving check, an independent fresh-context review of that plan, split implementation on the pieces the model names with failing checks, bounded fresh-context review of the result (at most two rounds), and finalize/commit/push only on the person's command after plan, spec and checks are complete. Each model turn still ends on a message with no call; no tool, approval prompt or allow/deny rule is added. Checked by: `cargo test -p server --lib context::tests` and `cargo test -p rig-cli --test all suite::exec`
+- H7-MAP: `LAYOUT.md` maps packages, apps and modules rather than every file: one short line per module group naming its role and layer rule, updated in the same change when a module is added, moved, removed or reassigned. Checked by: `test $(wc -c < LAYOUT.md) -lt 8192 && scripts/checks/mdlinks.sh`
 
 ## Check command
 `RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check` proves the rules above.
