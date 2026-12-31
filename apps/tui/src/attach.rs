@@ -145,6 +145,9 @@ mod os;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub(crate) use os::clipboard;
 
+#[cfg(target_os = "linux")]
+mod bmp;
+
 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 pub(crate) fn clipboard(_: &Path) -> Result<Pasted, String> {
     Err("pasting a picture is not supported here yet: drag the file in instead".into())

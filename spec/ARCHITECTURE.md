@@ -16,6 +16,7 @@ Changing a rule's meaning, adding a layer or breaking a contract requires a deci
 - `apps/tui/src/composer/` | L1-INPUT
 - `apps/tui/src/clipboard.rs` | L1-INPUT
 - `apps/tui/src/attach/unix.rs` | L2-STORAGE
+- `apps/tui/src/attach/bmp.rs` | L2-STORAGE
 - `apps/server/src/context.rs` | L3-CONTEXT
 - `packages/agent/src/conversation.rs` | L3-CONTEXT
 - `apps/cli/tests/suite/` | L5-TEST

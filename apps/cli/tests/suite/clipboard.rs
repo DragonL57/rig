@@ -13,7 +13,16 @@ pub(crate) const PNG: &[u8] = &[
     0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
-/// `wl-paste` and `xclip` on `PATH` that serve [`PNG`] when asked for picture targets.
+/// A valid one-pixel green `BI_BITFIELDS` BMP, as Windows puts a screenshot on the clipboard.
+pub(crate) const BMP: &[u8] = &[
+    0x42, 0x4d, 0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x42, 0x00, 0x00, 0x00, 0x28, 0x00,
+    0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x20, 0x00, 0x03, 0x00,
+    0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00, 0xff, 0x00, 0x00,
+    0xff, 0x00, 0x00, 0x00, 0x00, 0xff, 0x00, 0xff,
+];
+
+/// `wl-paste` and `xclip` on `PATH` that serve a picture when asked for its target.
 pub(crate) struct Clipboard {
     dir: PathBuf,
     /// `PATH` with the fake clipboard tools first, so helper commands still resolve.
@@ -22,6 +31,11 @@ pub(crate) struct Clipboard {
 
 impl Clipboard {
     pub(crate) fn new() -> Self {
+        Self::with_picture("image/png", PNG)
+    }
+
+    /// A clipboard offering `target` with `picture`'s bytes.
+    pub(crate) fn with_picture(target: &str, picture: &[u8]) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let dir = std::env::temp_dir().join(format!(
             "rig-clipboard-{}-{}",
@@ -30,17 +44,17 @@ impl Clipboard {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let picture = dir.join("clip.png");
-        std::fs::write(&picture, PNG).unwrap();
+        let file = dir.join("clip.bin");
+        std::fs::write(&file, picture).unwrap();
         let wayland = format!(
-            "#!/bin/sh\nif [ \"$1\" = --list-types ]; then printf 'image/png\\n'; \\\n\
-             elif [ \"$2\" = image/png ]; then cat '{}'; fi\n",
-            picture.display()
+            "#!/bin/sh\nif [ \"$1\" = --list-types ]; then printf '{target}\\n'; \\\n\
+             elif [ \"$2\" = {target} ]; then cat '{}'; fi\n",
+            file.display()
         );
         let xclip = format!(
-            "#!/bin/sh\nif [ \"$4\" = TARGETS ]; then printf 'TARGETS\\nimage/png\\n'; \\\n\
-             elif [ \"$4\" = image/png ]; then cat '{}'; fi\n",
-            picture.display()
+            "#!/bin/sh\nif [ \"$4\" = TARGETS ]; then printf 'TARGETS\\n{target}\\n'; \\\n\
+             elif [ \"$4\" = {target} ]; then cat '{}'; fi\n",
+            file.display()
         );
         for (name, script) in [("wl-paste", wayland), ("xclip", xclip)] {
             let tool = dir.join(name);

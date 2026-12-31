@@ -154,7 +154,64 @@ fn webp_and_gif_are_recognized_by_their_bytes() {
     assert_eq!(kind_of(b"RIFF\0\0\0\0WEBP"), Some("webp"));
     assert_eq!(kind_of(b"GIF87a"), Some("gif"));
     assert_eq!(kind_of(b"GIF89a"), Some("gif"));
+    assert_eq!(kind_of(b"BM\0\0\0\0\0\0"), Some("bmp"));
     assert_eq!(kind_of(b"image/png"), None);
+}
+
+/// A 2x2 32-bit BI_BITFIELDS BMP, as Windows puts a screenshot on the Wayland clipboard.
+fn windows_bmp() -> Vec<u8> {
+    let (width, height) = (2i32, 2i32);
+    let pixels = 16usize;
+    let mut bytes = Vec::with_capacity(66 + pixels);
+    bytes.extend(b"BM");
+    bytes.extend(u32::try_from(66 + pixels).unwrap().to_le_bytes());
+    bytes.extend([0, 0, 0, 0]);
+    bytes.extend(66u32.to_le_bytes());
+    bytes.extend(40u32.to_le_bytes());
+    bytes.extend(width.to_le_bytes());
+    bytes.extend(height.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(32u16.to_le_bytes());
+    bytes.extend(3u32.to_le_bytes()); // BI_BITFIELDS
+    bytes.extend(u32::try_from(pixels).unwrap().to_le_bytes());
+    bytes.extend([0; 16]);
+    bytes.extend(0x00ff_0000u32.to_le_bytes()); // red
+    bytes.extend(0x0000_ff00u32.to_le_bytes()); // green
+    bytes.extend(0x0000_00ffu32.to_le_bytes()); // blue
+    for row in 0..2 {
+        for col in 0..2 {
+            let shade = u8::try_from(row * 2 + col + 1).unwrap() * 40;
+            bytes.extend([0, shade, shade, 255]); // BGRA, bottom-up
+        }
+    }
+    bytes
+}
+
+#[test]
+fn a_windows_bmp_clipboard_picture_is_saved_as_png() {
+    let scratch = Scratch::new();
+    let bin = scratch.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let picture = windows_bmp();
+    let fixture = scratch.path().join("clip.bmp");
+    std::fs::write(&fixture, &picture).unwrap();
+    tool(
+        &bin,
+        "wl-paste",
+        &format!(
+            "if [ \"$1\" = --list-types ]; then printf 'image/bmp\\n'; \
+             elif [ \"$2\" = image/bmp ]; then cat '{}'; fi",
+            fixture.display()
+        ),
+    );
+    let pasted = scratch.path().join("pasted");
+    let (image, text) = clipboard_with(&pasted, &tools(&bin, true)).unwrap();
+    assert_eq!(text, "");
+    let image = image.unwrap();
+    assert!(image.starts_with(&pasted) && image.extension().is_some_and(|e| e == "png"));
+    let saved = std::fs::read(image).unwrap();
+    assert!(saved.starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert_eq!(&saved[16..24], &[0, 0, 0, 2, 0, 0, 0, 2]);
 }
 
 #[test]
