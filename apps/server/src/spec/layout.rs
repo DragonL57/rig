@@ -11,8 +11,6 @@ const FILE_LIMIT: usize = 64 * 1024;
 const SUBJECTS: &str = "200";
 /// How many characters of a project's name its task code carries.
 const CODE_LIMIT: usize = 4;
-/// The prefixes of the other spec files' ids; a task's comes from the project's name.
-const OTHER_PREFIXES: [&str; 2] = ["DECISION-", "RESEARCH-"];
 
 /// The task code of the project at `root`: up to four ASCII alphanumeric characters, uppercased.
 #[must_use]
@@ -41,13 +39,6 @@ pub(crate) fn code(root: &Path) -> String {
     }
 }
 
-/// The prefixes a spec id carries in frontmatter or a commit subject.
-fn prefixes(root: &Path) -> Vec<String> {
-    let mut out = vec![format!("{}-", code(root))];
-    out.extend(OTHER_PREFIXES.iter().map(|prefix| (*prefix).to_string()));
-    out
-}
-
 #[must_use]
 pub(crate) fn spec_dir(root: &Path) -> PathBuf {
     root.join("spec")
@@ -69,7 +60,6 @@ pub(crate) fn next_number(root: &Path) -> u64 {
     let spec = spec_dir(root);
     let mut max = 0_u64;
     let code = code(root);
-    let prefixes = prefixes(root);
     // A symlinked `spec/` would let symlink_metadata on its children follow the link.
     if std::fs::symlink_metadata(&spec).is_ok_and(|meta| meta.is_dir()) {
         for folder in ["tasks", "decisions", "research"] {
@@ -78,9 +68,9 @@ pub(crate) fn next_number(root: &Path) -> u64 {
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or_default();
-                max = max.max(file_number(name, folder, &code).unwrap_or(0));
+                max = max.max(file_id(name, folder, &code).map_or(0, |(_, n)| n));
                 if let Some(text) = read_cap(&path)
-                    && let Some(id) = frontmatter_id(&text, &prefixes)
+                    && let Some(id) = frontmatter_id(&text)
                 {
                     max = max.max(id);
                 }
@@ -88,10 +78,8 @@ pub(crate) fn next_number(root: &Path) -> u64 {
         }
     }
     for subject in subjects(root) {
-        for prefix in &prefixes {
-            if let Some(number) = anchored(&subject, prefix) {
-                max = max.max(number);
-            }
+        for number in token_numbers(&subject) {
+            max = max.max(number);
         }
     }
     max.saturating_add(1)
@@ -120,74 +108,64 @@ fn files(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// The number in `<code>-<n> - <title>.md` (tasks) or `<kind-singular>-<n> - <title>.md` (B11).
+/// The id prefix and number in `<prefix>-<n> - <title>.md`, or `<n> - <title>.md` (B11).
+///
+/// A task file keeps the prefix it was created with, so legacy task files are validated and
+/// numbered during migration without hardcoding any project's code.
 #[must_use]
-pub(super) fn file_number(name: &str, kind: &str, code: &str) -> Option<u64> {
-    let prefix = match kind {
-        "tasks" => format!("{code}-"),
-        _ => format!("{}-", kind.strip_suffix('s').unwrap_or(kind)),
+pub(super) fn file_id(name: &str, kind: &str, code: &str) -> Option<(String, u64)> {
+    let (stem, _) = name.split_once(" - ")?;
+    let (prefix, digits) = match stem.rsplit_once('-') {
+        Some((prefix, digits))
+            if !prefix.is_empty()
+                && prefix.starts_with(|c: char| c.is_ascii_alphabetic())
+                && prefix.chars().all(|c| c.is_ascii_alphanumeric()) =>
+        {
+            (prefix.to_ascii_uppercase(), digits)
+        }
+        _ => (code.to_ascii_uppercase(), stem),
     };
-    let rest = name.strip_prefix(&prefix).unwrap_or(name);
-    let count = rest.chars().take_while(|c| c.is_ascii_digit()).count();
-    if count == 0
-        || !rest
-            .get(count..)
-            .is_some_and(|tail| tail.starts_with(" - "))
-    {
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    rest.get(..count)?.parse().ok()
+    let prefix = if kind == "tasks" {
+        prefix
+    } else {
+        kind.strip_suffix('s').unwrap_or(kind).to_ascii_uppercase()
+    };
+    Some((prefix, digits.parse().ok()?))
 }
 
 /// The `id: <PREFIX>-<n>` line in a file's frontmatter.
-fn frontmatter_id(text: &str, prefixes: &[String]) -> Option<u64> {
+fn frontmatter_id(text: &str) -> Option<u64> {
     let rest = text.strip_prefix("---")?;
     let rest = rest
         .strip_prefix("\r\n")
         .or_else(|| rest.strip_prefix('\n'))?;
     let block = rest.split_once("\n---")?.0;
     for line in block.lines() {
-        let Some(value) = line.strip_prefix("id:") else {
-            continue;
-        };
-        for prefix in prefixes {
-            if let Some(number) = anchored(value, prefix) {
-                return Some(number);
+        if let Some(value) = line.strip_prefix("id:") {
+            return token_numbers(value).max();
+        }
+    }
+    None
+}
+
+/// Every `<letters>-<digits>` id token in `text`, with word boundaries around it.
+fn token_numbers(text: &str) -> impl Iterator<Item = u64> + '_ {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .filter_map(|token| {
+            let (letters, digits) = token.rsplit_once('-')?;
+            if letters.is_empty()
+                || !letters.starts_with(|c: char| c.is_ascii_alphabetic())
+                || !letters.chars().all(|c| c.is_ascii_alphanumeric())
+                || digits.is_empty()
+                || !digits.chars().all(|c| c.is_ascii_digit())
+            {
+                return None;
             }
-        }
-    }
-    None
-}
-
-/// The number after `prefix` in `text`, with a word boundary on either side.
-fn anchored(text: &str, prefix: &str) -> Option<u64> {
-    for (index, _) in text.match_indices(prefix) {
-        if text
-            .get(..index)
-            .and_then(|before| before.chars().next_back())
-            .is_some_and(word)
-        {
-            continue;
-        }
-        let rest = text.get(index + prefix.len()..)?;
-        let count = rest.chars().take_while(|c| c.is_ascii_digit()).count();
-        if count == 0
-            || rest
-                .get(count..)
-                .and_then(|after| after.chars().next())
-                .is_some_and(word)
-        {
-            continue;
-        }
-        if let Ok(number) = rest.get(..count)?.parse() {
-            return Some(number);
-        }
-    }
-    None
-}
-
-fn word(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '-' || c == '_'
+            digits.parse().ok()
+        })
 }
 
 /// Recent commit subjects from `git log`, or no lines when git is absent or fails.

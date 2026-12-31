@@ -6,7 +6,7 @@ Layered Rust workspace: `contracts`, `agent`, tools and providers, `protocol`, `
 
 ## Tasks
 - RIG-1 | Paste images from clipboard | Done
-- RIG-2 | Make tests independent of ambient RIG_* settings | Todo
+- RIG-2 | Make tests independent of ambient RIG_* settings | Done
 
 ## Decisions
 - DECISION-1 | Image paste behavior follows pi's inline placeholder and attachment model

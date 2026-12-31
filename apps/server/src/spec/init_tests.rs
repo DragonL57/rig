@@ -150,6 +150,24 @@ fn init_uses_the_projects_name_for_the_task_code() {
 }
 
 #[test]
+fn init_does_not_duplicate_a_legacy_task_number() {
+    let dir = Temp::new("legacy-number");
+    let root = dir.0.join("flowdown");
+    std::fs::create_dir_all(&root).unwrap();
+    write(
+        &spec_dir(&root).join("tasks/TASK-7 - Old.md"),
+        "---\nid: TASK-7\ntitle: Old\n---\n",
+    );
+    init(&root, "First Spec").unwrap();
+    assert!(
+        spec_dir(&root)
+            .join("tasks/FLOW-8 - First-Spec.md")
+            .is_file()
+    );
+    assert_eq!(next_number(&root), 9);
+}
+
+#[test]
 fn init_is_atomic_when_a_target_already_exists() {
     let dir = Temp::new("atomic");
     let arch = spec_dir(&dir.0).join("ARCHITECTURE.md");

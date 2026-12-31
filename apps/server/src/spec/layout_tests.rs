@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::{FILE_LIMIT, code, file_number, next_number, spec_dir};
+use super::{FILE_LIMIT, code, file_id, next_number, spec_dir};
 
 struct Temp(PathBuf);
 
@@ -42,23 +42,41 @@ fn spec_dir_is_under_the_project_root() {
 }
 
 #[test]
-fn file_number_accepts_kind_prefixes_and_bare_numbers() {
+fn file_id_accepts_kind_prefixes_legacy_and_bare_numbers() {
     assert_eq!(
-        file_number("RIG-7 - Fix parser.md", "tasks", "RIG"),
-        Some(7)
+        file_id("RIG-7 - Fix parser.md", "tasks", "RIG"),
+        Some(("RIG".into(), 7))
     );
-    assert_eq!(file_number("7 - Fix parser.md", "tasks", "RIG"), Some(7));
     assert_eq!(
-        file_number("decision-3 - One writer.md", "decisions", "RIG"),
-        Some(3)
+        file_id("TASK-7 - Old.md", "tasks", "RIG"),
+        Some(("TASK".into(), 7))
     );
-    assert_eq!(file_number("4 - Cache.md", "decisions", "RIG"), Some(4));
     assert_eq!(
-        file_number("research-5 - Sandbox.md", "research", "RIG"),
-        Some(5)
+        file_id("task-8 - Older.md", "tasks", "RIG"),
+        Some(("TASK".into(), 8))
     );
-    assert_eq!(file_number("12 - Sandbox.md", "research", "RIG"), Some(12));
-    assert_eq!(file_number("notes.md", "tasks", "RIG"), None);
+    assert_eq!(
+        file_id("7 - Fix parser.md", "tasks", "RIG"),
+        Some(("RIG".into(), 7))
+    );
+    assert_eq!(
+        file_id("decision-3 - One writer.md", "decisions", "RIG"),
+        Some(("DECISION".into(), 3))
+    );
+    assert_eq!(
+        file_id("4 - Cache.md", "decisions", "RIG"),
+        Some(("DECISION".into(), 4))
+    );
+    assert_eq!(
+        file_id("research-5 - Sandbox.md", "research", "RIG"),
+        Some(("RESEARCH".into(), 5))
+    );
+    assert_eq!(
+        file_id("12 - Sandbox.md", "research", "RIG"),
+        Some(("RESEARCH".into(), 12))
+    );
+    assert_eq!(file_id("notes.md", "tasks", "RIG"), None);
+    assert_eq!(file_id("TASK-7.md", "tasks", "RIG"), None);
 }
 
 #[test]
@@ -98,6 +116,23 @@ fn next_number_reads_filenames_and_frontmatter_ids() {
         "---\nid: RESEARCH-15\n---\n",
     );
     assert_eq!(next_number(dir.0.as_path()), 16);
+}
+
+#[test]
+fn next_number_counts_legacy_task_ids() {
+    let dir = Temp::new("layout-legacy");
+    let root = dir.0.join("flowdown");
+    std::fs::create_dir_all(&root).unwrap();
+    let spec = spec_dir(&root);
+    write(
+        &spec.join("tasks/TASK-7 - Old.md"),
+        "---\nid: TASK-9\n---\n",
+    );
+    write(
+        &spec.join("tasks/FLOW-3 - New.md"),
+        "---\nid: FLOW-3\n---\n",
+    );
+    assert_eq!(next_number(&root), 10);
 }
 
 #[test]

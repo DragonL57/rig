@@ -14,11 +14,15 @@ struct Temp {
 
 impl Temp {
     fn new() -> Self {
+        Self::named("rig")
+    }
+
+    fn named(project: &str) -> Self {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let outer =
             std::env::temp_dir().join(format!("rig-spec-validate-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&outer);
-        let dir = outer.join("rig");
+        let dir = outer.join(project);
         fs::create_dir_all(&dir).unwrap_or_default();
         Self { dir }
     }
@@ -76,6 +80,13 @@ fn fixture() -> Temp {
     tmp
 }
 
+fn fixture_named(project: &str) -> Temp {
+    let tmp = Temp::named(project);
+    tmp.write("spec/INDEX.md", INDEX);
+    tmp.write("spec/ARCHITECTURE.md", ARCHITECTURE);
+    tmp
+}
+
 fn has(problems: &[Problem], path: &str, why: &str) -> bool {
     problems
         .iter()
@@ -92,6 +103,59 @@ fn a_project_with_no_spec_has_no_problems() {
 fn a_valid_minimal_spec_has_no_problems() {
     let tmp = fixture();
     assert_eq!(validate(&tmp.dir), vec![]);
+}
+
+#[test]
+fn legacy_task_files_are_validated() {
+    let tmp = fixture_named("flowdown");
+    tmp.write(
+        "spec/tasks/TASK-7 - Old.md",
+        &TASK.replace("RIG-1", "TASK-7"),
+    );
+    tmp.write(
+        "spec/tasks/task-8 - Older.md",
+        &TASK.replace("RIG-1", "TASK-8"),
+    );
+    tmp.write(
+        "spec/tasks/FLOW-9 - New.md",
+        &TASK.replace("RIG-1", "FLOW-9"),
+    );
+    assert_eq!(validate(&tmp.dir), vec![]);
+}
+
+#[test]
+fn legacy_task_files_report_their_own_problems() {
+    let tmp = fixture_named("flowdown");
+    tmp.write(
+        "spec/tasks/TASK-7 - Old.md",
+        &TASK
+            .replace("RIG-1", "TASK-9")
+            .replace("## Touched rules\nA-1", "## Touched rules\nB-9")
+            .replace(
+                "## Description\nMake a queue.",
+                "## Description\n<describe>",
+            ),
+    );
+    let problems = validate(&tmp.dir);
+    assert!(has(&problems, "spec/tasks/TASK-7 - Old.md", "id"));
+    assert!(has(&problems, "spec/tasks/TASK-7 - Old.md", "B-9"));
+    assert!(has(&problems, "spec/tasks/TASK-7 - Old.md", "placeholder"));
+}
+
+#[test]
+fn derived_and_legacy_ids_cannot_cross_match() {
+    let tmp = fixture_named("flowdown");
+    tmp.write(
+        "spec/tasks/TASK-7 - Old.md",
+        &TASK.replace("RIG-1", "FLOW-7"),
+    );
+    tmp.write(
+        "spec/tasks/FLOW-8 - New.md",
+        &TASK.replace("RIG-1", "TASK-8"),
+    );
+    let problems = validate(&tmp.dir);
+    assert!(has(&problems, "spec/tasks/TASK-7 - Old.md", "id"));
+    assert!(has(&problems, "spec/tasks/FLOW-8 - New.md", "id"));
 }
 
 #[test]

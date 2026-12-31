@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::super::layout::file_number;
+use super::super::layout::file_id;
 use super::{Problem, check, load, problem, rel, substance};
 
 pub(super) fn each(
@@ -34,7 +34,7 @@ pub(super) fn each(
         if path.extension().and_then(|ext| ext.to_str()) != Some("md") {
             continue;
         }
-        let Some(num) = file_number(name, kind, prefix.trim_end_matches('-')) else {
+        let Some((id_prefix, num)) = file_id(name, kind, prefix.trim_end_matches('-')) else {
             continue;
         };
         let Some(text) = load(root, dir, &format!("{kind}/{name}"), problems) else {
@@ -42,7 +42,7 @@ pub(super) fn each(
         };
         let where_ = rel(root, &path);
         check::headings(&text, want, &where_, problems);
-        check::check_id(&text, prefix, &num.to_string(), &where_, problems);
+        check::check_id(&text, &id_prefix, &num.to_string(), &where_, problems);
         match kind {
             "tasks" => {
                 substance::task(&text, &where_, problems);
