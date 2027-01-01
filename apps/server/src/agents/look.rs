@@ -20,7 +20,6 @@ use super::child::Stoppable;
 use super::kit::{Kit, Tools};
 use super::part::PATIENCE_MS;
 use super::tool::AgentsTool;
-use crate::sync::lock;
 
 /// Who asks, in the record of what was spent.
 const ASKS: &str = "split";
@@ -120,18 +119,18 @@ fn more(
     spent: impl FnOnce(&Spend),
 ) -> Option<String> {
     let beside = kit.forks.question(question(right))?;
-    let specs = lock(&kit.main).clone();
     let chat = Stoppable {
         inner: kit.chat,
         stop,
     };
     let completion = chat.complete(Request {
         conversation: &beside.conversation,
-        tools: &specs,
+        tools: &beside.tools,
         // Said in words: a changed choice would drop the messages from some caches (C4).
         calling: Calling::Any,
         deadline: Some(Instant::now() + ANSWERS_WITHIN),
         task: beside.task,
+        preserve_prefix: Some(beside.prior),
         words: &Unread,
     });
     let completion = completion.ok()?;

@@ -253,11 +253,10 @@ fn misses(out: &mut String, read: &Read) {
     let tokens: u64 = read.misses.iter().map(|found| found.miss.tokens).sum();
     let _ = writeln!(
         out,
-        "\ncache misses: {} · {} sent uncached · {} of {}",
+        "\ncache misses: {} · {} sent uncached · {} extra",
         read.misses.len(),
         short(tokens),
         dollars(cost),
-        dollars(read.all.cost),
     );
     for cause in Cause::ALL {
         let of: Vec<&Found> = read

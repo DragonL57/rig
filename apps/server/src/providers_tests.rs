@@ -49,6 +49,7 @@ fn a_request_with_no_billed_amount_is_priced_from_the_catalog() {
         calling: contracts::chat::Calling::Nothing,
         deadline: None,
         task: TaskId::NONE,
+        preserve_prefix: None,
         words: &contracts::chat::Unread,
     };
     let cost = priced.complete(request).unwrap().usage.cost;
@@ -156,6 +157,7 @@ fn openrouters_address_is_read_from_the_sessions_environment() {
         // Asked once: the stand-in answers nothing.
         deadline: Some(std::time::Instant::now() + Duration::from_millis(500)),
         task: TaskId::NONE,
+        preserve_prefix: None,
         words: &contracts::chat::Unread,
     };
     let _ = chat.complete(request);

@@ -10,6 +10,9 @@ use contracts::chat::{Calling, Chat, ChatError, Completion, Ending, Message, Req
 use contracts::tool::{Image, Media, Seen, ToolSpec, sent_back};
 use serde_json::{Value, json};
 
+mod cached;
+use cached::cached;
+
 use provider_kit::failure::ApiError;
 use provider_kit::reading::{Piece, Reading};
 use provider_kit::switch::Switch;
@@ -159,11 +162,7 @@ fn body(host: Wire, selection: &Selection, request: &Request, switch: Switch) ->
     let mut body = json!({"model": model});
     // Only a model that takes levels is sent one: another may refuse the field.
     let levels = !selection.model().efforts.is_empty();
-    // A plain host serving such a model (a proxy, a router) takes the marks as OpenRouter does;
-    // one that refuses them is asked again without (`mend`).
-    let marked = matches!(host, Wire::OpenRouter | Wire::Plain) && selection.model().marks;
-    // Moved, not copied: `json!` of a value serializes a second tree of it.
-    body["messages"] = Value::Array(if marked { cached(messages) } else { messages });
+    body["messages"] = Value::Array(messages);
     match host {
         Wire::OpenRouter => {
             if levels {
@@ -223,20 +222,53 @@ fn name(request: &Request) -> String {
     provider_kit::cache::key(request.rules())
 }
 
-/// The conversation in the wire format. A tool's message carries words alone on most hosts, so what
-/// calls gave to see comes after all of their turn's answers, said to be theirs (C5).
+/// The conversation in the wire format: a side ask about the preceding request keeps its cache
+/// marks on those messages, and adds none to what follows (C4).
 fn messages(host: Wire, selection: &Selection, request: &Request) -> Vec<Value> {
+    let (prefix, appended) = match request.preserve_prefix {
+        Some(at) => request
+            .conversation
+            .split_at(at.min(request.conversation.len())),
+        None => (request.conversation, &[][..]),
+    };
+    let mut parts = vec![];
+    let mut all = wire_messages(prefix, host, selection, request.tools, &mut parts);
+    // A plain host serving such a model (a proxy, a router) takes the marks as OpenRouter does;
+    // one that refuses them is asked again without (`mend`).
+    if matches!(host, Wire::OpenRouter | Wire::Plain) && selection.model().marks {
+        all = cached(all);
+    }
+    all.extend(wire_messages(
+        appended,
+        host,
+        selection,
+        request.tools,
+        &mut parts,
+    ));
+    all.extend(given(&mut parts));
+    all
+}
+
+/// A run of messages in the wire format. A tool's message carries words alone on most hosts, so
+/// what calls gave to see comes after all of their turn's answers, said to be theirs (C5).
+fn wire_messages(
+    conversation: &[Message],
+    host: Wire,
+    selection: &Selection,
+    tools: &[ToolSpec],
+    parts: &mut Vec<Value>,
+) -> Vec<Value> {
     let model = selection.model();
     let pdf = match host {
         Wire::OpenRouter | Wire::OpenAi => Pdf::Taken,
         Wire::Plain | Wire::Local => Pdf::Refused,
     };
-    let (mut all, mut parts) = (vec![], vec![]);
-    for message in request.conversation {
+    let mut all = vec![];
+    for message in conversation {
         if !matches!(message, Message::ToolResult { .. }) {
-            all.extend(given(&mut parts));
+            all.extend(given(parts));
         }
-        let mut out = wire(message, &model.id, request.tools);
+        let mut out = wire(message, &model.id, tools);
         let (seen, unseen) = model.sees(message.seen(), pdf);
         if let (Value::String(content), false) = (&mut out["content"], unseen.is_empty()) {
             content.push_str(&unseen);
@@ -244,7 +276,6 @@ fn messages(host: Wire, selection: &Selection, request: &Request) -> Vec<Value> 
         all.push(out);
         parts.extend(seen.into_iter().flat_map(shown));
     }
-    all.extend(given(&mut parts));
     all
 }
 
@@ -327,48 +358,6 @@ fn picture_part(image: &Image) -> Value {
 fn function(spec: &ToolSpec) -> Value {
     json!({"type": "function", "function": {
         "name": spec.name, "description": spec.description, "parameters": spec.input.schema()}})
-}
-
-/// The conversation with prompt-cache breakpoints on the system prompt, the context after it, the
-/// message the request before ended with (where its prompt was written, found however many calls
-/// the turn since made) and the newest one, so each turn re-reads only what was added since.
-fn cached(mut messages: Vec<Value>) -> Vec<Value> {
-    let mark = |message: &mut Value| {
-        let content = &mut message["content"];
-        if content.is_string() {
-            // Moved, not copied: the system prompt and the context are the request's longest.
-            let mut part = json!({"type": "text", "cache_control": {"type": "ephemeral"}});
-            part["text"] = content.take();
-            *content = Value::Array(vec![part]);
-        } else if let Some(last) = content.as_array_mut().and_then(|p| p.last_mut()) {
-            // Already in parts (a picture): the mark goes on the last one.
-            last["cache_control"] = json!({"type": "ephemeral"});
-        }
-    };
-    if let Some(system) = messages.first_mut().filter(|m| m["role"] == "system") {
-        mark(system);
-    }
-    // The message after the system prompt is the context (the environment, the instructions):
-    // the same for every task in a workspace, so a new session reads it from the cache too.
-    if messages.len() > 2
-        && messages[0]["role"] == "system"
-        && let Some(context) = messages.get_mut(1).filter(|m| m["role"] == "user")
-    {
-        mark(context);
-    }
-    let answered = messages.iter().rposition(|m| m["role"] == "assistant");
-    if let Some(before) = answered
-        .and_then(|at| at.checked_sub(1))
-        .filter(|at| *at > 1)
-    {
-        mark(&mut messages[before]);
-    }
-    if messages.len() > 1
-        && let Some(last) = messages.last_mut()
-    {
-        mark(last);
-    }
-    messages
 }
 
 #[cfg(test)]

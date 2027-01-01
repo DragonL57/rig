@@ -125,6 +125,7 @@ impl Agent<'_> {
                 calling: Calling::Only(schema::TOOL),
                 deadline: None,
                 task,
+                preserve_prefix: None,
                 // The data's request: its words, if any, are no answer to show.
                 words: &contracts::chat::Unread,
             };

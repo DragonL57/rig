@@ -247,6 +247,10 @@ pub struct Request<'a> {
     /// The task it is part of: a provider that routes a task's requests to where its cache is
     /// keeps them together by it.
     pub task: TaskId,
+    /// The first `n` messages of `conversation` are the preceding request's, and what follows is
+    /// an instruction or new turns about them: keep the preceding request's cache marks on those
+    /// `n` messages, so the shared prefix is byte-identical and only what was added is prefilled.
+    pub preserve_prefix: Option<usize>,
     /// Where the reply's words go as the model writes them, before the completion is whole:
     /// [`Unread`] when nobody reads them.
     pub words: &'a dyn Words,
@@ -273,6 +277,7 @@ impl<'a> Request<'a> {
             calling: Calling::Any,
             deadline: None,
             task: TaskId::NONE,
+            preserve_prefix: None,
             words: &Unread,
         }
     }

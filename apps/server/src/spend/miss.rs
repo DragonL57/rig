@@ -3,6 +3,7 @@
 //! it to matter, missed; its cause is what came before it in the same stream.
 
 use contracts::history::Spent;
+use models::Catalog;
 
 /// Tokens a request sends again, uncached, at least, to count as a miss.
 const MISSED: u64 = 20_000;
@@ -50,7 +51,7 @@ impl Cause {
 pub(crate) struct Miss {
     /// Input tokens it sent uncached.
     pub tokens: u64,
-    /// What the request cost in all.
+    /// What its uncached input cost, in US dollars.
     pub cost: f64,
     pub cause: Cause,
 }
@@ -64,13 +65,27 @@ struct Last {
     elided: bool,
 }
 
-/// Each stream's last request, to tell a miss and its cause.
-#[derive(Debug, Default)]
+/// Each stream's last request, to tell a miss and its cause, priced from the app's catalog (A4).
+#[derive(Debug)]
 pub(crate) struct Streams {
     last: Vec<(String, Last)>,
+    catalog: std::sync::Arc<Catalog>,
+}
+
+impl Default for Streams {
+    fn default() -> Self {
+        Self::of(std::sync::Arc::new(Catalog::built_in()))
+    }
 }
 
 impl Streams {
+    pub(crate) fn of(catalog: std::sync::Arc<Catalog>) -> Self {
+        Self {
+            last: Vec::new(),
+            catalog,
+        }
+    }
+
     /// `agent`'s context was elided: its next request is expected to miss.
     pub(crate) fn elided(&mut self, agent: &str) {
         super::entry(&mut self.last, agent).elided = true;
@@ -98,10 +113,10 @@ impl Streams {
         }
         let cause = if before.input == 0 {
             Cause::Cold
-        } else if before.elided || spent.input_tokens + 2_000 < before.input {
-            Cause::Elided
         } else if !model.is_empty() && !before.model.is_empty() && model != before.model {
             Cause::Model
+        } else if before.elided || spent.input_tokens + 2_000 < before.input {
+            Cause::Elided
         } else if at_ms.saturating_sub(before.ended_ms) >= LIFETIME_MS {
             Cause::Pause
         } else {
@@ -109,8 +124,31 @@ impl Streams {
         };
         Some(Miss {
             tokens: uncached,
-            cost: spent.cost,
+            cost: incremental(&self.catalog, model, spent, uncached),
             cause,
         })
     }
+}
+
+/// What the uncached input of `spent` cost: the price of the whole input less the same request
+/// priced with all of its input read from the cache, so the band of the whole input sets the rate
+/// and the tokens written into the cache are counted once at the write rate.
+/// A model the catalog does not know is prorated from what the request reported it cost.
+fn incremental(catalog: &Catalog, model: &str, spent: &Spent, uncached: u64) -> f64 {
+    let price = catalog.anywhere(model).and_then(|known| {
+        let all = known.price(
+            spent.input_tokens,
+            spent.cached_tokens,
+            spent.written_tokens,
+            0,
+        )?;
+        let with = known.price(spent.input_tokens, spent.input_tokens, 0, 0)?;
+        Some((all - with).max(0.0))
+    });
+    price.unwrap_or_else(|| {
+        if spent.input_tokens == 0 {
+            return 0.0;
+        }
+        spent.cost * uncached as f64 / spent.input_tokens as f64
+    })
 }

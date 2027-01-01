@@ -40,8 +40,7 @@ pub(crate) fn body(
         0 => MAX_OUTPUT,
         own => own.min(MAX_OUTPUT),
     };
-    let (system, mut messages) = conversation(request, selection.model(), forgotten);
-    marked(&mut messages);
+    let (system, messages) = conversation(request, selection.model(), forgotten);
     let mut body = json!({"model": model, "stream": true});
     if let Some(system) = system {
         // The tools come before it in the prompt: one mark here caches both.
@@ -120,11 +119,20 @@ fn conversation(
 ) -> (Option<String>, Vec<Value>) {
     let mut system = None;
     let mut turns: Vec<Value> = Vec::new();
-    for (at, message) in request.conversation.iter().enumerate() {
+    // A side ask about the preceding request (a summary) keeps every mark of those messages where
+    // the previous request put them, so the shared prefix is byte-identical and only what was
+    // added is prefilled (C4).
+    let (prefix, appended) = match request.preserve_prefix {
+        Some(at) => request
+            .conversation
+            .split_at(at.min(request.conversation.len())),
+        None => (request.conversation, &[][..]),
+    };
+    let mut add = |at: usize, message: &Message, turns: &mut Vec<Value>| {
         let (role, blocks) = match message {
             Message::System(text) if at == 0 => {
                 system = Some(text.clone());
-                continue;
+                return;
             }
             Message::System(text) | Message::User(text) => ("user", vec![text_block(text)]),
             Message::Image { caption, image } => ("user", picture(caption, image)),
@@ -167,7 +175,7 @@ fn conversation(
             ),
         };
         if blocks.is_empty() {
-            continue;
+            return;
         }
         match turns.last_mut() {
             Some(last) if last["role"] == role => {
@@ -177,6 +185,13 @@ fn conversation(
             }
             _ => turns.push(json!({"role": role, "content": blocks})),
         }
+    };
+    for (at, message) in prefix.iter().enumerate() {
+        add(at, message, &mut turns);
+    }
+    marked(&mut turns);
+    for message in appended {
+        add(prefix.len(), message, &mut turns);
     }
     (system, turns)
 }
@@ -285,7 +300,8 @@ fn tool(spec: &ToolSpec) -> Value {
 /// The cache's marks, past the system prompt's: the first message (the context, the same for
 /// every task in a workspace), the end of the user turn the previous request ended with (where
 /// its prompt was written: read back whole however many blocks the turns since added) and the end
-/// of the last turn (written for the next). Four marks at most, the system prompt's among them.
+/// of the last turn of the shared prefix (written for the next). Four marks at most, the system
+/// prompt's among them. On a side ask it is called before anything new joins those turns.
 fn marked(turns: &mut [Value]) {
     let mark = |turn: Option<&mut Value>, first: bool| {
         let content = turn.and_then(|turn| turn["content"].as_array_mut());

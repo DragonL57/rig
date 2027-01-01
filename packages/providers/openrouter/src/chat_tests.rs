@@ -916,3 +916,66 @@ fn the_end_of_the_request_before_is_marked_too_so_a_long_turn_still_reads_the_ca
         "four marks, as many as a request may hold"
     );
 }
+
+#[test]
+fn an_appended_question_keeps_every_mark_of_the_preceding_request_on_the_same_messages() {
+    let conversation = [
+        Message::System("rules".into()),
+        Message::User("<context>".into()),
+        Message::User("fix it".into()),
+        Message::Assistant {
+            text: Some("Looking.".into()),
+            calls: vec![ToolCall {
+                id: "c1".into(),
+                name: "bash".into(),
+                arguments: json!({"command": "ls"}),
+            }],
+            carried: vec![],
+        },
+        Message::ToolResult {
+            id: "c1".into(),
+            content: "a.rs".into(),
+            seen: vec![],
+            failed: false,
+        },
+    ];
+    let selection = selection_of("marked/claude-x", vec![], Effort::Off);
+    let prior = body(
+        Wire::OpenRouter,
+        &selection,
+        &Request::of(&conversation),
+        Switch::Named,
+    );
+    let mut asked = conversation.to_vec();
+    asked.push(Message::User("Summarize the conversation so far.".into()));
+    let asked = body(
+        Wire::OpenRouter,
+        &selection,
+        &Request {
+            preserve_prefix: Some(conversation.len()),
+            ..Request::of(&asked)
+        },
+        Switch::Named,
+    );
+    let prior_messages = prior["messages"].as_array().unwrap();
+    assert_eq!(
+        &asked["messages"].as_array().unwrap()[..prior_messages.len()],
+        prior_messages.as_slice(),
+        "the whole prefix, including every cache_control mark, is byte-identical"
+    );
+    assert_eq!(asked["model"], prior["model"]);
+    assert_eq!(asked["tools"], prior["tools"]);
+    assert_eq!(
+        asked["messages"].as_array().unwrap().len(),
+        prior_messages.len() + 1
+    );
+    assert!(
+        asked["messages"][prior_messages.len()]["content"][0]["cache_control"].is_null(),
+        "only the appended question is new and carries no mark: {asked}"
+    );
+    assert_eq!(
+        asked.to_string().matches("cache_control").count(),
+        4,
+        "the same four marks, not five: {asked}"
+    );
+}

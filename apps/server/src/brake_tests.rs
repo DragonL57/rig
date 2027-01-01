@@ -55,6 +55,7 @@ fn request(conversation: &[Message]) -> Request<'_> {
         calling: contracts::chat::Calling::Any,
         deadline: None,
         task: TaskId::NONE,
+        preserve_prefix: None,
         words: &contracts::chat::Unread,
     }
 }

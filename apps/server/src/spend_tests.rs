@@ -44,6 +44,24 @@ fn session(steps: Vec<Step>) -> Session {
 }
 
 #[test]
+fn a_catalog_models_miss_costs_what_its_uncached_and_written_input_cost_over_a_hit() {
+    let mut streams = Streams::default();
+    let spent = Spent {
+        input_tokens: 150_000,
+        cached_tokens: 9_000,
+        written_tokens: 20_000,
+        ..Spent::default()
+    };
+    let miss = streams
+        .request("", "anthropic/claude-haiku-5-5", (0, 10), &spent)
+        .unwrap();
+    assert_eq!(miss.tokens, 141_000);
+    // 121k uncached at $0.5/M + 20k written at $0.625/M - 141k read at $0.05/M, the tier past
+    // 100k tokens for this model.
+    assert!((miss.cost - 0.06595).abs() < 1e-9, "{}", miss.cost);
+}
+
+#[test]
 fn a_stream_misses_after_an_elision_and_its_first_request_is_cold() {
     let mut streams = Streams::default();
     let spent = |input, cached| Spent {
@@ -99,8 +117,16 @@ fn the_report_sums_by_task_agent_and_model_and_lists_the_misses() {
     assert!(shown.contains("  policy "), "{shown}");
     assert!(shown.contains("cache misses: 2"), "{shown}");
     assert!(
-        shown.contains("1 ×   $0.450  after the context was elided"),
+        shown.contains("1 ×   $0.423  after the context was elided"),
         "{shown}"
+    );
+    assert!(
+        shown.contains("cache misses: 2 · 201k sent uncached · $0.573 extra"),
+        "{shown}"
+    );
+    assert!(
+        !shown.contains("141k uncached ·   $0.450"),
+        "the miss is not charged the full request: {shown}"
     );
     assert!(shown.contains("task 1   policy"), "{shown}");
 }

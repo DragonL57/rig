@@ -207,3 +207,77 @@ fn a_size_that_is_none_is_a_usage_error() {
         "{said}"
     );
 }
+
+/// A summary ask must keep the previous request's cache marks on the shared prefix (C4): moving
+/// the last mark onto the appended question makes the server re-read the recent tail.
+#[test]
+fn a_summary_ask_keeps_the_marked_prefix_of_the_request_before_it() {
+    let words = "I read the first reports: every number from 100000 on, none out of its order. The \
+                 user wants them all read. What is left: the reports I have not read yet, one after \
+                 another, then to say that it is done. Nothing was changed.";
+    let long = |n| json!({"command": format!("echo report-{n}.txt; seq {} {}", n * 100_000, n * 100_000 + 11_000)});
+    let script = std::iter::once(Reply::only_for(ASKED, Reply::done(words)))
+        .chain((1..=6).map(|n| Reply::call("bash", long(n))))
+        .chain(std::iter::once(Reply::done("Done.")))
+        .collect();
+    let model = Model::start(script);
+    let home = Home::new();
+    // A catalog-known Anthropic id makes the adapter place four `cache_control` marks.
+    let catalog = json!({"anthropic": {"id": "anthropic", "name": "Anthropic", "models": {
+        "big": {"name": "Big", "release_date": "2026-09-01", "modalities": {"output": ["text"]},
+          "capabilities": {"tools": {"supported": true},
+            "reasoning": {"supported": true, "effort": ["low", "medium", "high"]}},
+          "limit": {"context": 200_000, "output": 20_000},
+          "api": {"chat-completions": {"base_url": "https://api.vendor.test/v1"}}}}}});
+    let config = home.path().join("config/rig");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("catalog.json"), catalog.to_string()).unwrap();
+    let host = json!({"name": "proxy", "url": model.base, "models": ["anthropic/big"]});
+    home.with_settings(&json!({"hosts": [host]}));
+    let out = home.exec_command(
+        home.rig(&[
+            "exec",
+            "--provider",
+            "proxy",
+            "-m",
+            "anthropic/big",
+            "--autocompact",
+            "20k,summary",
+            "read them all",
+        ]),
+        "",
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let requests = model.requests();
+    let asked = requests
+        .iter()
+        .position(|request| request.to_string().contains(ASKED))
+        .expect("the model is asked");
+    let before = &requests[asked - 1];
+    let ask = &requests[asked];
+    assert_eq!(ask["model"], before["model"]);
+    assert_eq!(ask["tools"], before["tools"]);
+    let sent = before["messages"].as_array().unwrap();
+    let with_question = ask["messages"].as_array().unwrap();
+    assert_eq!(
+        before.to_string().matches("cache_control").count(),
+        4,
+        "the catalog-known model takes four marks: {before}"
+    );
+    assert_eq!(
+        &with_question[..sent.len()],
+        sent.as_slice(),
+        "the whole preceding request, including every cache_control mark, is byte-identical"
+    );
+    assert_eq!(
+        with_question.len(),
+        sent.len() + 3,
+        "only the new reply, its tool result and the question are added"
+    );
+    assert!(
+        !with_question[sent.len()..]
+            .iter()
+            .any(|m| m.to_string().contains("cache_control")),
+        "nothing after the shared prefix is marked"
+    );
+}

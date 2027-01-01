@@ -49,9 +49,14 @@ pub(crate) fn lane_with(
     let _known = interrupt::register(&seat.session.id, move || lane.stop());
     seat.ui = seat.ui.map(|ui| ui.for_lane(&seat.session.id));
     let drawn = shared.drawing.map(|drawing| drawing());
-    let output = Output::new(shared.options.json, shared.options.verbose, drawn)
-        .in_ui(seat.ui.clone())
-        .with_atif(shared.options.atif.clone());
+    let output = Output::new(
+        shared.options.json,
+        shared.options.verbose,
+        drawn,
+        crate::providers::catalog(),
+    )
+    .in_ui(seat.ui.clone())
+    .with_atif(shared.options.atif.clone());
     output.set_context_window(shared.choice.selection.model().context);
     output.spent_before(&seat.session);
     assemble(shared, seat, models, &output, &interrupt, work)

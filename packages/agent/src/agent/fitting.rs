@@ -27,6 +27,8 @@ pub(super) struct Fit {
     fixed: u64,
     /// The conversation of the last request, estimated.
     estimate: u64,
+    /// Messages in the last request: where a summary ask's shared prefix ends.
+    sent: usize,
     refused: usize,
 }
 
@@ -37,8 +39,15 @@ impl Fit {
             ratio: conversation.ratio(),
             fixed: size_of(specs),
             estimate: 0,
+            sent: 0,
             refused: 0,
         }
+    }
+
+    /// The last request sent `messages` of the conversation; a summary ask that follows keeps
+    /// its cache marks on exactly those (C4).
+    pub(super) fn sent(&mut self, messages: usize) {
+        self.sent = messages;
     }
 
     /// An answer came, to `input` tokens (0 when its host did not say).
@@ -67,6 +76,8 @@ struct Asking<'a> {
     task: TaskId,
     /// What the answers took.
     spent: Mutex<Spend>,
+    /// Messages in the preceding request, whose marks the summary ask keeps (C4).
+    prior: usize,
 }
 
 impl Teller for Asking<'_> {
@@ -79,6 +90,9 @@ impl Teller for Asking<'_> {
             calling: Calling::Any,
             deadline: None,
             task: self.task,
+            // The appended question is never marked, even when elision shrank `asked` below
+            // `self.prior`, so a trimmed aside never writes a cache entry it will not re-read.
+            preserve_prefix: Some(self.prior.min(asked.len().saturating_sub(1))),
             words: &Unshown(self.agent.observer.words()),
         });
         let Ok(completion) = answered else {
@@ -124,6 +138,7 @@ impl Agent<'_> {
             specs,
             task,
             spent: Mutex::default(),
+            prior: fit.sent,
         };
         let report = (self.strategy).prepare(&mut run.conversation, limits, fit.ratio, &model);
         let spent = model.spent.into_inner();

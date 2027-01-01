@@ -145,6 +145,63 @@ fn the_prompt_cache_is_marked_at_the_system_the_context_the_last_turn_and_the_on
 }
 
 #[test]
+fn an_appended_question_keeps_every_mark_of_the_preceding_request_on_the_same_blocks() {
+    let prior = conversation();
+    let prior_body = sent(&prior, &tools(), Effort::High, &[]);
+    let mut asked = prior.clone();
+    asked.push(Message::User("Summarize the conversation so far.".into()));
+    let selection = selection("claude-x", vec![Effort::Low, Effort::High], Effort::High);
+    let offered = tools();
+    let request = Request {
+        conversation: &asked,
+        tools: &offered,
+        preserve_prefix: Some(prior.len()),
+        ..Request::of(&asked)
+    };
+    let asked_body = body(
+        &selection,
+        Some(Thinking::Adaptive),
+        &request,
+        &HashSet::new(),
+    );
+    let turns = asked_body["messages"].as_array().unwrap();
+    let prior_turns = prior_body["messages"].as_array().unwrap();
+    assert_eq!(
+        turns.len(),
+        prior_turns.len(),
+        "the question joins the last user turn, as consecutive user turns do"
+    );
+    for (at, (before, after)) in prior_turns.iter().zip(turns).enumerate() {
+        assert_eq!(before["role"], after["role"]);
+        let prior = before["content"].as_array().unwrap();
+        let now = after["content"].as_array().unwrap();
+        assert_eq!(
+            &now[..prior.len()],
+            prior.as_slice(),
+            "turn {at} keeps its blocks and every cache_control mark"
+        );
+    }
+    let prior_last = prior_turns.last().unwrap()["content"].as_array().unwrap();
+    let last = turns.last().unwrap()["content"].as_array().unwrap();
+    assert_eq!(
+        last.len(),
+        prior_last.len() + 1,
+        "only the summary question is added"
+    );
+    assert!(
+        last[prior_last.len()]["cache_control"].is_null(),
+        "only the appended question is new and carries no mark: {asked_body}"
+    );
+    assert_eq!(asked_body["system"], prior_body["system"]);
+    assert_eq!(asked_body["tools"], prior_body["tools"]);
+    assert_eq!(
+        asked_body.to_string().matches("cache_control").count(),
+        4,
+        "the same four marks, not five: {asked_body}"
+    );
+}
+
+#[test]
 fn thinking_refused_as_bound_to_another_history_is_left_out() {
     let body = sent(&conversation(), &tools(), Effort::High, &["sig-1"]);
     let said = body["messages"][1]["content"].as_array().unwrap();

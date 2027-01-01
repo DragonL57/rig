@@ -396,7 +396,8 @@ fn the_interface_is_sent_an_answer_once() {
             reason = "the in-process transport's channel, as the binary makes it"
         )]
         let (out, frames) = std::sync::mpsc::channel();
-        let output = Output::new(false, false, None).in_ui(Some(Ui::new(Peer::new(out))));
+        let output = Output::new(false, false, None, Arc::new(models::Catalog::built_in()))
+            .in_ui(Some(Ui::new(Peer::new(out))));
         output.completed(&Summary {
             shown,
             ..summary(&spent)

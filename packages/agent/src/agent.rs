@@ -210,8 +210,10 @@ impl Agent<'_> {
                 calling: Calling::Any,
                 deadline: None,
                 task,
+                preserve_prefix: None,
                 words: self.observer.words(),
             };
+            fit.sent((request.conversation).len());
             let answered = self.chat.complete(request);
             if matches!(answered, Err(ChatError::TooLong(_))) && fit.refused() {
                 continue;

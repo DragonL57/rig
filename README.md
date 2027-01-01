@@ -64,6 +64,10 @@ it for one run. [Install guide and other ways to install](docs/install.md).
 - **Sees pictures and PDFs.** A screenshot from an MCP server, a chart in the project ([pictures](docs/tools.md#pictures-and-pdfs)).
 - **Takes MCP servers and plugins.** The model calls servers from short programs, many calls in one step ([`mcp`](docs/tools.md#mcp)), and [Agent Plugins](docs/usage.md#plugins) add skills and hooks.
 
+## Keeping the cloud prompt cache warm
+
+Keep the model, reasoning effort and tool set steady within a long session: changing any of them moves the cache key or prefix and makes the server re-read your conversation. With `--autocompact` choose a ceiling that fits your model's window rather than compacting early, since cached input costs less than uncached input. Run `rig spend` to see the cache hit percentage and what caused each miss.
+
 ## Benchmarks
 
 No benchmarks are recorded yet for rig 0.3.0; see [Benchmark](benchmark/README.md) to run them.

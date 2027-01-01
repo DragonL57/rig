@@ -1,5 +1,5 @@
 ## Goal
-Keep `bash` guards safe on every command shape, including segments of only assignments or wrappers, without changing the guard rules, the tool set or the single allow-all mode.
+Optimize the cloud prompt-cache hit rate: keep the marked prefix byte-identical on the compaction summary request, report the true incremental cost of cache misses, and document cache-aware cloud operation.
 
 ## Architecture
 Layered Rust workspace: `contracts`, `agent`, tools and providers, `protocol`, `queue`, `session`, composed by `apps/server`, `apps/tui` and `apps/cli`; the binding rules are in `spec/ARCHITECTURE.md` and the repository's `AGENTS.md` and `ARCHITECTURE.md`.
@@ -14,6 +14,7 @@ Layered Rust workspace: `contracts`, `agent`, tools and providers, `protocol`, `
 - RIG-7 | Remove Chinese README and compact LAYOUT.md | Done
 - RIG-8 | Release 0.3.0 | Done
 - RIG-9 | State context and bash guards | Done
+- RIG-10 | Cloud prompt-cache hit rate | Done
 - RIG-11 | Avoid the bash guard panic on assignment-only commands | Done
 
 ## Decisions
@@ -23,15 +24,17 @@ Layered Rust workspace: `contracts`, `agent`, tools and providers, `protocol`, `
 - DECISION-4 | Strict loop and stage gates
 - DECISION-5 | Compact LAYOUT.md into a package and module map
 - DECISION-6 | State context and bash guards
+- DECISION-7 | Preserve the marked prefix on the compaction summary request
 
 ## Current task
-- id: RIG-11
-- goal: Avoid the bash guard panic on assignment-only commands.
+- id: RIG-10
+- goal: Optimize the cloud prompt-cache hit rate: keep the marked prefix byte-identical on the compaction summary request, report the true incremental cost of cache misses, and document cache-aware cloud operation.
 
 ## Next check
-`cargo test -p tools --lib shell::bash` and `RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check` prove the empty-word guard fix, and `rig spec validate` proves the spec's shape. `cargo build --release --locked -p rig-cli` and `scripts/check --only size` prove the repaired binary fits the size cap.
+`RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check --all` (workspace-wide, so a clean tree still proves the work), `cargo test -p anthropic --lib request::tests`, `cargo test -p openrouter --lib chat::tests`, `cargo test -p server --lib spend::tests` and `cargo test -p rig-cli --test all suite::autocompact` prove the prefix preservation and miss-cost fixes.
 
 ## Stop conditions
-- `packages/tools/src/shell/bash/guard.rs` handles segments with no command word left after stripping assignments and wrappers without panicking, and both guards keep their existing refusal and confirmation behaviour.
-- Tests reproduce the `guard.rs:128` slice panic before the fix and pass after it, including through `BashTool::call`.
+- The compaction summary request keeps the prior request's `model`, `tools` and cache marks on the shared prefix; only the summary question is new.
+- `rig spend` attributes the incremental uncached-input cost to a cache miss instead of the full request cost; cache hit percentage stays in the report.
+- `README.md` and `CHANGELOG.md` describe the cloud cache tuning and `rig spend` hit rate.
 - No new tool, mode, approval prompt, exit code or `--json` event; `scripts/check` and `rig spec validate` are green.

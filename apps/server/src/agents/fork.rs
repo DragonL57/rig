@@ -5,6 +5,7 @@
 
 use agent::conversation::Conversation;
 use contracts::chat::{Chat, ChatError, Completion, Message, Request, TaskId, ToolCall};
+use contracts::tool::ToolSpec;
 
 use crate::server::label::label;
 use crate::sync::lock;
@@ -18,6 +19,7 @@ const BRANCHED: &str = "Not carried out in this copy of the conversation: it is 
 #[derive(Default, Clone)]
 struct Exchange {
     asked: Vec<Message>,
+    tools: Vec<ToolSpec>,
     reply: Option<Message>,
     task: TaskId,
     /// What the reply said and had done before the call.
@@ -27,6 +29,10 @@ struct Exchange {
 /// One request to make beside the main agent's.
 pub(super) struct Beside {
     pub(super) conversation: Vec<Message>,
+    /// Messages of the main agent's last request, whose marks the question keeps (C4).
+    pub(super) prior: usize,
+    /// Tools of that request: a different set would drop the prefix from the cache (C4).
+    pub(super) tools: Vec<ToolSpec>,
     /// The main agent's task, whose requests go where its cache is.
     pub(super) task: TaskId,
 }
@@ -64,10 +70,13 @@ impl Forks {
     pub(super) fn question(&self, question: String) -> Option<Beside> {
         let last = lock(&self.last).clone();
         let mut conversation = last.asked;
+        let prior = conversation.len();
         (!conversation.is_empty()).then(|| {
             conversation.push(Message::User(question));
             Beside {
                 conversation,
+                prior,
+                tools: last.tools,
                 task: last.task,
             }
         })
@@ -96,6 +105,7 @@ impl Chat for Recording<'_> {
         if let Some(at) = completion.calls.iter().position(called) {
             *lock(&self.forks.last) = Exchange {
                 asked: request.conversation.to_vec(),
+                tools: request.tools.to_vec(),
                 reply: Some(completion.message()),
                 task: request.task,
                 besides: besides(&completion, at),
