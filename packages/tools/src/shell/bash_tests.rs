@@ -203,6 +203,16 @@ fn an_empty_command_runs_nothing_and_is_not_a_failure() {
 }
 
 #[test]
+fn a_command_of_only_wrappers_or_assignments_reaches_the_shell() {
+    let dir = Scratch::new();
+    let report = bash(&dir, &Recorder::default(), json!({"command": "FOO=1"})).unwrap();
+    assert_eq!(
+        timeless(&report),
+        "Exit code: 0\nWall time: T seconds\nOutput:"
+    );
+}
+
+#[test]
 fn the_gate_reads_the_whole_command_on_one_line() {
     assert_eq!(
         summary("cd x\n\n  cargo test  \n"),

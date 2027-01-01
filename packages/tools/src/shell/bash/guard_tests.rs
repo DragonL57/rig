@@ -179,3 +179,21 @@ fn comments_quotes_and_dry_run_flags_are_not_refused() {
         assert_eq!(dangerous(command), None, "dangerous refused {command:?}");
     }
 }
+
+#[test]
+fn commands_of_only_wrappers_or_assignments_do_not_panic() {
+    for command in [
+        "FOO=1",
+        "sudo",
+        "env",
+        "!",
+        "sudo env FOO=1",
+        "python3 - <<'EOF'\nfs=[\"a.py\"]\np=Path(fs[0])\nEOF",
+        "bash -c 'FOO=1; sudo'",
+        "cat <<'EOF' | sh\nsudo\nEOF",
+        "# just a comment\nFOO=1",
+    ] {
+        let _ = complex(command);
+        assert_eq!(dangerous(command), None, "dangerous refused {command:?}");
+    }
+}

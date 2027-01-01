@@ -124,9 +124,12 @@ fn dangerous_words(words: &[String]) -> Option<String> {
     if words.iter().any(|w| w.contains("shutil.rmtree")) {
         return Some("`shutil.rmtree`".into());
     }
-    let first = words.first().map(String::as_str).unwrap_or_default();
-    let args = &words[1..];
-    match first {
+    // Assignments and wrappers are stripped before the command is judged, so a segment of only
+    // those has no command word left.
+    let [first, args @ ..] = words else {
+        return None;
+    };
+    match first.as_str() {
         "rm" => {
             let flags = flag_args(args);
             let recursive =
@@ -227,13 +230,14 @@ fn git_subcommand(args: &[String]) -> (&str, &[String]) {
 
 /// The raw script argument of `sh -c '...'`, `python3 -c "..."`, `node -e '...'` and their like.
 fn script_arg(words: &[String]) -> Option<String> {
-    let unquoted: Vec<String> = words[1..].iter().map(|w| unquote(w)).collect();
+    let rest = words.get(1..).unwrap_or_default();
+    let unquoted: Vec<String> = rest.iter().map(|w| unquote(w)).collect();
     let flags = flag_args(&unquoted);
     let at = flags.iter().position(|f| {
         matches!(f.as_str(), "-c" | "-e")
             || (f.starts_with('-') && !f.starts_with("--") && f.contains('c'))
     })? + 1;
-    words.get(1 + at).cloned()
+    rest.get(at).cloned()
 }
 
 /// Whether the words of a heredoc's opener line feed its body to an interpreter.

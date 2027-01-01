@@ -1,5 +1,5 @@
 ## Goal
-Add specific workflow instructions and the context of each state, and harden `bash` with a complex-script guard and a first-use destructive-delete confirmation.
+Keep `bash` guards safe on every command shape, including segments of only assignments or wrappers, without changing the guard rules, the tool set or the single allow-all mode.
 
 ## Architecture
 Layered Rust workspace: `contracts`, `agent`, tools and providers, `protocol`, `queue`, `session`, composed by `apps/server`, `apps/tui` and `apps/cli`; the binding rules are in `spec/ARCHITECTURE.md` and the repository's `AGENTS.md` and `ARCHITECTURE.md`.
@@ -14,6 +14,7 @@ Layered Rust workspace: `contracts`, `agent`, tools and providers, `protocol`, `
 - RIG-7 | Remove Chinese README and compact LAYOUT.md | Done
 - RIG-8 | Release 0.3.0 | Done
 - RIG-9 | State context and bash guards | Done
+- RIG-11 | Avoid the bash guard panic on assignment-only commands | Done
 
 ## Decisions
 - DECISION-1 | Image paste behavior follows pi's inline placeholder and attachment model
@@ -24,13 +25,13 @@ Layered Rust workspace: `contracts`, `agent`, tools and providers, `protocol`, `
 - DECISION-6 | State context and bash guards
 
 ## Current task
-- id: RIG-9
-- goal: Add specific workflow instructions and the context of each state, and harden `bash` with a complex-script guard and a first-use destructive-delete confirmation.
+- id: RIG-11
+- goal: Avoid the bash guard panic on assignment-only commands.
 
 ## Next check
-`RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check --all` (workspace-wide, so a clean tree still proves the work) and `cargo test -p server --lib context::tests` and `cargo test -p tools --lib shell::bash` prove the state context and bash guards.
+`cargo test -p tools --lib shell::bash` and `RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check` prove the empty-word guard fix, and `rig spec validate` proves the spec's shape. `cargo build --release --locked -p rig-cli` and `scripts/check --only size` prove the repaired binary fits the size cap.
 
 ## Stop conditions
-- `apps/server/src/context/workflow.md` names the context and artifact of each stage, kept in `lasting` and out of lean runs.
-- Complex inline bash and first-use destructive deletes are refused with the specified remedies; the exact same delete command runs on the second call.
+- `packages/tools/src/shell/bash/guard.rs` handles segments with no command word left after stripping assignments and wrappers without panicking, and both guards keep their existing refusal and confirmation behaviour.
+- Tests reproduce the `guard.rs:128` slice panic before the fix and pass after it, including through `BashTool::call`.
 - No new tool, mode, approval prompt, exit code or `--json` event; `scripts/check` and `rig spec validate` are green.
