@@ -18,7 +18,7 @@ use super::failure::Failure;
 use super::peer::Peer;
 use super::spec::Ask;
 use super::{Mcp, Pool, Servers, parse};
-use crate::shell::BashTool;
+use crate::shell::{BashTool, Confirmations};
 use crate::testing::{Recorder, Scratch};
 use crate::workspace::Workspace;
 
@@ -302,6 +302,7 @@ impl Shop {
             stop: &never,
             sight: &crate::testing::sharp,
             background: None,
+            confirmations: Confirmations::default(),
         };
         let servers = Servers {
             pool: &self.pool,

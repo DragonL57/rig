@@ -177,6 +177,53 @@ fn a_spec_pointer_is_in_now_only_when_the_project_has_a_spec() {
 }
 
 #[test]
+fn the_workflow_assigns_context_to_each_state() {
+    let scratch = Scratch::new();
+    let gathered = gather(&environment(scratch.path()));
+    let text = &gathered.lasting;
+    assert!(text.contains("## Context by state"), "{text}");
+    assert!(!gathered.plain.contains("## Context by state"));
+    assert!(!gathered.now.contains("## Context by state"));
+    let section = text
+        .get(text.find("## Context by state").unwrap()..)
+        .unwrap();
+    for needed in [
+        "stable prefix carries general rules",
+        "tagged data",
+        "Read only the rule and document",
+        "durable facts",
+        "acceptance criteria",
+        "owned files",
+        "anchored findings naming paths and lines",
+        "current task and rules",
+        "stop conditions",
+        "plan text",
+        "self-contained brief",
+        "rejected approaches",
+        "failing check",
+        "what it did, found",
+        "diff and the check report",
+        "validation results",
+    ] {
+        assert!(section.contains(needed), "missing {needed:?} in {section}");
+    }
+    for forbidden in [
+        "apps/",
+        "packages/",
+        "scripts/",
+        "spec/tasks/",
+        "RIG-",
+        "cargo ",
+        ".rs",
+    ] {
+        assert!(
+            !section.contains(forbidden),
+            "project-specific {forbidden:?} in {section}"
+        );
+    }
+}
+
+#[test]
 fn the_native_bridge_is_told_when_widgets_are_enabled_too() {
     let scratch = Scratch::new();
     let with_widgets = gather(&Environment {

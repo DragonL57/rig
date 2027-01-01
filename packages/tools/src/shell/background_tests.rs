@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::shell::BashTool;
+use crate::shell::Confirmations;
 use crate::testing::{Recorder, Scratch};
 use crate::workspace::Workspace;
 
@@ -56,6 +57,7 @@ fn bash(dir: &Scratch, jobs: &Jobs, arguments: Value) -> Result<String, ToolErro
         stop: &|| false,
         sight: &crate::testing::sharp,
         background: Some(jobs),
+        confirmations: Confirmations::default(),
     };
     tool.call(&arguments).map(|output| output.report)
 }
@@ -225,6 +227,7 @@ fn an_agent_with_no_jobs_cannot_start_one() {
         stop: &|| false,
         sight: &crate::testing::sharp,
         background: None,
+        confirmations: Confirmations::default(),
     };
     let failed = tool.call(&json!({"command": "echo x", "run_in_background": true}));
     assert!(

@@ -13,7 +13,7 @@ use contracts::hooks::Hooks;
 use contracts::tool::{Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::{Value, json};
 use tools::fs::PatchTool;
-use tools::shell::BashTool;
+use tools::shell::{BashTool, Confirmations};
 use tools::workspace::Workspace;
 
 use super::spec::Splits;
@@ -82,6 +82,7 @@ impl<'a> Tools<'a> {
                 sight: kit.sight,
                 // An agent keeps no jobs: its commands run to their end (B9).
                 background: None,
+                confirmations: Confirmations::default(),
             },
             patch: PatchTool {
                 workspace: kit.workspace,
@@ -130,6 +131,7 @@ impl<'a> Tools<'a> {
     ) -> T {
         let bash = BashTool {
             background: Some(jobs),
+            confirmations: self.bash.confirmations.clone(),
             ..self.bash
         };
         let tools: [&dyn Tool; 2] = [&bash, &self.patch];

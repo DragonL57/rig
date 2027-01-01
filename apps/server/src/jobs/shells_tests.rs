@@ -4,7 +4,7 @@ use contracts::chat::Completion;
 use contracts::gate::Open;
 use contracts::tool::Tool;
 use serde_json::json;
-use tools::shell::BashTool;
+use tools::shell::{BashTool, Confirmations};
 
 use super::*;
 use crate::jobs::JobsTool;
@@ -81,6 +81,7 @@ fn a_command_in_the_background_is_listed_and_stopped_as_a_job() {
                 stop: &|| false,
                 sight: &|| None,
                 background: Some(&shells),
+                confirmations: Confirmations::default(),
             };
             let tool = JobsTool { jobs, scope };
             let started = bash
@@ -169,6 +170,7 @@ fn a_command_the_person_stops_stays_listed_as_failed_with_its_output_until_let_g
                 stop: &|| false,
                 sight: &|| None,
                 background: Some(&shells),
+                confirmations: Confirmations::default(),
             };
             let started = (bash.call(&json!({"command": "echo one; sleep 30",
             "run_in_background": true, "description": "nap"})))

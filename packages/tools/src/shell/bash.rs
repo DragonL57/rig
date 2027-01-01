@@ -18,9 +18,11 @@ use super::process::{self, Ending, Finished, Job};
 use super::sandbox;
 use crate::workspace::{Workspace, written};
 
+mod guard;
 mod ran;
 mod spec;
 
+pub use guard::Confirmations;
 pub(crate) use ran::{Undone, whole};
 
 const NAME: &str = "bash";
@@ -55,6 +57,8 @@ pub struct BashTool<'a> {
     /// The session's jobs, where a command that runs on goes (B9); `None` where the session keeps
     /// none (an agent's): a command is then killed at its timeout.
     pub background: Option<&'a dyn Background>,
+    /// First-use confirmation state for destructive deletes, shared across turns of one lane.
+    pub confirmations: Confirmations,
 }
 
 impl Tool for BashTool<'_> {
@@ -90,6 +94,18 @@ impl Tool for BashTool<'_> {
             return Ok(ToolOutput::from(EMPTY.to_owned()));
         }
         let (dir, place) = self.dir(args.workdir.as_deref())?;
+        if let Some(reason) = guard::complex(command) {
+            return Err(ToolError::Failed(format!(
+                "Refused (complex command: {reason}). Do not run a script-like command inline: \
+                 write it as a script file with `apply_patch`, review the file, then run that \
+                 file as one short command."
+            )));
+        }
+        if let Some(reason) = guard::dangerous(command) {
+            self.confirmations
+                .check(&dir, command, &reason)
+                .map_err(ToolError::Failed)?;
+        }
         let mut effect = match &place {
             Some(place) => format!("{}  (in {place})", summary(command)),
             None => summary(command),

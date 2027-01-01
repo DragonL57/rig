@@ -20,6 +20,7 @@ fn bash(dir: &Scratch, gate: &dyn Gate, arguments: Value) -> Result<String, Tool
         stop: &|| false,
         sight: &crate::testing::sharp,
         background: None,
+        confirmations: Confirmations::default(),
     };
     tool.call(&arguments).map(|output| output.report)
 }
@@ -107,13 +108,11 @@ fn the_gate_is_told_a_workdir_outside_the_workspace() {
     failed(bash(
         &dir,
         &gate,
-        json!({"command": "rm -rf build", "workdir": shown}),
+        json!({"command": "ls", "workdir": shown}),
     ));
     assert_eq!(
         *gate.asked.lock().unwrap(),
-        [format!(
-            "bash: rm -rf build  (in {shown}, outside the workspace)"
-        )]
+        [format!("bash: ls  (in {shown}, outside the workspace)")]
     );
 }
 
@@ -127,13 +126,13 @@ fn the_gate_is_told_a_symlinked_workdir_leads_outside() {
     failed(bash(
         &dir,
         &gate,
-        json!({"command": "rm -rf *", "workdir": "docs"}),
+        json!({"command": "ls", "workdir": "docs"}),
     ));
     let real = outside.path().canonicalize().unwrap();
     assert_eq!(
         *gate.asked.lock().unwrap(),
         [format!(
-            "bash: rm -rf *  (in docs, which leads to {}, outside the workspace)",
+            "bash: ls  (in docs, which leads to {}, outside the workspace)",
             real.display()
         )]
     );
@@ -275,6 +274,7 @@ fn a_command_runs_to_its_end_with_no_terminal() {
         stop: &|| false,
         sight: &crate::testing::sharp,
         background: None,
+        confirmations: Confirmations::default(),
     };
     // No argument opens a terminal, and one asked for anyway fails the call before anything runs.
     let schema = tool.spec().input.schema();
@@ -301,6 +301,7 @@ fn a_command_runs_with_the_workspaces_environment_and_never_its_hidden_variables
         stop: &|| false,
         sight: &crate::testing::sharp,
         background: None,
+        confirmations: Confirmations::default(),
     };
     let command = r#"echo "$RIG_ONLY_GIVEN|${SECRET_KEY-none}|${CARGO-none}""#;
     let report = tool.call(&json!({"command": command})).unwrap().report;
@@ -407,6 +408,7 @@ fn a_picture_a_command_prints_is_seen_with_the_words_around_it_in_their_place() 
             stop: &|| false,
             sight,
             background: None,
+            confirmations: Confirmations::default(),
         };
         tool.call(&json!({ "command": command })).unwrap()
     };
@@ -444,7 +446,10 @@ fn network_true_reaches_a_socket_while_the_default_stays_confined() {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    // A confined test process cannot even listen on loopback; nothing here can be proved then.
+    let Ok(listener) = TcpListener::bind("127.0.0.1:0") else {
+        return;
+    };
     let port = listener.local_addr().unwrap().port();
     let command = format!(
         "python3 -c 'import socket; s=socket.create_connection((\"127.0.0.1\", {port}), 2); s.sendall(b\"ok\")'"
@@ -496,4 +501,50 @@ fn network_true_runs_outside_the_sandbox_so_the_command_can_write() {
         std::fs::read_to_string(dir.path().join("out.txt")).unwrap(),
         "hi\n"
     );
+}
+
+#[test]
+fn a_complex_command_is_refused_before_the_gate_or_a_process() {
+    let dir = Scratch::new();
+    let gate = Recorder::default();
+    let message = failed(bash(
+        &dir,
+        &gate,
+        json!({"command": "for i in 1 2 3; do\necho $i\ndone"}),
+    ));
+    assert!(message.contains("Refused (complex command:"), "{message}");
+    assert!(message.contains("write it as a script file"), "{message}");
+    assert!(gate.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_destructive_delete_is_refused_once_then_runs_on_the_exact_repeat() {
+    let dir = Scratch::new();
+    dir.file("build/old.txt", "old");
+    let workspace = Workspace::new(dir.path()).unwrap();
+    let gate = Recorder::answering(contracts::gate::Verdict::Allow);
+    let confirmations = Confirmations::default();
+    let tool = BashTool {
+        workspace: &workspace,
+        gate: &gate,
+        hidden: &Vec::new,
+        stop: &|| false,
+        sight: &crate::testing::sharp,
+        background: None,
+        confirmations,
+    };
+    let command = "rm -rf build";
+    let message = failed(tool.call(&json!({"command": command})).map(|o| o.report));
+    assert!(message.contains("Refused (dangerous command:"), "{message}");
+    assert!(message.contains("Back up the files"), "{message}");
+    assert!(
+        message.contains("run the exact same `bash` command again to confirm it"),
+        "{message}"
+    );
+    assert!(gate.asked.lock().unwrap().is_empty());
+    assert!(dir.path().join("build/old.txt").exists());
+
+    let report = tool.call(&json!({"command": command})).unwrap().report;
+    assert!(report.starts_with("Exit code: 0"), "{report}");
+    assert!(!dir.path().join("build/old.txt").exists());
 }

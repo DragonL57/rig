@@ -29,7 +29,7 @@ use self::unix as os;
 use self::windows as os;
 
 pub use background::{Adopted, Background};
-pub use bash::{BashTool, exit_code};
+pub use bash::{BashTool, Confirmations, exit_code};
 pub(crate) use bash::{Undone, whole};
 pub(crate) use ending::{exits_by, terminate};
 pub use git::configured;

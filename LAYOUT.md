@@ -30,7 +30,7 @@ companion file beside it, brought in with `include_str!`: `told.md`, `told/`, `a
 - `workspace.rs`, `shelf.rs`, `private.rs`: path resolution, day-long text shelf, person-only folders.
 - `fs/` and `fs/patch/`: `apply_patch` parsing, gating, atomic writes, symlink safety.
 - `seen.rs` and `seen/`: pictures and PDFs extracted from text or command bytes (B13).
-- `shell/`: bash tool, OS sandbox with `network: true`, process trees, output bounds (B1, B3, B6, B9, B13).
+- `shell/`: bash tool and its complex-script and delete guards, OS sandbox with `network: true`, process trees, output bounds (B1, B3, B6, B9, B13, B14).
 - `mcp.rs` and `mcp/`: the `mcp` JS program, QuickJS engine, MCP client over stdio and HTTP (B1, B12).
 - `ask.rs`, `websearch.rs` and `websearch/`: `ask`, and Exa `web_search`, `web_fetch`, `find_similar` (B1a, A7).
 - `testing.rs`: test-only temporary directories, stray descriptors, recording gate.

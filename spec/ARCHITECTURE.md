@@ -29,6 +29,7 @@ Changing a rule's meaning, adding a layer or breaking a contract requires a deci
 - `apps/server/src/control.rs` | H3-GUARD
 - `apps/server/src/agents.rs` | H4-PHASES, H6-STAGES
 - `apps/server/src/context/workflow.md` | H1-LOOP, H4-PHASES, H5-VERIFY, H6-STAGES
+- `packages/tools/src/shell/bash/guard.rs` | H9-GUARD
 - `apps/cli/tests/suite/` | L5-TEST
 - `LAYOUT.md` | H7-MAP
 
@@ -47,6 +48,8 @@ Changing a rule's meaning, adding a layer or breaking a contract requires a deci
 - H4-PHASES: Independent parts of a job run in fresh contexts with self-contained briefs, and the lead checks each short note (what it did, found, left) before the next handoff. Checked by: `cargo test -p rig-cli --test all suite::split`
 - H5-VERIFY: A change is proved by its named check and inspected actual outcome, not the model's final answer; findings name a concrete file, line, test or requirement. Checked by: `scripts/check`
 - H6-STAGES: The standing workflow of a full run directs the main agent's stage order: parallel research before planning, a main-agent plan naming its proving check, an independent fresh-context review of that plan, split implementation on the pieces the model names with failing checks, bounded fresh-context review of the result (at most two rounds), and finalize/commit/push only on the person's command after plan, spec and checks are complete. Each model turn still ends on a message with no call; no tool, approval prompt or allow/deny rule is added. Checked by: `cargo test -p server --lib context::tests` and `cargo test -p rig-cli --test all suite::exec`
+- H8-CTX: The standing workflow names the exact context each state needs and the artifact it hands on, keeping the stable prefix cacheable and state-specific briefs as tagged data at the end. Checked by: `cargo test -p server --lib context::tests`
+- H9-GUARD: `bash` refuses complex inline scripts with a write-a-script-file remedy, and refuses a destructive delete once until the exact same command is run again to confirm; no approval prompt or mode switch. Checked by: `cargo test -p tools --lib shell::bash`
 - H7-MAP: `LAYOUT.md` maps packages, apps and modules rather than every file: one short line per module group naming its role and layer rule, updated in the same change when a module is added, moved, removed or reassigned. Checked by: `test $(wc -c < LAYOUT.md) -lt 8192 && scripts/checks/mdlinks.sh`
 
 ## Check command

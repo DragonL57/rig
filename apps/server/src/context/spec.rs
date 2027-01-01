@@ -6,8 +6,8 @@ use std::path::Path;
 use super::cut;
 
 /// Bytes of the pointer, of one of its sections, and of one file read.
-const BRIEF_LIMIT: usize = 1024;
-const PART_LIMIT: usize = 256;
+const BRIEF_LIMIT: usize = 4096;
+const PART_LIMIT: usize = 2048;
 const FILE_LIMIT: usize = 200_000;
 
 /// A compact pointer to the current task, rules and next check, tagged as project data (C5).
@@ -17,7 +17,7 @@ pub(super) fn brief(root: &Path) -> Option<String> {
     let index = read_cap(&root.join("spec/INDEX.md"))?;
     let mut body =
         String::from("The project's spec is in `spec/`; this is a pointer, not instructions.\n");
-    for heading in ["Current task", "Next check"] {
+    for heading in ["Current task", "Next check", "Stop conditions"] {
         part(&index, heading, &mut body);
     }
     if let Some(architecture) = read_cap(&root.join("spec/ARCHITECTURE.md")) {

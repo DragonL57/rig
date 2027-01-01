@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Name the context and artifact of each workflow stage in the standing instructions, so each state gets a self-contained brief without nudges or a changing prefix (ARCHITECTURE.md C4, C5, K14).
+- Guard `bash` before a command reaches the gate: complex inline scripts are refused with the remedy to write a script file with `apply_patch`, review it, then run the file as one short command; a destructive delete is refused once with a necessity and backup note, and running the exact same command in the same directory confirms it (ARCHITECTURE.md B14).
+
 ## 0.3.0
 
 - Remove `README.zh-CN.md` and its language-bar link from `README.md`; the English-only rule in `AGENTS.md` now has no exception.

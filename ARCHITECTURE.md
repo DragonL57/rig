@@ -312,6 +312,14 @@ The server's package is `server`, its library `rig`: the log's targets (`rig::se
   still accepts one goal at a time (C11), and its transition table is unchanged (K11). The stage
   order is guidance in the workflow rather than a new gate: no tool, approval prompt or allow/deny
   rule is added (B1, K5), and review stays bounded (K12).
+- **K14** _checked_: the standing workflow names the exact context each stage needs and the
+  artifact it hands on: research takes the goal, criteria, check and owned files and returns
+  anchored findings; plan takes those findings, the spec and rules and writes the plan with its
+  proving check; plan review takes the plan alone and returns anchored findings; implement takes a
+  self-contained brief with settled facts, rejected approaches, evidence and its failing check and
+  returns what it did, found and left; review takes the diff and check report; finalize takes the
+  spec and validation. That text lives in the stable prefix (C4), out of lean runs (K10) and names
+  no project-specific path (C7); state-specific briefs arrive at the end as tagged data (C5).
 
 ## The five parts
 
@@ -520,6 +528,13 @@ command is cut.
   a model does not take (the catalog's input modalities) its provider says in words, as only it knows
   where on its wire a picture goes (A5). The person sees what the model does: an editor is given the
   pictures, a terminal their words.
+- **B14** _checked_: `bash` guards a command before it reaches the gate or the shell (C11, K5).
+  A script-like inline command (a shell loop or conditional, a long heredoc or embedded interpreter
+  script, too many lines, bytes or chained commands) is refused with the remedy to write a script
+  file with `apply_patch`, review it, then run the file as one short command. A destructive delete
+  is refused once per lane with a note asking whether it is necessary, suggesting a backup and
+  saying that running the exact same command in the same directory confirms it. Both refusals are
+  `ToolError::Failed` as tagged data; neither asks the person, changes the mode or adds a tool.
 
 ## Plugin rules (Agent Plugins)
 

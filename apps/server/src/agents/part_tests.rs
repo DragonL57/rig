@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use contracts::gate::Open;
 use contracts::tool::Tool as _;
 use serde_json::json;
-use tools::shell::BashTool;
+use tools::shell::{BashTool, Confirmations};
 
 use super::*;
 use crate::testing::Scratch;
@@ -56,6 +56,7 @@ impl Shell {
             stop: &|| false,
             sight: &|| None,
             background: None,
+            confirmations: Confirmations::default(),
         };
         let limit = if limit < LONGEST_MS {
             self.patience

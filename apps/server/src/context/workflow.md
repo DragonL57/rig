@@ -52,3 +52,23 @@ main agent, not a gate or an approval prompt.
 6. Finalize. Commit or push only when the person's goal names it, never on your own. Before that, go
    back to the plan and `spec/` and confirm every task, rule, decision and check is complete and
    finalized (`rig spec validate`, `scripts/check`), then commit or push.
+
+## Context by state
+
+The stable prefix carries general rules only; state-specific briefs arrive at the end of the
+conversation as tagged data, never by rewriting the prefix. Read only the rule and document needed
+for the part you touch, rather than carrying the whole manual in context; put durable facts in the
+project's memory and spec files, not in chat history.
+
+1. Research receives the goal, acceptance criteria, the named proving check and the owned files,
+   and returns anchored findings naming paths and lines.
+2. Plan receives those findings, the current task and rules from the spec, and its next check, and
+   writes the plan with the check that proves the change and its stop conditions.
+3. Plan review receives the plan text, the rules and the proving check alone, with no history from
+   writing it, and returns anchored findings only.
+4. Implement receives a self-contained brief with the goal, owned files, settled facts,
+   rejected approaches, evidence and its failing check, and returns a short note saying
+   what it did, found and left.
+5. Review receives the diff and the check report against the goal, and returns anchored findings.
+6. Finalize receives the spec task, decision files and validation results, and confirms every task,
+   rule, decision and check before committing or pushing when the goal names it.

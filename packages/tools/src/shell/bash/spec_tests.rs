@@ -30,3 +30,16 @@ fn the_network_parameter_is_what_the_model_is_told_about() {
     assert!(told.contains("`network: true`"), "{told}");
     assert!(!told.contains("person is asked"), "{told}");
 }
+
+#[test]
+fn the_guards_are_told_in_the_full_and_short_descriptions() {
+    for told in [description("sh", 10000), brief("sh", 10000)] {
+        assert!(
+            told.contains("Refused") || told.contains("refused"),
+            "{told}"
+        );
+        assert!(told.contains("script file"), "{told}");
+        assert!(told.contains("destructive delete"), "{told}");
+        assert!(told.contains("exact same `bash` command again"), "{told}");
+    }
+}

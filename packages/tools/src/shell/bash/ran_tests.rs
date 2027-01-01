@@ -2,6 +2,7 @@
 use contracts::gate::Verdict;
 
 use super::*;
+use crate::shell::Confirmations;
 use crate::testing::{Recorder, Scratch};
 use crate::workspace::Workspace;
 
@@ -15,6 +16,7 @@ fn ran(command: &str, input: Option<&str>, gate: &Recorder) -> (Result<Ran, Undo
         stop: &|| false,
         sight: &crate::testing::sharp,
         background: None,
+        confirmations: Confirmations::default(),
     };
     let ran = tool.ran(command, input, false);
     let asked = gate.asked.lock().unwrap().clone();
@@ -63,6 +65,7 @@ fn a_command_that_asks_for_network_is_shown_as_open() {
         stop: &|| false,
         sight: &crate::testing::sharp,
         background: None,
+        confirmations: Confirmations::default(),
     };
     assert_eq!(tool.ran("echo hi", None, true).unwrap().out, "hi\n");
     assert_eq!(
