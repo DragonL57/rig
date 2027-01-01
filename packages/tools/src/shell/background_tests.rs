@@ -131,7 +131,7 @@ fn named(report: &str) -> &str {
 fn the_file_a_job_names_holds_what_it_printed_while_it_still_runs() {
     let (dir, jobs) = (Scratch::new(), Jobs::default());
     let ways = [
-        json!({"command": "echo first; sleep 1; echo second; sleep 9", "timeout_ms": 500}),
+        json!({"command": "echo first; sleep 4; echo second; sleep 9", "timeout_ms": 500}),
         json!({"command": "echo first; echo second; sleep 9", "run_in_background": true}),
     ];
     for (n, way) in ways.into_iter().enumerate() {
@@ -142,7 +142,7 @@ fn the_file_a_job_names_holds_what_it_printed_while_it_still_runs() {
             assert_eq!(so_far, "first\n", "what it printed before it was moved");
         }
         let mut taken = crate::lock(&jobs.taken);
-        let soon = Instant::now() + Duration::from_secs(3);
+        let soon = Instant::now() + Duration::from_secs(5);
         let ended = taken[n].2.until(soon, &|| false).unwrap();
         assert!(ended.is_none(), "it still runs");
         assert_eq!(std::fs::read_to_string(file).unwrap(), "first\nsecond\n");

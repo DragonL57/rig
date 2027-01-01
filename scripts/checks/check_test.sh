@@ -9,6 +9,8 @@ cd "$(dirname "$0")/../.." || exit 1
 
 tab=$(printf '\t')
 failures=0
+check_dir="${CARGO_TARGET_DIR:-target}/rig-check"
+mkdir -p "$check_dir"
 
 pass() { printf 'ok   %s\n' "$1"; }
 fail() {
@@ -223,7 +225,7 @@ scripts/check --only nosuch >/dev/null 2>&1
 if [ $? -eq 2 ]; then pass "an unknown check is a usage error"; else fail "an unknown check exits 2"; fi
 
 # The link checker, on a sample under target/ (ignored by git).
-sample=target/rig-check/mdlinks-sample
+sample="$check_dir/mdlinks-sample"
 rm -rf "$sample"
 mkdir -p "$sample/sub"
 cat >"$sample/a.md" <<'EOF'
@@ -267,10 +269,28 @@ else
 fi
 rm -rf "$sample"
 
+# The stamp follows CARGO_TARGET_DIR: a confined Linux command can write only its own TMPDIR, so
+# pointing cargo's target there lets scripts/check remember the tree it checked.
+sample=$(mktemp -d)
+stamped_at=$(
+  root="$PWD"
+  CARGO_TARGET_DIR="$sample/target"
+  . scripts/checks/tree.sh
+  stamp pass fingerprint
+  printf '%s %s' "$(stamped)" "$stamp_file"
+)
+if [ "$stamped_at" = "fingerprint pass $sample/target/rig-check/stamp" ] &&
+  [ -f "$sample/target/rig-check/stamp" ]; then
+  pass "tree: the stamp follows CARGO_TARGET_DIR"
+else
+  fail "tree: the stamp does not follow CARGO_TARGET_DIR"
+fi
+rm -rf "$sample"
+
 # The skill check, on a sample under target/: a skill and the marketplace that lists it pass, and
 # each break is found, first the one that shipped once (3c070615): a `: ` in an unquoted
 # description, which YAML reads as a mapping, so no agent could read the skill.
-sample=target/rig-check/skill-sample
+sample="$check_dir/skill-sample"
 # `skill_sample FRONTMATTER [SKILLS]`: skills/demo/SKILL.md, and a marketplace whose plugin lists
 # SKILLS (`"./skills/demo"` by default).
 skill_sample() {
@@ -347,7 +367,7 @@ rm -rf "$sample"
 
 # A pinned tool fetched into an empty cache, from an archive whose member has the tool's own name
 # (actionlint's): a stub curl hands over the archive, so no network is used.
-sample=target/rig-check/tools-sample
+sample="$check_dir/tools-sample"
 rm -rf "$sample"
 mkdir -p "$sample/src"
 printf '#!/bin/sh\necho fake 1.0\n' >"$sample/src/fake"
@@ -377,7 +397,7 @@ rm -rf "$sample"
 # and none that failed or warned; a broken stand fails whatever the list says; the list only
 # shrinks. First the hole it closes: the suite, run as a whole set, takes a client that ended with
 # an error before any check for one that passed.
-sample=target/rig-check/mcp-sample
+sample="$check_dir/mcp-sample"
 # `mcp_run SCENARIO END CHECKS`: the suite's folder for SCENARIO with CHECKS (a check each, as
 # `id=STATUS`; `!` for a checks.json that does not parse), and how the client ended as client.sh
 # writes it (`-` for no record).
@@ -450,7 +470,7 @@ rm -rf "$sample"
 
 # How client.sh records a client's end: its status, `timeout` past its time (the client asked to
 # stop, then killed when it will not), `stopped` when the suite stops client.sh first.
-sample=target/rig-check/mcp-client-sample
+sample="$check_dir/mcp-client-sample"
 rm -rf "$sample"
 mkdir -p "$sample"
 printf '#!/bin/sh\nexit 3\n' >"$sample/fails"
@@ -488,7 +508,7 @@ fi
 rm -rf "$sample"
 
 # The list only shrinks: a line its copy at the branch's base did not have fails, removals pass.
-sample=target/rig-check/mcp-git-sample
+sample="$check_dir/mcp-git-sample"
 rm -rf "$sample"
 mkdir -p "$sample/conformance/mcp"
 mcp_git() { git -C "$sample" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@" >/dev/null 2>&1; }

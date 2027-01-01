@@ -13,7 +13,7 @@ Layered Rust workspace: `contracts`, `agent`, tools and providers, `protocol`, `
 - RIG-6 | Strict loop and stage gates | Done
 - RIG-7 | Remove Chinese README and compact LAYOUT.md | Done
 - RIG-8 | Release 0.3.0 | Done
-- RIG-9 | State context and bash guards | In Progress
+- RIG-9 | State context and bash guards | Done
 
 ## Decisions
 - DECISION-1 | Image paste behavior follows pi's inline placeholder and attachment model
@@ -28,7 +28,7 @@ Layered Rust workspace: `contracts`, `agent`, tools and providers, `protocol`, `
 - goal: Add specific workflow instructions and the context of each state, and harden `bash` with a complex-script guard and a first-use destructive-delete confirmation.
 
 ## Next check
-`RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check` proves the state context and bash guards.
+`RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check --all` (workspace-wide, so a clean tree still proves the work) and `cargo test -p server --lib context::tests` and `cargo test -p tools --lib shell::bash` prove the state context and bash guards.
 
 ## Stop conditions
 - `apps/server/src/context/workflow.md` names the context and artifact of each stage, kept in `lasting` and out of lean runs.

@@ -4,7 +4,15 @@
 # hook on an unchanged tree costs nothing). Sourced by scripts/check and scripts/hooks/claude-stop;
 # both set $root, the repository's top, and run from it.
 
-stamp_file="${root:?}/target/rig-check/stamp"
+# Stamps and logs sit beside cargo's target: a confined Linux command may write only its own
+# TMPDIR, so CARGO_TARGET_DIR points both there and lets scripts/check run in the sandbox.
+target_dir=${CARGO_TARGET_DIR:-"${root:?}/target"}
+case $target_dir in
+  /*) ;;
+  *) target_dir="$root/$target_dir" ;;
+esac
+rig_check_dir="$target_dir/rig-check"
+stamp_file="$rig_check_dir/stamp"
 
 # The commit a branch is measured from: its merge base with main ($RIG_CHECK_BASE, else main,
 # else origin/main); with none of them, HEAD, so only the working tree's changes count.

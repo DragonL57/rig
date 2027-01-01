@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `scripts/check` keeps its stamp, logs and check-test samples beside `CARGO_TARGET_DIR`, so checks run inside the Linux sandbox where only `$TMPDIR` is writable; `mdlinks.sh` resolves relative links in files given by an absolute path.
 - Name the context and artifact of each workflow stage in the standing instructions, so each state gets a self-contained brief without nudges or a changing prefix (ARCHITECTURE.md C4, C5, K14).
 - Guard `bash` before a command reaches the gate: complex inline scripts are refused with the remedy to write a script file with `apply_patch`, review it, then run the file as one short command; a destructive delete is refused once with a necessity and backup note, and running the exact same command in the same directory confirms it (ARCHITECTURE.md B14).
 

@@ -60,7 +60,7 @@ LC_ALL=C awk '
     else used[file SUBSEP name] = 1
     anchors[file SUBSEP name] = 1
   }
-  function link(target, where,    path, frag, at) {
+  function link(target, where,    path, frag, at, abs) {
     gsub(/^<|>$/, "", target)
     if (target ~ /^[A-Za-z][A-Za-z0-9+.-]*:/ || target ~ /^\/\//) return
     frag = ""
@@ -70,7 +70,12 @@ LC_ALL=C awk '
     gsub(/%20/, " ", target)
     if (target == "") path = FILENAME
     else if (target ~ /^\//) path = normal(target)
-    else path = normal(dirname(FILENAME) "/" target)
+    else {
+      # A file given by an absolute path resolves its relative links on the filesystem, not
+      # against the root of the repository (a leading / in a link itself still names that root).
+      abs = FILENAME ~ /^\// ? "/" : ""
+      path = abs normal(dirname(FILENAME) "/" target)
+    }
     nlinks++
     lpath[nlinks] = path; lfrag[nlinks] = frag; lwhere[nlinks] = where; ltarget[nlinks] = target (frag != "" ? "#" frag : "")
   }
