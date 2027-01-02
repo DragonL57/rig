@@ -71,6 +71,17 @@ fn the_project_stays_under_its_size_limit() {
 const FILE_LIMIT: usize = 300;
 
 #[test]
+fn layout_stays_a_short_map() {
+    let bytes = std::fs::read(root().join("LAYOUT.md"))
+        .unwrap_or_default()
+        .len();
+    assert!(
+        bytes < 8192,
+        "LAYOUT.md is {bytes} bytes; keep the map under 8192 (H7-MAP)"
+    );
+}
+
+#[test]
 fn no_file_is_longer_than_its_limit() {
     let (_, files) = measure();
     let over: Vec<String> = files

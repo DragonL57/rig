@@ -16,12 +16,15 @@ const INDEX: &str = "## Goal\nA small queue.\n\n## Architecture\nRules in `spec/
     ## Current task\n- id: RIG-1\n- goal: Build the queue\n\n## Next check\n`cargo test`\n\n\
     ## Stop conditions\n- All tests pass.\n";
 const ARCHITECTURE: &str = "---\nstatus: accepted\n---\n\n## Layers\n- core | owns the queue | none\n\n\
-    ## File map\n- src/core.rs | P1\n\n## Rules\n- P1: core has no deps. Checked by: cargo test\n\n\
+    ## File map\n- src/core.rs | P1\n\n## Rules\n- P1: core has no deps. Checked by: cargo test. \
+    Scope: core module. Provenance: RIG-1. Owner: core owner\n\n\
     ## Check command\n`cargo test`\n\n## Contracts\nNo public contract yet.\n\n## Non-goals\nNo network.\n";
 const TASK: &str = "---\nid: RIG-1\ntitle: Build-the-queue\nstatus: In Progress\n---\n\n\
     ## Description\nAdd the queue.\n\n## Acceptance Criteria\n- [ ] #1 `cargo test` passes\n\
-    - [ ] #2 `cargo fmt --check` passes\n\n## Touched rules\n- P1\n\n\
-    ## Evidence\n- `cargo test`: 12 passed\n\n## Final Summary\nAdded the queue.\n";
+    - [ ] #2 `cargo fmt --check` passes\n\n## Decisions\n- Keep std only: decided | agent argument\n\n\
+    ## Touched rules\n- P1\n\n\
+    ## Evidence\n- #1 `cargo test`: 12 passed\n- #2 `cargo fmt --check`: clean\n\n\
+    ## Final Summary\nAdded the queue.\n";
 
 struct Temp(PathBuf, PathBuf);
 

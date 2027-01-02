@@ -1,5 +1,5 @@
 ## Goal
-Optimize the cloud prompt-cache hit rate: keep the marked prefix byte-identical on the compaction summary request, report the true incremental cost of cache misses, and document cache-aware cloud operation.
+Revise rig's workflow and rules to capture intent, criteria, decisions and evidence, give invariants scope, provenance and an owner, and enforce spec validation in CI.
 
 ## Architecture
 Layered Rust workspace: `contracts`, `agent`, tools and providers, `protocol`, `queue`, `session`, composed by `apps/server`, `apps/tui` and `apps/cli`; the binding rules are in `spec/ARCHITECTURE.md` and the repository's `AGENTS.md` and `ARCHITECTURE.md`.
@@ -16,6 +16,7 @@ Layered Rust workspace: `contracts`, `agent`, tools and providers, `protocol`, `
 - RIG-9 | State context and bash guards | Done
 - RIG-10 | Cloud prompt-cache hit rate | Done
 - RIG-11 | Avoid the bash guard panic on assignment-only commands | Done
+- RIG-12 | Review capture, invariants and evidence | Done
 
 ## Decisions
 - DECISION-1 | Image paste behavior follows pi's inline placeholder and attachment model
@@ -25,16 +26,17 @@ Layered Rust workspace: `contracts`, `agent`, tools and providers, `protocol`, `
 - DECISION-5 | Compact LAYOUT.md into a package and module map
 - DECISION-6 | State context and bash guards
 - DECISION-7 | Preserve the marked prefix on the compaction summary request
+- DECISION-8 | Review capture, invariants and evidence
 
 ## Current task
-- id: RIG-10
-- goal: Optimize the cloud prompt-cache hit rate: keep the marked prefix byte-identical on the compaction summary request, report the true incremental cost of cache misses, and document cache-aware cloud operation.
+- id: RIG-12
+- goal: Revise rig's workflow and rules to capture intent, criteria, decisions and evidence, give invariants scope, provenance and an owner, and enforce spec validation in CI.
 
 ## Next check
-`RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check --all` (workspace-wide, so a clean tree still proves the work), `cargo test -p anthropic --lib request::tests`, `cargo test -p openrouter --lib chat::tests`, `cargo test -p server --lib spend::tests` and `cargo test -p rig-cli --test all suite::autocompact` prove the prefix preservation and miss-cost fixes.
+`RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check --all` (workspace-wide, so a clean tree still proves the work), `cargo test -p server --lib spec::validate::tests`, `cargo test -p server --lib context::tests`, `sh scripts/checks/check_test.sh` and `cargo run --quiet --locked --offline --bin rig -- spec validate`.
 
 ## Stop conditions
-- The compaction summary request keeps the prior request's `model`, `tools` and cache marks on the shared prefix; only the summary question is new.
-- `rig spend` attributes the incremental uncached-input cost to a cache miss instead of the full request cost; cache hit percentage stays in the report.
-- `README.md` and `CHANGELOG.md` describe the cloud cache tuning and `rig spend` hit rate.
+- Every rule in `spec/ARCHITECTURE.md` carries Scope, Provenance and Owner enforced by `rig spec validate`, the `<spec_data>` pointer carries the whole `## Rules` section, and CI runs `scripts/check --only spec`.
+- Each task carries `## Decisions` with outcomes and sources, and each acceptance criterion pairs with its evidence; validation rejects a missing section.
+- `apps/server/src/context/workflow.md` captures corrections and decisions during the run, makes stage 5 adversarial with recorded disagreements, and keeps human skim/settle/reopen without adding a gate.
 - No new tool, mode, approval prompt, exit code or `--json` event; `scripts/check` and `rig spec validate` are green.

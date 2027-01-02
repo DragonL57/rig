@@ -63,6 +63,7 @@ it for one run. [Install guide and other ways to install](docs/install.md).
 - **Goes on when the window is full.** What is needed least moves to a file the model can search ([long conversations](docs/usage.md#a-long-conversation)).
 - **Sees pictures and PDFs.** A screenshot from an MCP server, a chart in the project ([pictures](docs/tools.md#pictures-and-pdfs)).
 - **Takes MCP servers and plugins.** The model calls servers from short programs, many calls in one step ([`mcp`](docs/tools.md#mcp)), and [Agent Plugins](docs/usage.md#plugins) add skills and hooks.
+- **Keeps the reason for a change with the work.** Each [project spec](docs/usage.md#project-instructions) task records intent, numbered acceptance criteria paired with evidence, and decisions with outcomes and sources; every rule in `spec/ARCHITECTURE.md` names its scope, provenance and owner, and `scripts/check --only spec` runs `rig spec validate` in CI.
 
 ## Keeping the cloud prompt cache warm
 
@@ -97,7 +98,7 @@ Rig's harness is built around five jobs: planning, execution, reflection, memory
 - Independent work fans out inside each phase without adding stages: the standing context names the five jobs and keeps a bounded pointer to `spec/`, `agents` `split` and `spawn` run disjoint writes and parallel reads or checks in one reply, and `--review` asks three fresh-context lenses (architecture, correctness, safety) in parallel and merges their grounded findings in the same two rounds.
 - `rig plan validate|ready|detail|replan` checks a plan file (JSON or Markdown) before any step runs, lists the steps ready in parallel, and shows what to rewrite after a trigger.
 - `rig memory rules|search|write|maintain` reads a project's rules, searches scoped lessons with a source, writes one lesson at the end of a job, and retires old ones. Entries from outside are never stored as rules.
-- `--spec auto|on|off` (default `auto`, env `RIG_SPEC`) triages each plain goal: questions and lookups stay quick, while a real task initializes `spec/` from five fixed templates (`INDEX.md`, `ARCHITECTURE.md`, `tasks/`, `decisions/`, `research/`) through the gate and sends remaining `<...>` placeholders and validation problems to the model as `<spec_data>`. `rig spec init "<title>"`, `rig spec validate` and `rig spec new decision|research "<title>"` work by hand with no model call; `rig spec -C DIR` selects the project directory.
+- `--spec auto|on|off` (default `auto`, env `RIG_SPEC`) triages each plain goal: questions and lookups stay quick, while a real task initializes `spec/` from five fixed templates (`INDEX.md`, `ARCHITECTURE.md`, `tasks/`, `decisions/`, `research/`) through the gate and sends remaining `<...>` placeholders and validation problems to the model as `<spec_data>`. Each task carries intent, numbered criteria paired with evidence and decisions with outcomes and sources; each rule in `spec/ARCHITECTURE.md` carries scope, provenance and owner, checked by `rig spec validate` and `scripts/check --only spec` in CI. `rig spec init "<title>"`, `rig spec validate` and `rig spec new decision|research "<title>"` work by hand with no model call; `rig spec -C DIR` selects the project directory.
 
 ## In CI
 

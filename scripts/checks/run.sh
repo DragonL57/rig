@@ -21,6 +21,7 @@ describe() {
     fmt) echo "cargo fmt --all --check" ;;
     clippy) echo "cargo clippy --all-targets -D warnings, then unused dependencies" ;;
     repo) echo "the repository's rules: cargo test -p $REPO_CRATE --test all -- suite::repo::" ;;
+    spec) echo "validate spec/: cargo run --quiet --locked --offline --bin rig -- spec validate" ;;
     test) echo "cargo test" ;;
     windows) echo "on Windows: clippy, and the tests that run there; elsewhere clippy for it (skipped without the target)" ;;
     coverage) echo "scripts/coverage.sh: line coverage, at least 90% (needs cargo-llvm-cov)" ;;
@@ -55,6 +56,7 @@ check_clippy() {
   cargo clippy --locked --all-targets $run_scope -- -D warnings && unused_dependencies
 }
 check_repo() { cargo test --locked -p "$REPO_CRATE" --test all -- suite::repo::; }
+check_spec() { cargo run --quiet --locked --offline --bin rig -- spec validate; }
 # shellcheck disable=SC2086
 check_test() { cargo test --locked $run_scope; }
 

@@ -20,6 +20,9 @@ The repository's `ARCHITECTURE.md` carries the matching binding rules for bash g
 - [x] #3 A destructive delete is refused once with a necessity/backup note, then the exact same command in the same directory runs; a different command needs its own confirmation. Check: `cargo test -p tools --lib shell::bash::guard::tests` and `cargo test -p tools --lib shell::bash::tests`
 - [x] #4 The `bash` description and spec tests describe both guards, and no mode, approval prompt or new tool is introduced. Check: `cargo test -p tools --lib shell::bash::spec_tests` and `RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check --all`
 
+## Decisions
+- Refuse complex inline bash and the first destructive delete inside `bash` before the gate: decided | user
+
 ## Touched rules
 - L5-TEST
 - L3-CONTEXT
@@ -28,14 +31,12 @@ The repository's `ARCHITECTURE.md` carries the matching binding rules for bash g
 - H9-GUARD
 
 ## Evidence
-- `CARGO_TARGET_DIR="$TMPDIR/rig-check" cargo test -p tools --lib shell::bash`: 42 passed; covers complex-script refusal, first-use destructive-delete confirmation, exact repeat in the same directory, embedded interpreter scripts and heredocs, prefixed delete commands, comments/quotes/dry-run false positives.
-- `CARGO_TARGET_DIR="$TMPDIR/rig-check" cargo test -p server --lib context::`: 36 passed; covers the state-by-state context instructions in lasting context, lean exclusion, and whole `<spec_data>` sections including stop conditions.
-- `cargo run --quiet --bin rig -- spec validate`: reported only missing evidence and final summary for this task; no rule or criteria defects.
-- `RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check`: 8 passed in 135s (fmt, clippy, test, windows, mcp, site, mdlinks, secrets).
-- `RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check --all`: 15 passed in 141s, workspace-wide, where plain `scripts/check` reports "nothing to check" for 0 changed paths; the release rig was 7,537,904 B (under the 10 MiB cap).
-- `RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check`: 9 passed in 121s on these changes (fmt, clippy, test, windows, mcp, check-test, shellcheck, mdlinks, secrets).
-- `CARGO_TARGET_DIR="$TMPDIR/rig-check" sh scripts/checks/check_test.sh`: all passed in the Linux sandbox, including "tree: the stamp follows CARGO_TARGET_DIR"; `sh scripts/checks/check_test.sh` passed outside it.
-- `cargo run --quiet --bin rig -- spec validate`: `spec ok`.
+- #1 `CARGO_TARGET_DIR="$TMPDIR/rig-check" cargo test -p server --lib context::`: 36 passed; covers the state-by-state context instructions in lasting context, lean exclusion, and whole `<spec_data>` sections including stop conditions.
+- #2 `CARGO_TARGET_DIR="$TMPDIR/rig-check" cargo test -p tools --lib shell::bash`: 42 passed; covers complex-script refusal, embedded interpreter scripts and heredocs, prefixed delete commands, comments/quotes/dry-run false positives.
+- #3 `CARGO_TARGET_DIR="$TMPDIR/rig-check" cargo test -p tools --lib shell::bash`: 42 passed; covers first-use destructive-delete confirmation and exact repeat in the same directory.
+- #4 `CARGO_TARGET_DIR="$TMPDIR/rig-check" sh scripts/checks/check_test.sh`: all passed in the Linux sandbox, including "tree: the stamp follows CARGO_TARGET_DIR"; `sh scripts/checks/check_test.sh` passed outside it.
+- #4 `cargo run --quiet --bin rig -- spec validate`: `spec ok` with no mode, approval prompt or new tool.
+- #4 `RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check --all`: 15 passed in 141s, workspace-wide, where plain `scripts/check` reports "nothing to check" for 0 changed paths; the release rig was 7,537,904 B (under the 10 MiB cap).
 
 ## Final Summary
 The strict workflow in `apps/server/src/context/workflow.md` now names the context each stage receives and the artifact it hands on, kept in lasting context and out of lean runs. `<spec_data>` carries stop conditions without truncating any section. `packages/tools/src/shell/bash/guard.rs` and `guard/parse.rs` refuse script-like inline commands with a write-a-script-file remedy and ask once before a destructive delete, confirming on the exact repeat in the same directory; shared `Confirmations` persist across turns in a lane and stay isolated between agents. No mode, approval prompt, tool or `--json` event was added.

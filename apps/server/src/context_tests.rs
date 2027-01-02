@@ -104,6 +104,39 @@ fn the_workflow_states_the_two_loops_tool_results_and_checked_phase_notes() {
 }
 
 #[test]
+fn the_workflow_captures_corrections_and_records_adversarial_disagreements() {
+    let scratch = Scratch::new();
+    let text = gather(&environment(scratch.path())).lasting;
+    let body = |from: &str, to: &str| {
+        let start = text.find(from).unwrap() + from.len();
+        let end = text.get(start..).unwrap().find(to).unwrap() + start;
+        text.get(start..end).unwrap()
+    };
+    let remember = body("4. Remember it.", "5. Know when to stop.");
+    for needed in [
+        "while the reason is fresh",
+        "intent, acceptance criteria and decisions",
+        "changed the code or the requirement",
+    ] {
+        assert!(
+            remember.contains(needed),
+            "missing {needed:?} in {remember}"
+        );
+    }
+    let review = body("5. Review", "6. Finalize");
+    for needed in [
+        "defends the implementation",
+        "accepted risk",
+        "follow-up",
+        "human call",
+        "skim settled calls",
+        "reopen",
+    ] {
+        assert!(review.contains(needed), "missing {needed:?} in {review}");
+    }
+}
+
+#[test]
 fn the_strict_loop_names_the_stages_in_order_and_gates_commit_on_the_person() {
     let scratch = Scratch::new();
     let text = gather(&environment(scratch.path())).lasting;

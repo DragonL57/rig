@@ -24,7 +24,7 @@ fn need(
 }
 
 /// Hollow one-word fillers are not a real condition, criterion or check command.
-fn hollow(line: &str) -> bool {
+pub(super) fn hollow(line: &str) -> bool {
     let word = line
         .trim()
         .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '/')
@@ -94,34 +94,85 @@ fn file_map(body: &str, rules: &[String]) -> bool {
     })
 }
 
-/// At least two `- [ ]` or `- [x]` criteria naming a check.
+/// A numbered `- [ ] #N` or `- [x] #N` criterion, as `(number, rest)`.
+fn numbered_criterion(line: &str) -> Option<(&str, &str)> {
+    let rest = line
+        .trim()
+        .strip_prefix("- [ ]")
+        .or_else(|| line.trim().strip_prefix("- [x]"))?
+        .trim_start();
+    let digits = rest
+        .strip_prefix('#')?
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .count();
+    (digits > 0)
+        .then(|| rest.get(..digits + 1).zip(rest.get(digits + 1..)))
+        .flatten()
+}
+
+/// At least two numbered `- [ ] #N` or `- [x] #N` criteria naming a check.
 fn criteria(body: &str) -> bool {
     body.lines()
         .filter(|line| {
-            let check = line
-                .trim()
-                .strip_prefix("- [ ]")
-                .or_else(|| line.trim().strip_prefix("- [x]"));
-            check.is_some_and(|text| named_check(text) && !hollow(text))
+            numbered_criterion(line).is_some_and(|(_, text)| named_check(text) && !hollow(text))
         })
         .count()
         >= 2
 }
 
-/// At least one `- <command>: <result>` evidence line with a named command.
-fn evidence(body: &str) -> bool {
+/// Distinct `#N` numbers used by the task's acceptance criteria.
+fn criterion_numbers(body: &str) -> Vec<String> {
+    let mut numbers: Vec<String> = body
+        .lines()
+        .filter_map(|line| numbered_criterion(line).map(|(number, _)| number.to_string()))
+        .collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    numbers
+}
+
+/// At least one `- topic: outcome | source` decision with a real outcome and source.
+fn decisions(body: &str) -> bool {
+    const OUTCOMES: &[&str] = &["decided", "accepted risk", "follow-up", "human call"];
+    const SOURCES: &[&str] = &["user", "agent argument", "failed check"];
     body.lines().any(|line| {
         let Some(rest) = line.trim().strip_prefix("- ") else {
             return false;
         };
-        let Some((command, result)) = rest.split_once(':') else {
+        let Some((left, source)) = rest.split_once('|') else {
             return false;
         };
-        !hollow(command)
-            && named_check(command.trim())
-            && !result.trim().is_empty()
-            && !hollow(result)
+        let Some((topic, outcome)) = left.rsplit_once(": ") else {
+            return false;
+        };
+        let outcome = outcome.trim().to_ascii_lowercase();
+        let source = source.trim().to_ascii_lowercase();
+        !hollow(topic.trim())
+            && OUTCOMES.contains(&outcome.as_str())
+            && SOURCES.contains(&source.as_str())
     })
+}
+
+/// One `- #N command: result` evidence line for each numbered acceptance criterion.
+fn evidence(body: &str, criterion_body: &str) -> bool {
+    let numbers = criterion_numbers(criterion_body);
+    !numbers.is_empty()
+        && numbers.iter().all(|number| {
+            let prefix = format!("- {number} ");
+            body.lines().any(|line| {
+                let Some(rest) = line.trim().strip_prefix(&prefix) else {
+                    return false;
+                };
+                let Some((command, result)) = rest.split_once(": ") else {
+                    return false;
+                };
+                !hollow(command)
+                    && named_check(command.trim())
+                    && !result.trim().is_empty()
+                    && !hollow(result)
+            })
+        })
 }
 
 /// `INDEX.md`: concrete next check and stop conditions.
@@ -169,6 +220,7 @@ pub(super) fn architecture(text: &str, path: &str, rules: &[String], problems: &
 
 /// `task.md`: description, two named criteria, evidence and a summary.
 pub(super) fn task(text: &str, path: &str, problems: &mut Vec<Problem>) {
+    let criterion_body = check::section(text, "Acceptance Criteria");
     need(
         check::section(text, "Description"),
         filled,
@@ -177,17 +229,24 @@ pub(super) fn task(text: &str, path: &str, problems: &mut Vec<Problem>) {
         problems,
     );
     need(
-        check::section(text, "Acceptance Criteria"),
+        criterion_body,
         criteria,
         path,
-        "## Acceptance Criteria needs at least two `- [ ]` criteria with a named check",
+        "## Acceptance Criteria needs at least two `- [ ] #N` criteria with a named check",
+        problems,
+    );
+    need(
+        check::section(text, "Decisions"),
+        decisions,
+        path,
+        "## Decisions needs a `- topic: outcome | source` line",
         problems,
     );
     need(
         check::section(text, "Evidence"),
-        evidence,
+        |body| evidence(body, criterion_body),
         path,
-        "## Evidence needs a `- command: result` line",
+        "## Evidence needs a `- #N command: result` line for each criterion",
         problems,
     );
     need(

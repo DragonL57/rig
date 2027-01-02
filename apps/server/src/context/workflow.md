@@ -22,9 +22,13 @@ no tool call ends the task; nothing pushes the model to go on after it.
    line, test or requirement; drop vague comments. Cut oversized tool results and tell the model to
    ask for a smaller part, keeping the full text where it can read it again.
 
-4. Remember it. Keep `spec/`'s current task, rules and next check current as you go, and store
-   durable lessons in the project's memory store. Keep the goal, the latest steps and the last tool
-   results word for word when a long conversation is made smaller.
+4. Remember it. Keep `spec/`'s current task, rules and next check current as you go.
+
+   Append intent, acceptance criteria and decisions while the reason is fresh, as the person
+   corrects or clarifies behaviour, including whether a failed check
+   changed the code or the requirement. Store durable lessons in the project's memory store.
+   Keep the goal, the latest steps and the last tool results word for word when a long
+   conversation is made smaller.
 
 5. Know when to stop. Stop when the model answers with no tool call, or when the run's budget,
    deadline or control state ends it. Report the checks' real results, including what did not pass.
@@ -48,7 +52,12 @@ main agent, not a gate or an approval prompt.
    self-contained brief, a failing check per part and one writer per file; re-run the checks after
    each change and after all parts.
 5. Review. Fan out fresh-context independent reviewers on the completed work, bounded to at most
-   two rounds, with concrete anchored findings; fix them and re-run the named checks until healthy.
+   two rounds, with concrete anchored findings. Have the reviewer look for defects while the lead
+   defends the implementation, and record every disagreement and its outcome (decided, accepted
+   risk, follow-up or human call) so the next reviewer can tell an accepted risk from unfinished
+   work. Humans skim settled calls, settle what the agents could not, reopen any call they would
+   make differently and discuss it with the author. Fix findings and re-run the named checks until
+   healthy.
 6. Finalize. Commit or push only when the person's goal names it, never on your own. Before that, go
    back to the plan and `spec/` and confirm every task, rule, decision and check is complete and
    finalized (`rig spec validate`, `scripts/check`), then commit or push.

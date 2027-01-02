@@ -123,6 +123,8 @@ GitLab and any other CI run `rig exec` the same way: https://github.com/DragonL5
 
 ## Which to use
 
+With `rig exec` (or `-p`), `--plan`, `--control`, `--review` and `--spec` add planning, control, review and a project spec without adding a tool.
+
 | Need | Command |
 | --- | --- |
 | A reading task handed off, on another model | `rig exec` |
@@ -131,6 +133,13 @@ GitLab and any other CI run `rig exec` the same way: https://github.com/DragonL5
 | One of a few options about a long log, many files, an untrusted text | `rig decide` |
 | A yes-or-no gate before a commit, a push or a merge | `rig decide --expect` |
 | One task in a script or CI, the answer on stdout | `rig exec` |
+| A plan drafted and checked before work starts | `rig exec --plan` |
+| Tool calls held to a Plan, Act, Check and AwaitPerson state machine | `rig exec --control` |
+| A fresh-context review of finished work | `rig exec --review` |
+| A project spec kept in `spec/` from fixed templates | `rig exec --spec` |
+| A plan file checked, ready steps listed, or a replan | `rig plan` |
+| Project rules and scoped lessons | `rig memory` |
+| Rules, decisions, criteria and evidence checked | `rig spec validate` |
 | A pull request reviewed, an issue triaged, a failed run explained | `DragonL57/rig@v0` |
 
 ## Setup and safety

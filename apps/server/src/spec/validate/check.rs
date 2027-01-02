@@ -57,9 +57,10 @@ pub(super) fn headings(text: &str, want: &[&str], path: &str, problems: &mut Vec
     }
 }
 
-/// The rule ids declared in `ARCHITECTURE.md`, and problems with their check commands.
+/// The rule ids declared in `ARCHITECTURE.md`, and problems with their check commands and owners.
 pub(super) fn rule_ids(text: &str, path: &str, problems: &mut Vec<Problem>) -> Vec<String> {
     let mut ids = vec![];
+    let mut last: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for line in section(text, "Rules").lines() {
         let Some(rest) = line.strip_prefix("- ") else {
             continue;
@@ -70,18 +71,57 @@ pub(super) fn rule_ids(text: &str, path: &str, problems: &mut Vec<Problem>) -> V
         if !is_rule_id(id) {
             continue;
         }
-        let command = detail
-            .split_once("Checked by:")
-            .map(|(_, command)| command.trim())
-            .unwrap_or_default();
+        let Some((_, after)) = detail.split_once("Checked by:") else {
+            problems.push(Problem {
+                path: path.to_string(),
+                why: format!("rule `{id}` has no check command"),
+            });
+            continue;
+        };
+        let (command, after) = split_field(after, ". Scope:");
         if command.is_empty() || super::lint::placeholder(&without_code(command)) {
             problems.push(Problem {
                 path: path.to_string(),
                 why: format!("rule `{id}` has no check command"),
             });
-        } else {
-            ids.push(id.to_string());
+            continue;
         }
+        let (scope, after) = split_field(after, ". Provenance:");
+        let (provenance, after) = split_field(after, ". Owner:");
+        let owner = after;
+        if [scope, provenance, owner].iter().any(|field| {
+            field.is_empty()
+                || super::lint::placeholder(&without_code(field))
+                || super::substance::hollow(field)
+        }) {
+            problems.push(Problem {
+                path: path.to_string(),
+                why: format!("rule `{id}` needs Checked by, Scope, Provenance and Owner"),
+            });
+            continue;
+        }
+        let digit = id.find(|c: char| c.is_ascii_digit());
+        let group = digit.map_or(id, |at| id.get(..at).unwrap_or(id));
+        let number = digit
+            .and_then(|at| {
+                id.get(at..)
+                    .unwrap_or_default()
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<String>()
+                    .parse::<usize>()
+                    .ok()
+            })
+            .unwrap_or_default();
+        if last.get(group).is_some_and(|&previous| previous >= number) {
+            problems.push(Problem {
+                path: path.to_string(),
+                why: format!("rule `{id}` is out of order within its prefix group"),
+            });
+            continue;
+        }
+        let _ = last.insert(group.to_string(), number);
+        ids.push(id.to_string());
     }
     if ids.is_empty() && !problems.iter().any(|p| p.path == path) {
         problems.push(Problem {
@@ -90,6 +130,14 @@ pub(super) fn rule_ids(text: &str, path: &str, problems: &mut Vec<Problem>) -> V
         });
     }
     ids
+}
+
+/// Split `text` at `marker`, returning the part before it and the part after it.
+fn split_field<'a>(text: &'a str, marker: &str) -> (&'a str, &'a str) {
+    match text.split_once(marker) {
+        Some((before, after)) => (before.trim(), after.trim()),
+        None => (text.trim(), ""),
+    }
 }
 
 fn is_rule_id(word: &str) -> bool {

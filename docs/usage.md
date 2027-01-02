@@ -56,10 +56,14 @@ Commands run in the OS sandbox with no network by default; the model sets `netwo
 | `--reasoning LEVEL` | How much the chat model reasons: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `ultra`, as far as the model takes it (a level it does not take is a usage error; `/login` lists its levels). Env `RIG_REASONING`. Default: the one `/login` or `/model` saved for that model, else the model's own. In a session, the saved choice wins over an ambient `RIG_REASONING`; an explicit flag, or an ambient value in `rig exec` / `-p`, still overrides it. |
 | `--lean [WHEN]` | Ask the model [the lean way](#the-lean-way): short rules, and no agents or jobs. `auto` (a model on this machine is asked so, any other in full), `always` (`--lean` alone, before another option or at the end) or `never`. Default: `lean` in `settings.json`, else `auto`. |
 | `--autocompact SIZE\|WAY` | When a long conversation is [compacted](#a-long-conversation), and how: a size (`200k`, `1m`, `auto`, `max`), a way (`trim`, `summary`), or both (`"200k summary"`). Default: `autocompact` in `settings.json`, else `auto` and `trim`. |
+| `--spec auto\|on\|off` | Keep a project's spec in `spec/` from fixed templates: `auto` initializes on a real task, `on` for every plain goal, `off` leaves it alone. `rig spec init|validate|new` works either way. Env `RIG_SPEC`, default `auto`. |
 | `--decision-model MODEL` | `rig doctor` only: the decision model it checks (a session or `exec` refuses the flag). Env `RIG_DECISION_MODEL`, default `~typesafe/jev-latest`. |
 | `--max-turns N` | Model turns for one task (1 to 10000). None by default: `--timeout` bounds a task in `exec`. |
 | `--budget USD` | Dollars one task may spend (more than 0, e.g. `0.50`). It stops at the next model turn once its turns and its agents' have cost that. A cost is the provider's where it reports one (OpenRouter), else the catalog's price for the tokens (a ChatGPT plan's requests at their API-equivalent value); a model the catalog has no price for never reaches it. |
 | `--timeout SECONDS` | Seconds one task may take (at most 86400; by default 1800 in `rig exec`, and none in a session, where you stop a task yourself). At the limit a command or agent running is killed, and the task stops at once, as out of time (exit 2), or while it waits on its monitors or agents. Time spent waiting on you (a question) does not count. |
+| `--control` | Enforce a `Plan`, `Act`, `Check`, `AwaitPerson` state machine on tool calls; its transitions are appended to the session file so `rig resume` rebuilds the state. |
+| `--plan` | Draft a two-level plan in a fresh context, check each step's tool, done condition and dependencies, run ready waves in dependency order and replan when progress stalls. |
+| `--review` | After a finished task, ask a separate fresh-context model to review the goal, the steps and the answer, and feed grounded findings back as one follow-up task (at most two rounds). |
 
 ### Commands
 
@@ -69,6 +73,9 @@ as a prompt.
 
 - `exec [PROMPT | -]` (alias `e`): run one task without a session and exit, with the answer alone on stdout. `exec resume [ID | --last] [PROMPT]` runs one more task in a saved session. In CI, the [GitHub Action](ci.md#the-github-action) runs it.
 - `decide QUESTION [FILE…]`: ask the decision model one question about stdin, or about each file on its own (`--choices a,b,…` instead of yes or no, `--expect CHOICE` to exit 1 on any other, `--json` for the probabilities and the cost), and print the option it picked. No agent, no tools; it needs an OpenRouter key. The [reference](reference.md#rig-decide) has its options and exit codes.
+- `plan validate|ready|detail|replan`: check a plan file (JSON or Markdown) before any step runs, list the steps ready in parallel, show what to rewrite after a trigger, or compute a replan.
+- `memory rules|search|write|maintain`: read a project's rules, search scoped lessons with a source, write one lesson at the end of a job, and retire old ones. Entries from outside are never stored as rules.
+- `spec init|validate|new decision|research`: initialize `spec/` from five fixed templates, validate it, or write the next numbered decision or research file with no model call. `-C DIR` selects the project directory.
 - `resume [ID | --last] [PROMPT]`: go on with a session at the terminal. `--last` is the newest session that ran in this workspace (else the newest of all, with a note).
 - `sessions`: list the saved sessions, newest first, with the directory each ran in: the last 30, and on stderr how many older ones there are.
 - `logout`: forget every saved sign-in: the ChatGPT tokens, every provider's saved key and every key `/login` saved for a host. A key still set in the environment is named, to unset, and so is a host whose key is written in `settings.json`, which stays as it is. (Signing in is `/login` in a session.)
@@ -255,6 +262,8 @@ rig reads instruction files, so a repository that already has them works as it i
 - a directory below the workspace: its file is not in the context; the prompt tells the agent to read it before working there.
 
 A line that is only `@path` brings that file in (relative to the file, or `~/…`), three levels deep, each file once, as in CLAUDE.md. A project's file brings in nothing outside the repository, links followed; the session says what was left out (in an editor, rig's log does). Your own `~/.rig/AGENTS.md` brings in what it names. The task you give wins over every file. Each file is capped at 16 KiB, and the project's files at 32 KiB together, with a note when something was cut. They reach the agent in the context, before its first task.
+
+`rig spec validate` checks that every rule in `spec/ARCHITECTURE.md` carries Scope, Provenance and Owner in id order, that each task carries intent, numbered acceptance criteria paired with evidence, and decisions with outcomes and sources, and that no unresolved placeholders remain. `scripts/check --only spec` runs it in CI.
 
 ### The prompt cache
 

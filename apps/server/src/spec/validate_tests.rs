@@ -57,12 +57,15 @@ const INDEX: &str = "## Goal\nBuild a queue.\n\n## Architecture\nSee below.\n\n\
     ## Tasks\n- RIG-1 | Build a queue | In Progress\n\n## Decisions\n- DECISION-1 | One writer\n\n\
     ## Current task\nRIG-1\n\n## Next check\n`cargo test`\n\n## Stop conditions\nAsk the owner.\n";
 const ARCHITECTURE: &str = "## Layers\n- app | owns the loop | contracts\n\n\
-    ## File map\n- src/app.rs | A-1\n\n## Rules\n- A-1: no cycles. Checked by: cargo test\n\n\
+    ## File map\n- src/app.rs | A-1\n\n## Rules\n- A-1: no cycles. Checked by: cargo test. \
+    Scope: app modules. Provenance: RIG-1. Owner: repo owner\n\n\
     ## Check command\n`cargo test`\n\n## Contracts\nNo public contract yet.\n\n## Non-goals\nNo network.\n";
 const TASK: &str = "---\nid: RIG-1\ntitle: Build a queue\nstatus: In Progress\n---\n\n\
     ## Description\nMake a queue.\n\n## Acceptance Criteria\n- [ ] #1 `cargo test` passes.\n\
-    - [ ] #2 `scripts/check` is clean.\n\n## Touched rules\nA-1\n\n\
-    ## Evidence\n- `cargo test`: 12 passed.\n\n## Final Summary\nQueue built.\n";
+    - [ ] #2 `scripts/check` is clean.\n\n## Decisions\n- Order: decided | user\n\n\
+    ## Touched rules\nA-1\n\n\
+    ## Evidence\n- #1 `cargo test`: 12 passed.\n- #2 `scripts/check`: clean.\n\n\
+    ## Final Summary\nQueue built.\n";
 const DECISION: &str = "---\nid: DECISION-1\ntitle: One writer\n---\n\n\
     ## Context\nTwo writers race.\n\n## Decision\nOne writer.\n\n\
     ## Alternatives\nLocks.\n\n## Consequences\nSimple.\n\n## Touched rules\nA-1\n";
@@ -212,7 +215,7 @@ fn a_missing_check_command_in_architecture_is_reported() {
     tmp.write(
         "spec/ARCHITECTURE.md",
         &ARCHITECTURE.replace(
-            "- A-1: no cycles. Checked by: cargo test",
+            "- A-1: no cycles. Checked by: cargo test. Scope: app modules. Provenance: RIG-1. Owner: repo owner",
             "- A-1: no cycles. Checked by: <check-command>",
         ),
     );
@@ -342,7 +345,7 @@ fn crlf_files_are_checked() {
         "spec/ARCHITECTURE.md",
         &ARCHITECTURE
             .replace("no cycles", "no rules yet")
-            .replace("Checked by: cargo test", "Checked by: <check-command>")
+            .replace("Checked by: cargo test.", "Checked by: <check-command>.")
             .replace('\n', "\r\n"),
     );
     let problems = validate(&tmp.dir);
@@ -393,7 +396,7 @@ fn a_hollow_task_is_reported() {
         &TASK
             .replace("- [ ] #1 `cargo test` passes.", "stuff")
             .replace("- [ ] #2 `scripts/check` is clean.", "more stuff")
-            .replace("- `cargo test`: 12 passed.", "none"),
+            .replace("- #1 `cargo test`: 12 passed.", "none"),
     );
     let problems = validate(&tmp.dir);
     assert!(has(
@@ -567,7 +570,7 @@ fn duplicate_headings_are_reported() {
     tmp.write("spec/INDEX.md", INDEX);
     tmp.write(
         "spec/ARCHITECTURE.md",
-        &format!("{ARCHITECTURE}\n## Rules\n- BOGUS-1: bad. Checked by: cargo test\n"),
+        &format!("{ARCHITECTURE}\n## Rules\n- BOGUS-1: bad. Checked by: cargo test. Scope: app modules. Provenance: RIG-1. Owner: repo owner\n"),
     );
     let problems = validate(&tmp.dir);
     assert!(has(&problems, "spec/ARCHITECTURE.md", "duplicate Rules"));
@@ -584,7 +587,10 @@ fn vague_criteria_and_evidence_are_reported() {
                 "- [ ] #1 `cargo test` passes.\n- [ ] #2 `scripts/check` is clean.",
                 "- [ ] #1 Make it good enough.\n- [ ] #2 Make it robust.",
             )
-            .replace("- `cargo test`: 12 passed.", "- a: b"),
+            .replace(
+                "- #1 `cargo test`: 12 passed.\n- #2 `scripts/check`: clean.",
+                "- a: b",
+            ),
     );
     let problems = validate(&tmp.dir);
     assert!(has(&problems, path, "named check"));
@@ -630,7 +636,10 @@ fn degenerate_filled_sections_are_reported() {
         &TASK
             .replace("- [ ] #1 `cargo test` passes.", "- [ ] #1 /")
             .replace("- [ ] #2 `scripts/check` is clean.", "- [ ] #2 /")
-            .replace("- `cargo test`: 12 passed.", "- /: x"),
+            .replace(
+                "- #1 `cargo test`: 12 passed.\n- #2 `scripts/check`: clean.",
+                "- /: x",
+            ),
     );
     tmp.write("spec/INDEX.md", &INDEX.replace("`cargo test`", "run tests"));
     tmp.write(
@@ -650,4 +659,86 @@ fn degenerate_filled_sections_are_reported() {
     ));
     assert!(has(&problems, "spec/INDEX.md", "Next check"));
     assert!(has(&problems, "spec/ARCHITECTURE.md", "## Layers"));
+}
+
+#[test]
+fn a_rule_without_an_owner_is_reported() {
+    let tmp = fixture();
+    tmp.write(
+        "spec/ARCHITECTURE.md",
+        &ARCHITECTURE.replace(
+            "- A-1: no cycles. Checked by: cargo test. Scope: app modules. Provenance: RIG-1. Owner: repo owner",
+            "- A-1: no cycles. Checked by: cargo test. Scope: app modules. Provenance: RIG-1",
+        ),
+    );
+    assert!(has(
+        &validate(&tmp.dir),
+        "spec/ARCHITECTURE.md",
+        "needs Checked by, Scope, Provenance and Owner"
+    ));
+}
+
+#[test]
+fn out_of_order_rules_in_a_group_are_reported() {
+    let tmp = fixture();
+    let rules = "- A-2: no leaks. Checked by: cargo test. Scope: app modules. Provenance: RIG-1. Owner: repo owner\n\
+        - A-1: no cycles. Checked by: cargo test. Scope: app modules. Provenance: RIG-1. Owner: repo owner";
+    tmp.write(
+        "spec/ARCHITECTURE.md",
+        &ARCHITECTURE
+            .replace("- A-1: no cycles. Checked by: cargo test. Scope: app modules. Provenance: RIG-1. Owner: repo owner", rules)
+            .replace("- src/app.rs | A-1", "- src/app.rs | A-1\n- src/leak.rs | A-2"),
+    );
+    assert!(has(
+        &validate(&tmp.dir),
+        "spec/ARCHITECTURE.md",
+        "is out of order within its prefix group"
+    ));
+}
+
+#[test]
+fn a_task_without_decisions_is_reported() {
+    let tmp = fixture();
+    tmp.write(
+        "spec/tasks/RIG-1 - Build-a-queue.md",
+        &TASK
+            .replace("## Decisions\n- Order: decided | user\n\n", "")
+            .replace(
+                "## Touched rules",
+                "## Decisions\nNo decisions yet.\n\n## Touched rules",
+            ),
+    );
+    assert!(has(
+        &validate(&tmp.dir),
+        "spec/tasks/RIG-1 - Build-a-queue.md",
+        "## Decisions needs a `- topic: outcome | source` line"
+    ));
+}
+
+#[test]
+fn a_weak_decisions_line_is_reported() {
+    let tmp = fixture();
+    tmp.write(
+        "spec/tasks/RIG-1 - Build-a-queue.md",
+        &TASK.replace("- Order: decided | user", "- Order: decided | guess"),
+    );
+    assert!(has(
+        &validate(&tmp.dir),
+        "spec/tasks/RIG-1 - Build-a-queue.md",
+        "## Decisions needs a `- topic: outcome | source` line"
+    ));
+}
+
+#[test]
+fn evidence_for_every_numbered_criterion_is_required() {
+    let tmp = fixture();
+    tmp.write(
+        "spec/tasks/RIG-1 - Build-a-queue.md",
+        &TASK.replace("- #2 `scripts/check`: clean.", ""),
+    );
+    assert!(has(
+        &validate(&tmp.dir),
+        "spec/tasks/RIG-1 - Build-a-queue.md",
+        "## Evidence needs a `- #N command: result` line for each criterion"
+    ));
 }

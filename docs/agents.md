@@ -6,6 +6,9 @@ rig extends the agent you already use (Claude Code, another agent, a script of y
 | --- | --- | --- |
 | **helpers** | A whole task handed to an agent on any provider and model, in the background and in parallel, with an answer in your JSON shape | `rig exec` |
 | **decide** | A quick, cheap choice about some text: yes or no, or one of your options | `rig decide` |
+| **plan** | A two-level plan checked before it runs, its ready steps, or a replan | `rig plan` |
+| **memory** | A project's standing rules and scoped lessons | `rig memory` |
+| **spec** | Check that the project's rules, decisions, criteria and evidence stay current | `rig spec validate` |
 | **sessions** | The same helper again: a new conversation, told each earlier task, how it ended and its answer | `rig exec resume ID` |
 
 ## Helpers on any model

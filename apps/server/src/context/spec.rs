@@ -6,8 +6,8 @@ use std::path::Path;
 use super::cut;
 
 /// Bytes of the pointer, of one of its sections, and of one file read.
-const BRIEF_LIMIT: usize = 4096;
-const PART_LIMIT: usize = 2048;
+const BRIEF_LIMIT: usize = 9216;
+const PART_LIMIT: usize = 7168;
 const FILE_LIMIT: usize = 200_000;
 
 /// A compact pointer to the current task, rules and next check, tagged as project data (C5).

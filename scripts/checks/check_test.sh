@@ -10,7 +10,13 @@ cd "$(dirname "$0")/../.." || exit 1
 tab=$(printf '\t')
 failures=0
 check_dir="${CARGO_TARGET_DIR:-target}/rig-check"
-mkdir -p "$check_dir"
+if ! mkdir -p "$check_dir" 2>/dev/null || ! printf '' 2>/dev/null >"$check_dir/.probe"; then
+  # A confined sandbox may allow writes only to its own temp directory.
+  check_dir="$(mktemp -d)/rig-check"
+  mkdir -p "$check_dir" || exit 1
+else
+  rm -f "$check_dir/.probe"
+fi
 
 pass() { printf 'ok   %s\n' "$1"; }
 fail() {
@@ -180,6 +186,7 @@ expect "nothing changed: nothing to check" "" ""
 
 expect "every check: the workspace, the rules inside its tests" --all "fmt
 clippy --workspace
+spec
 test --workspace
 windows
 size
@@ -193,6 +200,28 @@ examples
 skill
 mdlinks
 secrets"
+
+expect "a spec file: validates the spec and its links" "" "repo
+spec
+mdlinks
+secrets" spec/INDEX.md
+
+expect "a spec file gone: the spec is still validated" "" "repo
+spec
+mdlinks
+secrets" "spec/INDEX.md	 gone"
+
+expect "a spec file, fast: no debug binary build" --fast "repo
+mdlinks
+secrets" spec/INDEX.md
+
+expect "only the spec check" "--only spec" "spec"
+
+if scripts/check --list | grep -q '^spec '; then
+  pass "check --list names the spec check"
+else
+  fail "check --list does not name the spec check"
+fi
 
 expect "the MCP suite's list: the client against the official conformance suite" "" "repo
 mcp

@@ -47,6 +47,7 @@ fn architecture_template_fixes_layers_file_map_rules_check_and_contracts() {
     assert!(ARCHITECTURE.contains("- <layer-name> | <what it owns> | <layers it may depend on>"));
     assert!(ARCHITECTURE.contains("- <path> | <RULE-ID>"));
     assert!(ARCHITECTURE.contains("Checked by: <check-command>"));
+    assert!(ARCHITECTURE.contains("Scope: <scope>. Provenance: <provenance>. Owner: <owner>"));
     assert!(ARCHITECTURE.contains("spec/decisions/"));
     assert!(placeholders(ARCHITECTURE) >= 5);
     assert!(no_vague_words(ARCHITECTURE));
@@ -59,6 +60,7 @@ fn task_template_fixes_frontmatter_criteria_and_summary() {
         [
             "Description",
             "Acceptance Criteria",
+            "Decisions",
             "Touched rules",
             "Evidence",
             "Final Summary"
@@ -66,6 +68,7 @@ fn task_template_fixes_frontmatter_criteria_and_summary() {
     );
     assert!(TASK.contains("- [ ] #1 "));
     assert!(TASK.contains("- [ ] #2 "));
+    assert!(TASK.contains("- #1 `<check command>`: <actual result>"));
     assert!(TASK.contains("spec/ARCHITECTURE.md"));
     assert!(placeholders(TASK) >= 8);
     assert!(no_vague_words(TASK));

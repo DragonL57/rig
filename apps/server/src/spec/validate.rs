@@ -32,6 +32,7 @@ const ARCH_HEADINGS: &[&str] = &[
 const TASK_HEADINGS: &[&str] = &[
     "Description",
     "Acceptance Criteria",
+    "Decisions",
     "Touched rules",
     "Evidence",
     "Final Summary",

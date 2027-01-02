@@ -20,16 +20,19 @@ slice in `script_arg`, without changing what either guard refuses or confirms.
 - [x] #2 `BashTool::call` judges an assignment-only command without panicking and returns its report. Check: `cargo test -p tools --lib shell::bash::tests`
 - [x] #3 The whole `tools` library passes its tests, clippy and formatting with unchanged guard behaviour and no new tool, mode, approval prompt, exit code or `--json` event. Check: `cargo test -p tools --lib` and `RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check`
 
+## Decisions
+- Fix the guard slice pattern rather than changing refusal rules: decided | failed check
+
 ## Touched rules
 - H9-GUARD
 - L5-TEST
 
 ## Evidence
-- `cargo test -p tools --lib shell::bash::guard::tests::commands_of_only_wrappers_or_assignments_do_not_panic`: before the fix, failed with `panicked at packages/tools/src/shell/bash/guard.rs:128:22: range start index 1 out of range for slice of length 0`; after the fix, passed.
-- `cargo test -p tools --lib`: 483 passed, 0 failed.
-- `cargo test -p tools --lib shell::bash::tests::a_command_of_only_wrappers_or_assignments_reaches_the_shell`: passed (`Exit code: 0`, `Output:`).
-- `cargo clippy -p tools --all-targets -- -D warnings`: passed.
-- `rustfmt --edition 2024 --check packages/tools/src/shell/bash/guard.rs packages/tools/src/shell/bash/guard_tests.rs packages/tools/src/shell/bash_tests.rs`: passed.
+- #1 `cargo test -p tools --lib shell::bash::guard::tests::commands_of_only_wrappers_or_assignments_do_not_panic`: before the fix, failed with `panicked at packages/tools/src/shell/bash/guard.rs:128:22: range start index 1 out of range for slice of length 0`; after the fix, passed.
+- #2 `cargo test -p tools --lib shell::bash::tests::a_command_of_only_wrappers_or_assignments_reaches_the_shell`: passed (`Exit code: 0`, `Output:`).
+- #3 `cargo test -p tools --lib`: 483 passed, 0 failed.
+- #3 `cargo clippy -p tools --all-targets -- -D warnings`: passed.
+- #3 `rustfmt --edition 2024 --check packages/tools/src/shell/bash/guard.rs packages/tools/src/shell/bash/guard_tests.rs packages/tools/src/shell/bash_tests.rs`: passed.
 
 ## Final Summary
 `dangerous_words` now uses a `[first, args @ ..]` slice pattern and returns `None` when no command

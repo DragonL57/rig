@@ -20,6 +20,9 @@ prompt, tool specs and instruction loading unchanged.
 - [x] #3 `web_search`, `web_fetch` and `find_similar` are offered in the full tool set, hide `EXA_API_KEY`, strip control/bidi characters, drop non-http(s) URLs and keep the 20 s / 1 MB / 12,000-char bounds. Check: `cargo test -p tools websearch`
 - [x] #4 The full prompt, tool specs and instruction loading are unchanged; only mode text is dropped. Check: `RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check`
 
+## Decisions
+- Keep the OS sandbox with `network: true` instead of retiring the sandbox: decided | user
+
 ## Touched rules
 - L4-ARCH
 - L5-TEST
@@ -28,11 +31,11 @@ prompt, tool specs and instruction loading unchanged.
 - M3-EXA
 
 ## Evidence
-- `RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check`: 13 passed in 161s (fmt, clippy, test, windows, mcp, site, action, shellcheck, actionlint, examples, skill, mdlinks, secrets).
-- `cargo test -p rig-cli --test all`: 506 passed, 0 failed, 19 ignored.
-- `cargo test -p rig-cli --test all suite::gallery:: -- --ignored`: 18 passed, 0 failed.
-- `cargo test -p tools websearch`: 19 passed, 0 failed.
-- `cargo test -p tools mcp::engine`: `a_command_can_ask_for_the_network` passed.
+- #1 `RIG_MODEL=hy4-flash RIG_REASONING_EFFORT=max scripts/check`: 13 passed in 161s (fmt, clippy, test, windows, mcp, site, action, shellcheck, actionlint, examples, skill, mdlinks, secrets).
+- #1 `cargo test -p rig-cli --test all`: 506 passed, 0 failed, 19 ignored.
+- #2 `cargo test -p tools mcp::engine`: `a_command_can_ask_for_the_network` passed.
+- #3 `cargo test -p tools websearch`: 19 passed, 0 failed.
+- #4 `cargo test -p rig-cli --test all suite::gallery:: -- --ignored`: 18 passed, 0 failed.
 
 ## Final Summary
 One allow-all mode with no approval prompts, rules or mode switching. `bash` stays in the OS

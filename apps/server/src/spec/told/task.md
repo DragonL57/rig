@@ -13,6 +13,9 @@ updated_date: <date>
 - [ ] #1 <criterion>; check: `<command>`
 - [ ] #2 <criterion>; check: `<command>`
 
+## Decisions
+- <topic>: <decided | accepted risk | follow-up | human call> | <source: user | agent argument | failed check>
+
 ## Touched rules
 - <RULE-ID>
 
@@ -20,7 +23,8 @@ Changing a rule's meaning, adding a layer or breaking a contract requires a deci
 `spec/decisions/` and an edit to `spec/ARCHITECTURE.md` before the code changes.
 
 ## Evidence
-- `<check command>`: <actual result>
+- #1 `<check command>`: <actual result>
+- #2 `<check command>`: <actual result>
 
 ## Final Summary
 <what changed, what was checked, what remains>

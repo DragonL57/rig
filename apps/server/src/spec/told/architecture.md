@@ -1,5 +1,5 @@
 ---
-status: draft
+status: accepted
 ---
 
 Changing a rule's meaning, adding a layer or breaking a contract requires a decision file under
@@ -12,7 +12,7 @@ Changing a rule's meaning, adding a layer or breaking a contract requires a deci
 - <path> | <RULE-ID>
 
 ## Rules
-- <RULE-ID>: <invariant>. Checked by: <check-command>
+- <RULE-ID>: <invariant>. Checked by: <check-command>. Scope: <scope>. Provenance: <provenance>. Owner: <owner>
 
 ## Check command
 `<check command>` proves <the rules above>

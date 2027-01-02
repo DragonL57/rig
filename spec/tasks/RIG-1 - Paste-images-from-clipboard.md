@@ -14,6 +14,9 @@ Rig already stores attached pictures under `~/.rig/pasted`, shows `[image: <name
 - [x] #2 The spec task code is derived from each project's name (up to four ASCII alphanumeric characters, uppercased: `RIG-<n>` here, `MYCO-<n>` in `my-cool-app`), with no hardcoded `TASK-<n>` or `RIG-<n>` left in rig's code; check: `cargo test -p server spec::`
 - [x] #3 The binary's `spec init` and `spec validate` agree on the `RIG-1` layout; check: `cargo test -p rig-cli --test all suite::everywhere`
 
+## Decisions
+- Keep inline `Message::Image` delivery and rig-owned pasted storage over pi's temp path: decided | agent argument
+
 ## Touched rules
 - L1-INPUT
 - L2-STORAGE
@@ -25,10 +28,12 @@ Changing a rule's meaning, adding a layer or breaking a contract requires a deci
 `spec/decisions/` and an edit to `spec/ARCHITECTURE.md` before the code changes.
 
 ## Evidence
-- `rg -n "pasted_dir" apps/tui/src/attach.rs`: `~/.rig/pasted` is rig's storage folder for attached pictures.
-- `rg -n "checked by|Checked by" spec/ARCHITECTURE.md`: rules L1-INPUT through L5-TEST each have a check command.
-- `cargo test -p rig-cli --test all suite::tui::attach`: 1 passed; Ctrl+V showed `[image: pasted-1798706744613.png]` and the model received an inline `data:image/` part.
-- `scripts/gallery attach`: 1 passed; `target/rig-gallery/attach/01-pasted-picture.txt` and `02-sent-inline.txt` show the composer before and after sending.
+- #1 `rg -n "pasted_dir" apps/tui/src/attach.rs`: `~/.rig/pasted` is rig's storage folder for attached pictures.
+- #1 `cargo test -p rig-cli --test all suite::tui::attach`: 1 passed; Ctrl+V showed `[image: pasted-1798706744613.png]` and the model received an inline `data:image/` part.
+- #1 `scripts/gallery attach`: 1 passed; `target/rig-gallery/attach/01-pasted-picture.txt` and `02-sent-inline.txt` show the composer before and after sending.
+- #2 `cargo test -p server spec::`: passed; spec task code derives `RIG-<n>` from the project name with no hardcoded task id in rig's code.
+- #3 `rg -n "checked by|Checked by" spec/ARCHITECTURE.md`: rules L1-INPUT through L5-TEST each have a check command.
+- #3 `cargo test -p rig-cli --test all suite::everywhere`: passed; `spec init` and `spec validate` agree on the `RIG-1` layout.
 
 ## Final Summary
 Research compared pi, Mistral Vibe, Claude Code, Codex CLI and OpenCode with rig's existing image path. Rig keeps pasted pictures in `~/.rig/pasted` and sends them inline to the model, which goes beyond upstream pi's temp file and `read` tool path. This task added Linux Ctrl+V capture via `wl-paste` (Wayland) and `xclip` (X11) in `apps/tui/src/attach/unix.rs`, with macOS and Windows backends alongside it, and generalized the spec task code to each project's name. A pty flow and gallery scene verify the composer mark and inline delivery, and `scripts/check` passes.

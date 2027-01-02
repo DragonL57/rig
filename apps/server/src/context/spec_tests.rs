@@ -1,4 +1,5 @@
 use crate::test_support::Scratch;
+use std::fmt::Write as _;
 
 use super::{BRIEF_LIMIT, brief};
 
@@ -68,5 +69,40 @@ fn a_real_sized_spec_brief_keeps_every_section_whole() {
         "{text}"
     );
     assert!(text.contains("H6-STAGES:"), "{text}");
+    assert!(!text.contains("…"), "{text}");
+}
+
+#[test]
+fn a_full_rules_section_with_seventeen_long_rules_is_not_truncated() {
+    let scratch = Scratch::new();
+    scratch.file(
+        "spec/INDEX.md",
+        "## Current task\n- id: RIG-12\n- goal: Revise rig's rules and workflow.\n\n\
+         ## Next check\n`scripts/check --all` proves the change.\n\n\
+         ## Stop conditions\n- Every rule has an owner.\n- `scripts/check` is green.\n",
+    );
+    let groups = [("L", 1..=5), ("M", 1..=3), ("H", 1..=9)];
+    let mut rules = String::from("## Rules\n");
+    let mut ids = Vec::new();
+    for (prefix, range) in groups {
+        for n in range {
+            let id = format!("{prefix}{n}-RULE");
+            let _ = writeln!(
+                rules,
+                "- {id}: A standing invariant that names the code and the behaviour it protects. \
+                 Checked by: `cargo test -p rig-cli --test all suite::repo::architecture`. \
+                 Scope: the owning module and its callers. \
+                 Provenance: RIG-12, DECISION-8. Owner: owner of the module."
+            );
+            ids.push(id);
+        }
+    }
+    scratch.file("spec/ARCHITECTURE.md", &rules);
+    let text = brief(scratch.path()).unwrap();
+    assert!(text.len() <= BRIEF_LIMIT, "{} bytes", text.len());
+    for id in ids {
+        assert!(text.contains(&id), "missing {id} in {text}");
+    }
+    assert!(text.contains("Owner: owner of the module."), "{text}");
     assert!(!text.contains("…"), "{text}");
 }
