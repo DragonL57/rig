@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.2
+
+- Capture intent, criteria, decisions and evidence with each spec task, require Scope, Provenance and Owner on every rule in `spec/ARCHITECTURE.md`, carry the whole `## Rules` section in the `<spec_data>` pointer, and run `rig spec validate` from `scripts/check --only spec` and CI, so a reviewer can read why a change exists, how it was proved and which standing rule owns it (ARCHITECTURE.md C4, H2-CONTEXT, H4-PHASES, H5-VERIFY, H6-STAGES, H7-MAP, H8-CTX, H9-GUARD, K10, K14, L5-TEST, M1-SINGLE). No tool, mode, approval prompt, exit code or `--json` event changed.
+
 ## 0.3.1
 
 - Keep all four prompt-cache breakpoints on the shared prefix when the compaction summary question is appended, so cloud hosts read the summary request from cache; `rig spend` charges a cache miss for the uncached input only, and the README explains how to keep model, effort and tools steady and tune `--autocompact` (ARCHITECTURE.md C4, C10, K6).
